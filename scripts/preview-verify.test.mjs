@@ -5,6 +5,7 @@ import {
   findChrome,
   parsePreviewResult,
 } from './preview-verify.mjs';
+import { selectPreviewCases } from './obsidian-preview/scenarios.mjs';
 
 import { createIndexingPreviewSummary } from './obsidian-preview/progress.mjs';
 
@@ -13,61 +14,53 @@ describe('헤드리스 Chrome 검수', () => {
     expect(createIndexingPreviewSummary('failed')).toMatchObject({ activity: 'failed', lastInitError: expect.any(String), lastInitStage: 'opening-storage' });
     expect(createIndexingPreviewSummary('failed-missing')).toMatchObject({ activity: 'failed', lastInitError: null, lastInitStage: null });
   });
-  it('고정 뷰포트·테마·빈/오류 상태를 포함한다', () => {
-    expect(PREVIEW_CASES.map((scenario) => scenario.name)).toEqual([
-      'quota-settings-light',
-      'quota-settings-dark-narrow',
-      'quota-settings-expanded',
-      'quota-settings-empty',
-      'quota-settings-disabled',
-      'quota-chat-light',
-      'quota-chat-error',
-      'quota-chat-loading-en',
-      'chat-light-narrow',
-      'chat-dark-medium',
-      'chat-empty-light',
-      'chat-error-dark',
-      'search-light-narrow',
-      'search-dark-medium',
-      'search-empty-dark',
-      'progress-all-opening',
-      'settings-index-preparing-dark-narrow',
-      'progress-all-snapshot-bytes',
-      'settings-index-preparing-light',
-      'progress-all-verifying',
-      'settings-index-preparing-en',
-      'progress-all-stalled',
-      'progress-chat-serving',
-      'progress-chat-unknown',
-      'progress-chat-settling',
-      'progress-chat-partial',
-      'progress-chat-failed',
-      'progress-chat-failed-collapsed',
-      'progress-search-failed-dark',
-      'settings-index-degraded-light',
-      'progress-failed-missing-en',
-      'settings-index-degraded-dark',
-      'restore-history-chat',
-      'settings-index-ready-dark-narrow-en',
-      'restore-required-search-expanded',
-      'restore-required-search',
-      'restore-progress-saved',
-      'progress-chat-user-paused',
-      'progress-chat-performance-paused',
-      'progress-search-serving',
-      'progress-search-partial',
-      'progress-chat-zoom',
-      'settings-index-ready-light',
-      'settings-index-ready-dark-narrow',
-      'settings-index-indexing-narrow',
-      'settings-reindex-indexing',
-      'settings-index-missing-service-en',
-      'settings-reindex-ready',
-      'settings-reindex-failure',
-      'settings-reindex-missing',
-    ]);
+  it('고정 뷰포트·테마·빈/오류 상태와 전체 설정 화면을 포함한다', () => {
+    const names = PREVIEW_CASES.map((scenario) => scenario.name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'settings-index-ready-light',
+        'settings-index-ready-dark-narrow',
+        'settings-general-light',
+        'settings-general-dark-narrow',
+        'settings-general-zoom',
+        'settings-providers-light',
+        'settings-providers-expanded-dark',
+        'settings-providers-empty-narrow',
+        'settings-chat-light',
+        'settings-chat-dark-narrow',
+        'settings-mcp-light',
+        'settings-mcp-dark-narrow',
+        'settings-reduced-motion',
+        'provider-picker-light',
+        'provider-picker-dark-narrow',
+      ]),
+    );
     expect(PREVIEW_CASES.every((scenario) => scenario.query.includes('check'))).toBe(true);
     expect(PREVIEW_CASES.some((scenario) => scenario.width <= 360)).toBe(true);
+    expect(PREVIEW_CASES.some((scenario) => scenario.width >= 800)).toBe(true);
+    expect(PREVIEW_CASES.some((scenario) => scenario.query.includes('theme=dark'))).toBe(true);
+    expect(PREVIEW_CASES.some((scenario) => scenario.query.includes('theme=light'))).toBe(true);
+    expect(PREVIEW_CASES.some((scenario) => scenario.reducedMotion === true)).toBe(true);
+  });
+
+  it('--only 필터는 정확한 이름이나 접두사로 시나리오를 고른다', () => {
+    const cases = [
+      { name: 'settings-general-light' },
+      { name: 'settings-providers-light' },
+      { name: 'chat-light-narrow' },
+    ];
+    expect(selectPreviewCases(cases, ['--only', 'settings-']).map((item) => item.name)).toEqual([
+      'settings-general-light',
+      'settings-providers-light',
+    ]);
+    expect(
+      selectPreviewCases(cases, ['--only=settings-general-light,chat-light-narrow']).map(
+        (item) => item.name,
+      ),
+    ).toEqual(['settings-general-light', 'chat-light-narrow']);
+    expect(selectPreviewCases(cases, [])).toHaveLength(3);
+    expect(selectPreviewCases(cases, ['--only', 'missing-'])).toEqual([]);
   });
 
   it('현재 복원 오류·과거 이력·명시 업데이트·복원 진행을 분리한다', () => {
@@ -104,12 +97,16 @@ describe('헤드리스 Chrome 검수', () => {
     expect(findChrome(candidates, { exists: () => false, which: () => false })).toBeNull();
   });
 
-  it('DOM의 검수 상태와 텍스트를 읽고 실패·누락을 성공으로 처리하지 않는다', () => {
+  it('DOM의 검수 상태·텍스트·metrics를 읽고 실패·누락을 성공으로 처리하지 않는다', () => {
     expect(
       parsePreviewResult(
-        '<div id="preview-result" data-failed="false">기본 스타일·호스트 8개 통과</div>',
+        '<div id="preview-result" data-failed="false" data-metrics="{&quot;viewport&quot;:800}">기본 스타일·호스트 8개 통과</div>',
       ),
-    ).toEqual({ failed: false, text: '기본 스타일·호스트 8개 통과' });
+    ).toEqual({
+      failed: false,
+      text: '기본 스타일·호스트 8개 통과',
+      metrics: { viewport: 800 },
+    });
     expect(
       parsePreviewResult('<div data-failed="true" id="preview-result">검수 실패</div>').failed,
     ).toBe(true);

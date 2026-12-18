@@ -46,12 +46,12 @@ export function qualityPlan(
       ),
     );
   const contracts = changed.some((file) =>
-    /^(src\/i18n\.ts$|src\/(chat|search)\/.*\.(ts|tsx|css)$|styles\.css$|tests\/fixtures\/chat-ux\/|scripts\/(check-i18n|check-chat-ux-fixtures|evaluate-chat-quality)\.mjs$)/.test(
+    /^(src\/i18n\.ts$|src\/(chat|search)\/.*\.(ts|tsx|css)$|src\/settings(\.ts|-[^/]+\.ts)$|src\/(provider-picker-modal|settings-overview|settings-mcp-modal|settings-exclude-popover|settings-storage|storage\/retired-artifacts-settings|llm\/provider-quota-display|llm\/chatgpt-login-ui|llm\/gemini-login-ui|rag\/settings-display|rag\/indexing-progress-view|utils\/action-feedback|utils\/modal-prompts)\.ts$|main\.ts$|styles\.css$|tests\/fixtures\/chat-ux\/|scripts\/(check-i18n|check-chat-ux-fixtures|evaluate-chat-quality)\.mjs$)/.test(
       file,
     ),
   );
   const ui = changed.some((file) =>
-    /^(styles\.css$|src\/(chat|search)\/.*\.(ts|tsx|css)$|design\.md$|scripts\/obsidian-preview(\.mjs|\/))/.test(
+    /^(styles\.css$|src\/(chat|search)\/.*\.(ts|tsx|css)$|src\/settings(\.ts|-[^/]+\.ts)$|src\/(provider-picker-modal|settings-overview|settings-mcp-modal|settings-exclude-popover|settings-storage|storage\/retired-artifacts-settings|llm\/provider-quota-display|llm\/chatgpt-login-ui|llm\/gemini-login-ui|rag\/settings-display|rag\/indexing-progress-view)\.ts$|main\.ts$|design\.md$|scripts\/obsidian-preview(\.mjs|\/)|scripts\/preview-verify(\.test)?\.mjs$)/.test(
       file,
     ),
   );

@@ -17,6 +17,8 @@ import {
 import { checkProduct } from './checks.mjs';
 import { createQuotaPreview } from './quota.mjs';
 import { createIndexingPreviewSummary, checkIndexingProgress } from './progress.mjs';
+import { checkSettingsScreen, mountSettingsTab, prepareSettingsPlugin } from './settings.mjs';
+import { checkProviderPicker, mountProviderPicker } from './picker.mjs';
 
 async function start() {
   const params = new URLSearchParams(location.search);
@@ -380,6 +382,7 @@ async function start() {
 
   quotaPreview?.mount();
   let checkSettingsIndex = null;
+  let checkSettingsTab = null;
   if (params.has('settingsIndex')) {
     const mode = params.get('settingsIndex');
     const scenarios = {
@@ -457,13 +460,11 @@ async function start() {
         initCalls++;
       },
     });
-    const tab = new SuperpowerInsideSettingTab(app, plugin);
+    prepareSettingsPlugin(plugin);
+    const tab = await mountSettingsTab({ app, plugin, params, lang, tabName: 'rag' });
     const root = tab.containerEl;
-    root.addClass('view-content', 'superpower-inside-settings-root');
-    root.setAttribute('lang', lang);
-    document.getElementById('preview-leaf').replaceChildren(root);
-    tab.buildRagStatusPanel(root);
     checkSettingsIndex = async () => {
+      const shellChecks = await checkSettingsScreen({ root, tabName: 'rag', params });
       const checks = [];
       const check = (condition, name) => {
         if (!condition) throw Error(`설정 인덱스 검수 실패: ${name}`);
@@ -471,56 +472,61 @@ async function start() {
       };
       const body = tab.ragStatusBody;
       check(Boolean(body), '실제 설정 상태 본문');
-      const readRow = () => {
-        const row = body.querySelector('.superpower-inside-settings-status-row');
+      const readBand = () => {
+        const band = body.querySelector('.superpower-inside-settings-band');
         return {
-          row,
-          label: row?.querySelector('.superpower-inside-settings-status-label')?.textContent ?? '',
-          value: row?.querySelector('.superpower-inside-settings-status-value')?.textContent ?? '',
-          status: row?.querySelector('.superpower-inside-settings-status-state')?.textContent ?? '',
-          detail: row?.querySelector('.superpower-inside-settings-status-detail')?.textContent ?? '',
+          band,
+          headline: band?.querySelector('.superpower-inside-settings-band-headline')?.textContent ?? '',
+          meta: band?.querySelector('.superpower-inside-settings-band-meta')?.textContent ?? '',
+          detail: band?.querySelector('.superpower-inside-settings-band-detail')?.textContent ?? '',
+          tone:
+            ['neutral', 'success', 'warning', 'danger'].find((tone) =>
+              band?.classList.contains(`is-${tone}`),
+            ) ?? '',
         };
       };
-      const state = readRow();
-      check(state.label === t('ragStatusTotalDocs'), '전체 문서 행 라벨');
+      const state = readBand();
+      check(state.band !== null, '상태 밴드 DOM');
       const expectedStatus =
         scenarios.readiness === 'ready'
           ? t('ragOverviewReady')
           : scenarios.readiness === 'degraded'
             ? t('chatReadinessRagNotReady')
             : t('chatReadinessRagIndexing');
-      check(state.status === expectedStatus, '준비 상태 라벨');
+      check(state.headline === expectedStatus, '준비 상태 라벨');
       check(
-        state.value === `${formatNumber(status.indexedDocuments)} / ${formatNumber(status.totalCandidates)}`,
+        state.meta === `${formatNumber(status.indexedDocuments)} / ${formatNumber(status.totalCandidates)}`,
         '문서 수 포맷',
       );
       const expectedDetail =
         scenarios.readiness === 'degraded'
-          ? `${t('chatReadinessRagNotReadyDetail')} · ${formatNumber(status.failedDocuments)}`
+          ? t('chatReadinessRagNotReadyDetail')
           : scenarios.readiness === 'preparing'
             ? t('chatReadinessRagIndexingDetail')
-            : t('ragStatusSectionDescription');
-      check(state.detail === expectedDetail, '상태 상세·실패 수');
+            : '';
+      check(state.detail === expectedDetail, '상태 상세');
       const expectedTone =
         scenarios.readiness === 'ready'
           ? 'success'
           : scenarios.readiness === 'degraded'
             ? 'danger'
             : 'neutral';
-      check(state.row?.classList.contains(`is-${expectedTone}`), '준비 상태 톤');
+      check(state.tone === expectedTone, '준비 상태 톤');
       const button = tab.reindexAllButton;
       check(Boolean(button) && button.textContent === t('settingsAuto169'), '단일 전체 재인덱싱 버튼');
       const indexing = status.state === 'loading' || status.state === 'building';
       const blocked = indexing || !hasService;
       check(button.disabled === blocked, '재색인 버튼 disabled 계약');
+      const expectedReason = indexing
+        ? t('ragAutoUpdateAlreadyRunning')
+        : !hasService
+          ? t('ragIndexerNotInitializedBase')
+          : '';
+      check((button.title ?? '') === expectedReason, '재색인 버튼 사유');
+      const reasonEl = body.querySelector('.superpower-inside-settings-band-reason');
       check(
-        (button.title ?? '') ===
-          (indexing
-            ? t('ragAutoUpdateAlreadyRunning')
-            : !hasService
-              ? t('ragIndexerNotInitializedBase')
-              : ''),
-        '재색인 버튼 사유',
+        (reasonEl?.textContent ?? '') === expectedReason && (reasonEl?.hidden ?? true) === !expectedReason,
+        '재색인 비활성 사유 표시',
       );
       check(rebuilds === 0 && initCalls === 0, '자동 재인덱싱 없음');
       if (!blocked) {
@@ -545,7 +551,7 @@ async function start() {
         } else {
           check(status.state === 'ready' && status.indexedDocuments === status.totalCandidates, '재구축 결과 반영');
           check(
-            readRow().value ===
+            readBand().meta ===
               `${formatNumber(status.indexedDocuments)} / ${formatNumber(status.totalCandidates)}`,
             '재구축 후 상태 수치 갱신',
           );
@@ -568,15 +574,25 @@ async function start() {
         check(tab.reindexAllButton === beforeButton, '상태 갱신 후 버튼 DOM 유지');
         if (focusable) check(document.activeElement === beforeButton, '상태 갱신 후 focus 유지');
         check(
-          readRow().value ===
+          readBand().meta ===
             `${formatNumber(status.indexedDocuments)} / ${formatNumber(status.totalCandidates)}`,
           '상태 갱신 수치 반영',
         );
       }
       check(root.scrollWidth <= root.clientWidth + 1, '설정 상태 가로 넘침 없음');
-      return checks;
+      tab.reindexAllButton?.blur();
+      return [...shellChecks, ...checks];
     };
+  } else if (params.has('settings')) {
+    const requestedTab = params.get('settings') || 'general';
+    if (!['general', 'providers', 'rag', 'chat', 'mcp'].includes(requestedTab)) {
+      throw Error('알 수 없는 설정 탭: ' + requestedTab);
+    }
+    const tab = await mountSettingsTab({ app, plugin, params, lang, tabName: requestedTab });
+    checkSettingsTab = async () =>
+      checkSettingsScreen({ root: tab.containerEl, tabName: requestedTab, params, lang });
   }
+
   const toolbar = document.getElementById('preview-toolbar');
   toolbar.createSpan({
     text: `Obsidian ${reference.version} · 공식 기본 CSS · 합성 자료 · 외부 요청 차단`,
@@ -786,6 +802,24 @@ async function start() {
   }
   async function checkAll() {
     const host = await checkHost();
+    if (params.has('picker')) {
+      const modal = await mountProviderPicker({ app });
+      const picker = await checkProviderPicker({ modal });
+      window.preview.checks = [...host, ...picker];
+      const result = document.getElementById('preview-result');
+      result.dataset.failed = 'false';
+      result.dataset.metrics = previewMetrics();
+      result.textContent = `기본 스타일·호스트 ${host.length}개 / 프로바이더 선택 ${picker.length}개 통과 · 합성 연결 목록`;
+      return;
+    }
+    if (checkSettingsTab) {
+      const settingsChecks = await checkSettingsTab();
+      const result = document.getElementById('preview-result');
+      result.dataset.failed = 'false';
+      result.dataset.metrics = previewMetrics();
+      result.textContent = `기본 스타일·호스트 ${host.length}개 / 설정 화면 ${settingsChecks.length}개 통과 · 합성 설정 상태`;
+      return;
+    }
     if (checkSettingsIndex) {
       const settingsChecks = await checkSettingsIndex();
       const result = document.getElementById('preview-result');

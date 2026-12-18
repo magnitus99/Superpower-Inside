@@ -120,6 +120,23 @@ process.exitCode=stage===process.env.QUALITY_FAIL ? 1 : 0;
       contracts: true,
       ui: true,
     });
+    expect(qualityPlan(['src/settings.ts'])).toMatchObject({
+      typescript: true,
+      tests: true,
+      contracts: true,
+      ui: true,
+    });
+    expect(qualityPlan(['src/llm/provider-quota-display.ts'])).toMatchObject({
+      typescript: true,
+      tests: true,
+      contracts: true,
+      ui: true,
+    });
+    expect(qualityPlan(['scripts/obsidian-preview/scenarios.mjs'])).toMatchObject({
+      typescript: false,
+      tests: true,
+      ui: true,
+    });
     expect(qualityPlan(['.github/workflows/quality.yml'])).toMatchObject({
       tests: false,
       contracts: false,

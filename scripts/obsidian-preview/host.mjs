@@ -467,6 +467,14 @@ export class TextComponent {
   setDisabled(value) { this.inputEl.disabled = value; return this; }
   onChange(callback) { this.inputEl.addEventListener('input', () => callback(this.inputEl.value)); return this; }
 }
+export class TextAreaComponent {
+  constructor(container) { this.inputEl = container.createEl('textarea'); }
+  setValue(value) { this.inputEl.value = value; return this; }
+  getValue() { return this.inputEl.value; }
+  setPlaceholder(value) { this.inputEl.placeholder = value; return this; }
+  setDisabled(value) { this.inputEl.disabled = value; return this; }
+  onChange(callback) { this.inputEl.addEventListener('input', () => callback(this.inputEl.value)); return this; }
+}
 export class ButtonComponent {
   constructor(container) { this.buttonEl = container.createEl('button', { attr: { type: 'button' } }); }
   setButtonText(value) { this.buttonEl.setText(value); return this; }
@@ -507,6 +515,7 @@ export class Setting {
   setHeading() { this.settingEl.addClass('setting-item-heading'); return this; }
   setClass(value) { this.settingEl.addClass(value); return this; }
   addText(callback) { callback(new TextComponent(this.controlEl)); return this; }
+  addTextArea(callback) { callback(new TextAreaComponent(this.controlEl)); return this; }
   addDropdown(callback) { callback(new DropdownComponent(this.controlEl)); return this; }
   addToggle(callback) { callback(new ToggleComponent(this.controlEl)); return this; }
   addButton(callback) { callback(new ButtonComponent(this.controlEl)); return this; }
