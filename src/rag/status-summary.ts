@@ -17,7 +17,6 @@ export interface RagStatusSummary {
   /** unknownDocuments 중 현재 원문 읽기·디코딩 실패 수. */
   failedDocuments?: number;
   excludedDocuments: number;
-  totalVectors: number;
   lastCalculatedAt: number;
   updateRequiredDocuments: RagDocumentUpdate[];
 }

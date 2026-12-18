@@ -82,10 +82,7 @@ export interface AssistantQuestion {
 export type SourceSelectionReason =
   | 'strong-structural-evidence'
   | 'structural-evidence'
-  | 'keyword-vector'
-  | 'keyword'
-  | 'vector'
-  | 'hybrid';
+  | 'keyword';
 
 export type AutoRagReason =
   | 'no-mentions'
@@ -104,28 +101,11 @@ export interface SourceCitation {
   line?: number;
   endLine?: number;
   score?: number;
-  vectorScore?: number;
-  bm25Score?: number;
   status?: 'candidate' | 'verified' | 'missing' | 'stale' | 'low-relevance';
   detail?: string;
   preview: string;
   previewTruncated?: boolean;
   selectionReason?: SourceSelectionReason;
-}
-
-/** 검색 당시의 후보와 진단만 보존하며 원문 확인·답변 인용과 구분합니다. */
-export interface ChatRetrievalRecord {
-  query: string;
-  status?: 'error';
-  diagnostics: import('../rag/retrieval-diagnostics').RetrievalProviderDiagnostic[];
-  results: {
-    filePath: string;
-    line?: number;
-    endLine?: number;
-    bm25Score?: number;
-    vectorScore?: number;
-    selectionReason?: SourceSelectionReason;
-  }[];
 }
 
 export interface SourceValidationWarning {
@@ -267,7 +247,6 @@ export interface ChatMessageWithMeta extends Omit<ChatMessage, 'toolCalls'> {
   toolRoundLogs?: ToolRoundLog[];
   contextBudgetSnapshot?: ContextBudgetSnapshot;
   dataBoundarySnapshot?: DataBoundarySnapshot;
-  retrievalTrace?: ChatRetrievalRecord[];
   usageSnapshot?: TurnUsageSnapshot;
   indexedReviewDiagnostics?: import('../agent/indexed-vault-review').IndexedReviewDiagnostics;
   indexedReviewNotice?: string;
@@ -308,10 +287,4 @@ export interface ChatSessionMeta {
   provider?: string;
   /** 마지막으로 사용된 모델명 */
   model?: string;
-}
-
-/** 자동 저장 설정 */
-export interface AutoSaveConfig {
-  enabled: boolean;
-  debounceMs: number;
 }

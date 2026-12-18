@@ -8,8 +8,6 @@ export const CHAT_DEBUG_TRACE_VERSION = 1;
 /** 추적 섹션 제목입니다. 저장된 세션 파일에서 이 제목으로 검색합니다. */
 export const CHAT_DEBUG_TRACE_HEADING = '#### Debug Trace';
 
-const MAX_QUERY_RESULTS = 20;
-const MAX_QUERY_DIAGNOSTICS = 8;
 const MAX_TOOL_CALLS = 40;
 const MAX_TEXT_CHARS = 600;
 const MAX_TRACE_BYTES = 64 * 1024;
@@ -109,35 +107,6 @@ interface ChatTraceContext {
   };
 }
 
-interface ChatTraceProviderDiagnostic {
-  providerId: string;
-  source: string;
-  status: string;
-  readiness: string;
-  durationMs: number;
-  candidateCount: number;
-  receivedCandidateCount?: number;
-  skippedReason?: string;
-  error?: string;
-  consecutiveTimeouts?: number;
-  cooldownRemainingMs?: number;
-  ranking?: Record<string, number>;
-}
-
-interface ChatTraceRetrievalQuery {
-  query: string;
-  status?: string;
-  diagnostics: ChatTraceProviderDiagnostic[];
-  results: {
-    filePath: string;
-    line?: number;
-    endLine?: number;
-    bm25Score?: number;
-    vectorScore?: number;
-    selectionReason?: string;
-  }[];
-}
-
 interface ChatTraceToolCall {
   name: string;
   serverName?: string;
@@ -198,7 +167,6 @@ export interface ChatDebugTrace {
   input: ChatTraceInput;
   config: ChatTraceConfigSnapshot;
   context: ChatTraceContext;
-  retrieval: { queries: ChatTraceRetrievalQuery[]; providerSummary: ChatTraceProviderDiagnostic[] };
   review?: ChatTraceReview;
   runtime?: ChatTraceRuntimeSnapshot;
   tools: ChatTraceToolCall[];
@@ -239,48 +207,6 @@ function buildAttachments(message: ChatMessageWithMeta): ChatTraceAttachment[] {
     excluded: attachment.excluded,
     detail: redactedClip(attachment.detail),
   }));
-}
-
-function buildRetrieval(message: ChatMessageWithMeta): {
-  queries: ChatTraceRetrievalQuery[];
-  providerSummary: ChatTraceProviderDiagnostic[];
-} {
-  const queries = (message.retrievalTrace ?? []).map((record) => ({
-    query: redactTraceText(record.query),
-    status: record.status,
-    diagnostics: record.diagnostics.slice(0, MAX_QUERY_DIAGNOSTICS).map((diagnostic) => ({
-      providerId: diagnostic.providerId,
-      source: diagnostic.source,
-      status: diagnostic.status,
-      readiness: diagnostic.readiness,
-      durationMs: Math.round(diagnostic.durationMs),
-      candidateCount: diagnostic.candidateCount,
-      receivedCandidateCount: diagnostic.receivedCandidateCount,
-      skippedReason: diagnostic.skippedReason,
-      error: redactedClip(diagnostic.error, 200),
-      consecutiveTimeouts: diagnostic.consecutiveTimeouts,
-      cooldownRemainingMs: diagnostic.cooldownRemainingMs,
-      ranking: diagnostic.ranking,
-    })),
-    results: record.results.slice(0, MAX_QUERY_RESULTS).map((result) => ({
-      filePath: result.filePath,
-      line: result.line,
-      endLine: result.endLine,
-      bm25Score: result.bm25Score,
-      vectorScore: result.vectorScore,
-      selectionReason: result.selectionReason,
-    })),
-  }));
-  const seen = new Set<string>();
-  const providerSummary: ChatTraceProviderDiagnostic[] = [];
-  for (const query of queries) {
-    for (const diagnostic of query.diagnostics) {
-      if (seen.has(diagnostic.providerId)) continue;
-      seen.add(diagnostic.providerId);
-      providerSummary.push(diagnostic);
-    }
-  }
-  return { queries, providerSummary };
 }
 
 function buildReview(message: ChatMessageWithMeta): ChatTraceReview | undefined {
@@ -356,7 +282,6 @@ function trimToByteBudget(trace: ChatDebugTrace): ChatDebugTrace {
   if (JSON.stringify(trace).length <= MAX_TRACE_BYTES) return trace;
   return {
     ...trace,
-    retrieval: { ...trace.retrieval, queries: [] },
     tools: trace.tools.slice(0, 5),
     truncated: true,
   };
@@ -365,7 +290,6 @@ function trimToByteBudget(trace: ChatDebugTrace): ChatDebugTrace {
 /** 한 턴의 입력·검색·도구·답변 근거를 하나의 추적 문서로 묶습니다. */
 export function buildChatDebugTrace(input: ChatTraceBuildInput): ChatDebugTrace {
   const { message, previousUserMessage, config, session } = input;
-  const retrieval = buildRetrieval(message);
   const budget = message.contextBudgetSnapshot;
   const boundary = message.dataBoundarySnapshot;
   const trace: ChatDebugTrace = {
@@ -423,7 +347,6 @@ export function buildChatDebugTrace(input: ChatTraceBuildInput): ChatDebugTrace 
           }
         : undefined,
     },
-    retrieval,
     review: buildReview(message),
     runtime: input.runtime,
     tools: buildTools(message),

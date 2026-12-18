@@ -3,7 +3,6 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   findReusablePromptRust,
-  isLocalSettingsProviderRust,
   isValidSettingsFolderRust,
   parseSettingsNumberRust,
 } from './rag/rust-core';
@@ -61,12 +60,7 @@ describe('설정창 전체 개선 회귀 계약', () => {
     expect(isValidSettingsFolderRust('../outside')).toBe(false);
     expect(isValidSettingsFolderRust('채팅/기록')).toBe(true);
   });
-  it('실제 WASM은 원격 Ollama와 로컬 호환 서버를 주소로 구별하고 기존 프롬프트를 재사용한다', () => {
-    expect(isLocalSettingsProviderRust('ollama', 'https://remote.example')).toBe(false);
-    expect(isLocalSettingsProviderRust('openAICompatible', 'http://localhost:8080/v1')).toBe(true);
-    expect(isLocalSettingsProviderRust('openAICompatible', 'http://localhost.example/v1')).toBe(
-      false,
-    );
+  it('실제 WASM은 기존 프롬프트를 재사용한다', () => {
     expect(findReusablePromptRust([{ content: 'sample' }], 'sample')).toBe(0);
   });
   it('MCP 입력 검증은 실행할 수 없는 명령과 잘못된 인수·환경 변수를 거부한다', () => {

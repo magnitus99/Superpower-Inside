@@ -12,7 +12,6 @@ export type RagIndexingPhase = 'preparing' | 'file' | 'pending' | 'all' | 'pause
 export type RagIndexingStage =
   | 'preparing'
   | 'lexical'
-  | 'embedding'
   | 'committing'
   | 'settled';
 
@@ -26,8 +25,6 @@ export interface RagRuntimeWorkProgress {
     | 'planning'
     | 'preparing-source'
     | 'lexical'
-    | 'embedding'
-    | 'saving-vectors'
     | 'verifying'
     | 'publishing'
     | 'waiting'

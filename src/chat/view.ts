@@ -235,7 +235,6 @@ function renderPlainTextWithBreaks(container: HTMLElement, text: string): void {
 
 interface MessageMetaInput {
   usageSnapshot?: ChatMessageWithMeta['usageSnapshot'];
-  retrievalTrace?: ChatMessageWithMeta['retrievalTrace'];
   indexedReviewDiagnostics?: ChatMessageWithMeta['indexedReviewDiagnostics'];
   indexedReviewNotice?: string;
   indexedMatchInventory?: ChatMessageWithMeta['indexedMatchInventory'];
@@ -1250,7 +1249,6 @@ export class ChatView extends ItemView {
     const id = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const msg: ChatMessageWithMeta = {
       usageSnapshot: metaInput?.usageSnapshot,
-      retrievalTrace: metaInput?.retrievalTrace,
       indexedReviewDiagnostics: metaInput?.indexedReviewDiagnostics,
       indexedReviewNotice: metaInput?.indexedReviewNotice,
       indexedMatchInventory: metaInput?.indexedMatchInventory,
@@ -1387,7 +1385,6 @@ export class ChatView extends ItemView {
       message.providerLabel = metaInput?.providerLabel ?? message.providerLabel;
       message.model = metaInput?.model ?? message.model;
       message.usageSnapshot = metaInput?.usageSnapshot ?? message.usageSnapshot;
-      message.retrievalTrace = metaInput?.retrievalTrace ?? message.retrievalTrace;
       message.providerCapability = metaInput?.providerCapability ?? message.providerCapability;
       message.turnStage = metaInput?.turnStage ?? message.turnStage;
       message.toolRound = metaInput?.toolRound ?? message.toolRound;

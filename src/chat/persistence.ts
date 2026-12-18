@@ -66,7 +66,6 @@ interface MessagePersistMeta {
   contextBudgetSnapshot?: ChatMessageWithMeta['contextBudgetSnapshot'];
   dataBoundarySnapshot?: ChatMessageWithMeta['dataBoundarySnapshot'];
   usageSnapshot?: ChatMessageWithMeta['usageSnapshot'];
-  retrievalTrace?: ChatMessageWithMeta['retrievalTrace'];
   indexedReviewDiagnostics?: ChatMessageWithMeta['indexedReviewDiagnostics'];
   indexedReviewNotice?: string;
   indexedMatchInventory?: ChatMessageWithMeta['indexedMatchInventory'];
@@ -458,7 +457,6 @@ function formatMessage(
     contextBudgetSnapshot: message.contextBudgetSnapshot,
     dataBoundarySnapshot: message.dataBoundarySnapshot,
     usageSnapshot: message.usageSnapshot,
-    retrievalTrace: message.retrievalTrace,
     indexedReviewDiagnostics: message.indexedReviewDiagnostics,
     indexedReviewNotice: message.indexedReviewNotice,
     indexedMatchInventory: message.indexedMatchInventory,
@@ -614,7 +612,6 @@ function chatMessageFromRustPlan(plan: RustChatMessagePlan): ChatMessageWithMeta
       plan.contextBudgetSnapshot as ChatMessageWithMeta['contextBudgetSnapshot'],
     dataBoundarySnapshot: plan.dataBoundarySnapshot as ChatMessageWithMeta['dataBoundarySnapshot'],
     usageSnapshot: plan.usageSnapshot,
-    retrievalTrace: plan.retrievalTrace as ChatMessageWithMeta['retrievalTrace'],
     indexedReviewDiagnostics:
       plan.indexedReviewDiagnostics as ChatMessageWithMeta['indexedReviewDiagnostics'],
     indexedReviewNotice: plan.indexedReviewNotice,

@@ -24,9 +24,7 @@ export interface ToolTraceQuality {
   verifiedReads: number;
   answerCitationCount: number;
   verifiedAnswerCitationCount: number;
-  embeddingBackedAnswerCitations: number;
   lexicalOnlyAnswerCitations: number;
-  hybridAnswerCitations: number;
   requiresEvidence: boolean;
   answerGrounded: boolean;
   /** 출처 존재 여부로 문장 정확성·완결성을 판정할 수 없음을 명시합니다. */
@@ -48,14 +46,8 @@ export function evaluateToolTrace(input: ToolTraceQualityInput): ToolTraceQualit
   const verifiedAnswerCitationCount = citations.filter(
     (citation) => citation.status === 'verified',
   ).length;
-  const embeddingBackedAnswerCitations = citations.filter((citation) =>
-    ['keyword-vector', 'vector', 'hybrid'].includes(citation.selectionReason ?? ''),
-  ).length;
   const lexicalOnlyAnswerCitations = citations.filter(
     (citation) => citation.selectionReason === 'keyword',
-  ).length;
-  const hybridAnswerCitations = citations.filter((citation) =>
-    ['keyword-vector', 'hybrid'].includes(citation.selectionReason ?? ''),
   ).length;
   const maxToolRounds = Math.max(1, Math.trunc(input.maxToolRounds ?? 10));
   const plan = planAgenticToolTurn({
@@ -96,9 +88,7 @@ export function evaluateToolTrace(input: ToolTraceQualityInput): ToolTraceQualit
     verifiedReads: ledger?.verifiedReads ?? 0,
     answerCitationCount: citations.length,
     verifiedAnswerCitationCount,
-    embeddingBackedAnswerCitations,
     lexicalOnlyAnswerCitations,
-    hybridAnswerCitations,
     requiresEvidence,
     answerGrounded,
     semanticQualityAssessed: false,

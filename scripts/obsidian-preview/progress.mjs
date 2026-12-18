@@ -35,7 +35,7 @@ export function createIndexingPreviewSummary(name) {
     failedFiles: 100,
     partialFiles: 200,
     skippedFiles: 0,
-    stage: 'embedding',
+    stage: 'lexical',
     currentFileEmbeddedChunks: null,
     currentFileTotalChunks: null,
     etaRemainingMs: null,

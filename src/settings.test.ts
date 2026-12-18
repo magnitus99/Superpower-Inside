@@ -27,8 +27,6 @@ vi.mock('obsidian', () => ({
 vi.mock('./utils/modal-prompts', () => modalPromptMocks);
 
 import {
-  resolveProviderReadiness,
-  getRagIndexingControlState,
   getChatFolderExcludeDescription,
   shouldRequireProviderApiKey,
   shouldShowProviderApiKey,
@@ -44,7 +42,6 @@ import {
   getProviderProfileDisplayName,
   migrateLegacyProviderProfiles,
   normalizeChatDebugTraceSettings,
-  normalizeChatSaveFolder,
   parseProviderModelRef,
   resetProviderProfileVerification,
   resolveProviderProfileTone,
@@ -677,159 +674,6 @@ describe('RAG 설정 표시 헬퍼', () => {
     expect(shouldRequireProviderApiKey('ollama', 'https://ollama.com')).toBe(true);
     expect(shouldRequireProviderApiKey('customOpenAI')).toBe(false);
     expect(shouldRequireProviderApiKey('openAICompatible', 'https://example.com/v1')).toBe(false);
-  });
-
-  it('Provider readiness는 API 키보다 실제 검증 성공을 우선한다', () => {
-    expect(
-      resolveProviderReadiness({
-        enabled: true,
-        modelCount: 1,
-        apiKeyRequired: true,
-        hasApiKey: false,
-        validation: {
-          authenticated: true,
-          serverReachable: true,
-        },
-      }).tone,
-    ).toBe('ready');
-
-    expect(
-      resolveProviderReadiness({
-        enabled: true,
-        modelCount: 1,
-        apiKeyRequired: true,
-        hasApiKey: false,
-        validation: {
-          authenticated: false,
-          serverReachable: true,
-        },
-      }).tone,
-    ).toBe('ready');
-
-    expect(
-      resolveProviderReadiness({
-        enabled: true,
-        modelCount: 1,
-        apiKeyRequired: true,
-        hasApiKey: false,
-      }).tone,
-    ).toBe('needs-key');
-  });
-
-  it('채팅 저장 폴더 값은 레거시 이름이어도 저장된 값을 그대로 보존한다', () => {
-    expect(normalizeChatSaveFolder('SuperObsidianByAI')).toBe('SuperObsidianByAI');
-    expect(normalizeChatSaveFolder('SuperObsidianByAIChats')).toBe('SuperObsidianByAIChats');
-    expect(normalizeChatSaveFolder('SuperpowerInside')).toBe('SuperpowerInside');
-    expect(normalizeChatSaveFolder('CustomChats')).toBe('CustomChats');
-    expect(normalizeChatSaveFolder(undefined)).toBeNull();
-  });
-
-  it('기본 RAG 제외 경로에는 채팅 저장 폴더명을 하드코딩하지 않는다', () => {
-    expect(DEFAULT_SETTINGS.rag.excludePaths).not.toContain('SuperpowerInsideChats');
-    expect(DEFAULT_SETTINGS.rag.excludePaths).not.toContain('SuperpowerInside');
-    expect(DEFAULT_SETTINGS.rag.excludePaths).not.toContain('SuperObsidianByAI');
-    expect(DEFAULT_SETTINGS.rag.excludePaths).not.toContain('SuperObsidianByAIChats');
-  });
-
-
-  it('RAG 인덱싱 제어 버튼 비활성 사유를 계산한다', () => {
-    expect(
-      getRagIndexingControlState({
-        hasIndexer: false,
-        isIndexing: false,
-        totalDocuments: 1,
-        updateRequiredCount: 1,
-        guardMode: null,
-        guardRemainingPauseMs: null,
-      }).updatePending.reason,
-    ).toContain('초기화되지');
-
-    expect(
-      getRagIndexingControlState({
-        hasIndexer: true,
-        isIndexing: true,
-        totalDocuments: 1,
-        updateRequiredCount: 1,
-        guardMode: null,
-        guardRemainingPauseMs: null,
-      }).updatePending.reason,
-    ).toBe('인덱싱이 이미 실행 중입니다.');
-
-    expect(
-      getRagIndexingControlState({
-        hasIndexer: true,
-        isIndexing: false,
-        totalDocuments: 1,
-        updateRequiredCount: 1,
-        guardMode: 'paused',
-        guardRemainingPauseMs: 12_400,
-      }).updatePending.reason,
-    ).toBe('성능 보호 대기 중입니다. 약 13초 후 다시 시도할 수 있습니다.');
-
-    expect(
-      getRagIndexingControlState({
-        hasIndexer: true,
-        isIndexing: false,
-        totalDocuments: 1,
-        updateRequiredCount: 0,
-        guardMode: null,
-        guardRemainingPauseMs: null,
-      }).updatePending.reason,
-    ).toBe('업데이트가 필요한 문서가 없습니다.');
-  });
-
-  it('명시 시작 capability는 기존 인덱서 유무와 독립적이며 설정과 초기화 보호를 따른다', () => {
-    const input = {
-      hasIndexer: false,
-      canStartUpdate: true,
-      canRebuild: true,
-      isIndexing: false,
-      totalDocuments: null,
-      updateRequiredCount: null,
-      guardMode: null,
-      guardRemainingPauseMs: null,
-    };
-    const state = getRagIndexingControlState(input);
-    expect(state.updatePending.disabled).toBe(false);
-    expect(state.reindexAll.disabled).toBe(false);
-    expect(input.hasIndexer).toBe(false);
-    expect(getRagIndexingControlState({ ...input, isInitializing: true }).updatePending.disabled).toBe(true);
-    expect(getRagIndexingControlState({ ...input, hasIndexer: true, canStartUpdate: false }).updatePending.disabled).toBe(true);
-    expect(getRagIndexingControlState({ ...input, updateRequiredCount: 0 }).updatePending.disabled).toBe(true);
-    expect(getRagIndexingControlState({ ...input, updateRequiredCount: 0, autoRecoveryPausedByUser: true }).updatePending.disabled).toBe(false);
-  });
-
-  it('전체 재인덱싱은 업데이트 대상이 없어도 전체 문서가 있으면 활성화한다', () => {
-    const state = getRagIndexingControlState({
-      hasIndexer: true,
-      isIndexing: false,
-      totalDocuments: 10,
-      updateRequiredCount: 0,
-      guardMode: null,
-      guardRemainingPauseMs: null,
-    });
-
-    expect(state.updatePending.disabled).toBe(true);
-    expect(state.reindexAll.disabled).toBe(false);
-    expect(state.reindexAll.reason).toBeNull();
-  });
-
-  it('사용자 중단 뒤 재개는 업데이트 시작 하나로 처리하고 별도 재개 제어를 두지 않는다', () => {
-    const state = getRagIndexingControlState({
-      hasIndexer: true,
-      isIndexing: false,
-      totalDocuments: 10,
-      updateRequiredCount: 1,
-      guardMode: null,
-      guardRemainingPauseMs: null,
-      autoRecoveryPausedByUser: true,
-    });
-
-    expect(Object.keys(state).sort()).toEqual(
-      ['cancel', 'reindexAll', 'reset', 'updatePending'].sort(),
-    );
-    expect(state.updatePending.disabled).toBe(false);
-    expect(state.cancel.disabled).toBe(true);
   });
 
   it('일반 설정 자동 저장은 RAG 런타임을 재초기화하지 않는다', async () => {

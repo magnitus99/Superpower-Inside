@@ -428,7 +428,7 @@ describe('SourcePanel view model contract', () => {
         score: 0.8123,
         status: 'verified',
         preview: 'Grounded note excerpt',
-        selectionReason: 'keyword-vector',
+        selectionReason: 'keyword',
         previewTruncated: true,
       },
       {
@@ -455,7 +455,7 @@ describe('SourcePanel view model contract', () => {
       expect.objectContaining({
         statusText: 'Checked',
         headingText: ' # Overview',
-        metaText: 'line 3 / strong text match / preview shortened',
+        metaText: 'line 3 / keyword match / preview shortened',
       }),
     );
     expect(view.cards[1]).toEqual(

@@ -44,10 +44,9 @@ describe('chat debug trace', () => {
     const trace = buildChatDebugTrace({
       message: createMessage(),
       config,
-      runtime: { indexing: { running: false }, mcp: [{ name: 'files', status: 'ready' }] },
+      runtime: { mcp: [{ name: 'files', status: 'ready' }] },
     });
     expect(trace.runtime).toEqual({
-      indexing: { running: false },
       mcp: [{ name: 'files', status: 'ready' }],
     });
   });
@@ -64,23 +63,6 @@ describe('chat debug trace', () => {
       content: '근거 있는 답변',
       stopReason: 'complete',
       model: 'synthetic-model',
-      retrievalTrace: [
-        {
-          query: '질의 본문',
-          diagnostics: [
-            {
-              providerId: 'bm25',
-              source: 'bm25',
-              status: 'ok',
-              readiness: 'ready',
-              durationMs: 12.4,
-              candidateCount: 3,
-              estimatedCost: 'free',
-            },
-          ],
-          results: [{ filePath: 'Notes/A.md', line: 4, bm25Score: 2.5, selectionReason: 'keyword' }],
-        },
-      ],
       toolCalls: [
         {
           id: 'call-1',
@@ -115,8 +97,6 @@ describe('chat debug trace', () => {
     expect(trace.version).toBe(1);
     expect(trace.input.question).toBe('질의 본문');
     expect(trace.config.rag.minScore).toBe(0.3);
-    expect(trace.retrieval.queries[0]?.diagnostics[0]?.durationMs).toBe(12);
-    expect(trace.retrieval.providerSummary).toHaveLength(1);
     expect(trace.tools[0]?.name).toBe('search');
     expect(trace.tools[0]?.resultChars).toBe(5);
     expect(trace.llm.usage?.totalTokens).toBe(120);
@@ -182,7 +162,6 @@ describe('chat debug trace', () => {
     const trace = buildChatDebugTrace({ message: createMessage(), config });
     expect(trace.answerBasis.noCitations).toBe(true);
     expect(trace.input.question).toBeUndefined();
-    expect(trace.retrieval.queries).toEqual([]);
   });
 
   it('비밀값 패턴을 지운다', () => {

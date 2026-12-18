@@ -35,16 +35,12 @@ import {
   plan_chat_evidence_json,
   plan_chat_request_json,
   plan_tool_result_summary_json,
-  plan_chat_unique_result_indices_json,
   plan_source_chunks_json,
   plan_source_segment_chunks_json,
-  plan_source_chunk_import_indices_json,
   extract_source_text_json,
   decode_source_bytes_json,
   is_extractable_source_extension,
-  plan_source_processing_json,
   find_reusable_prompt,
-  is_local_settings_provider,
   is_valid_settings_folder,
   parse_settings_number,
   migrate_stored_mcp_servers_json,
@@ -52,10 +48,8 @@ import {
   chunk_markdown_json,
   chunk_plain_text_json,
   source_revision_matches,
-  count_keyword_matches,
   create_context_preview,
   create_content_hash,
-  create_indexed_db_record_key,
   extract_structured_reasoning,
   extract_vault_links_json,
   initSync,
@@ -105,29 +99,15 @@ import {
   plan_chat_messages_json,
   plan_chat_save_metadata_json,
   plan_context_budget_append_json,
-  plan_context_sources_json,
-  plan_index_pending_files_json,
-  plan_indexed_db_bounded_cleanup_json,
-  plan_indexed_db_bounded_retention_json,
   plan_indexed_db_storage_layout_json,
-  plan_inactive_indexed_db_cleanup_json,
   plan_plugin_owned_file_maintenance_json,
-  plan_stale_index_source_paths_json,
   plan_folder_mention_file_indices_json,
   plan_rag_file_content_probe_indices_json,
   plan_rag_file_indexability_json,
   plan_rag_file_type_summary_json,
-  plan_rag_indexing_eta_json,
-  plan_rag_performance_guard_json,
-  plan_rag_automatic_recovery_batch_json,
-  plan_rag_automatic_recovery_json,
-  plan_rag_storage_health_json,
-  rag_automatic_recovery_delay_ms,
-  plan_prompt_library_summary_json,
   plan_provider_profile_state_json,
   plan_provider_verification_reset_json,
   plan_chat_model_state_json,
-  plan_rag_status_json,
   plan_reference_file_indices_json,
   plan_tool_result_source_references_json,
   plan_research_citation_indices_json,
@@ -154,17 +134,7 @@ import {
 } from '../../.local/generated/rag-wasm/rag_wasm.js';
 import * as ragWasmGenerated from '../../.local/generated/rag-wasm/rag_wasm.js';
 import type { Chunk } from './corpus-types';
-import type { SourceProcessingInput, SourceProcessingSummary } from './source-processing-types';
-import { RAG_WASM_BASE64 } from '../../.local/generated/rag-wasm-bytes';
-
-
-
-export interface RustVectorScore {
-  index: number;
-  score: number;
-}
-
-export interface RustNativeVaultFilters {
+import { RAG_WASM_BASE64 } from '../../.local/generated/rag-wasm-bytes';export interface RustNativeVaultFilters {
   modifiedAfter?: number;
   modifiedBefore?: number;
   tags?: string[];
@@ -324,174 +294,10 @@ export interface RustNativeVaultSearchRrfHitPlan {
 export interface RustNativeVaultSearchRrfPlan {
   hits: RustNativeVaultSearchRrfHitPlan[];
   totalEntries: number;
-}
-
-export interface RustQueryResultScoreInput {
-  cosineScore: number;
-  bm25Score: number;
-  bm25Weight: number;
-  hasBm25: boolean;
-  sourceScores: Partial<Record<string, number>>;
-  sourceRanks: Partial<Record<string, number>>;
-  retrievalSources: readonly string[];
-}
-
-export interface RustQueryResultScorePlan {
-  combinedBase: number;
-  rrfScore: number;
-  sourcePrior: number;
-  sourceEvidenceScore: number;
-  bestEvidenceRank?: number;
-  hasStructuralEvidence: boolean;
-  hasStrongStructuralEvidence: boolean;
-  combinedScore: number;
-  selectionReason: RustSourceSelectionReason;
-}
-
-export type RustSourceSelectionReason =
+}export type RustSourceSelectionReason =
   | 'strong-structural-evidence'
   | 'structural-evidence'
-  | 'keyword-vector'
-  | 'keyword'
-  | 'vector'
-  | 'hybrid';
-
-export interface RustRerankMessageCandidate {
-  id: string;
-  sourcePath: string;
-  heading: string;
-  text: string;
-}
-
-export interface RustRerankMessagesPlan {
-  systemContent: string;
-  userContent: string;
-}
-
-export type RustRerankStatus =
-  | 'applied'
-  | 'empty-rank-plan'
-  | 'invalid-json'
-  | 'skipped-empty-allowed-ids';
-
-export interface RustRerankResponsePlan {
-  rankedIds: string[];
-  rerankStatus: RustRerankStatus;
-}
-
-export interface RustRelevantResultCandidate {
-  score: number;
-  vectorScore: number;
-  bm25Score: number;
-  keywordMatches: number;
-  retrievalSources: readonly string[];
-  sourceEvidenceScore: number;
-  bestEvidenceRank?: number;
-}
-
-export interface RustRetrievalCandidateMergeByEntryIdInput {
-  entryId: string;
-  source: string;
-  sourceScore?: number;
-  rank?: number;
-}
-
-export interface RustMergedRetrievalSource {
-  source: string;
-  sourceScore?: number;
-  rank?: number;
-}
-
-export interface RustMergedRetrievalCandidatePlan {
-  entryIndex: number;
-  firstCandidateIndex: number;
-  candidateIndexes: number[];
-  sources: RustMergedRetrievalSource[];
-}
-
-export interface RustBm25Hit {
-  docId: string;
-  sourcePath: string;
-  score: number;
-}
-
-export interface RustBm25HitLookupPlan {
-  hits: RustBm25Hit[];
-  lookupDocIds: string[];
-  maxScore: number;
-}
-
-export interface RustBm25EntryInput {
-  id: string;
-  filePath: string;
-  compatible: boolean;
-}
-
-export interface RustBm25CandidateResolutionInput {
-  hits: readonly RustBm25Hit[];
-  foundEntries: readonly RustBm25EntryInput[];
-  pathEntries: readonly RustBm25EntryInput[];
-  candidateLimit: number;
-  maxScore: number;
-}
-
-export interface RustBm25CandidatePlan {
-  entrySet: 'found' | 'path';
-  entryIndex: number;
-  sourceScore: number;
-}
-
-export interface RustBm25IndexData {
-  tokenizerVersion: number;
-  inverted: Record<string, Record<string, number>>;
-  docLengths: Record<string, number>;
-  docSources: Record<string, string>;
-  totalDocs: number;
-  avgDocLength: number;
-}
-
-export interface RustBm25SearchScore {
-  docId: string;
-  score: number;
-}
-
-/** 질의 일치 집계에서 chunk 하나의 발생 횟수입니다. */
-export interface RustBm25MatchChunk {
-  docId: string;
-  occurrences: number;
-}
-
-/** 질의 일치 집계에서 source path 하나의 발생 횟수입니다. */
-export interface RustBm25MatchDocument {
-  sourcePath: string;
-  occurrences: number;
-  chunks: RustBm25MatchChunk[];
-}
-
-/**
- * 점수 없이 센 질의 일치 인벤토리입니다.
- * 상위 경로만 담고 `total*`은 색인 전체 일치 기준입니다.
- */
-export interface RustBm25MatchAggregate {
-  totalDocuments: number;
-  totalChunks: number;
-  totalOccurrences: number;
-  documents: RustBm25MatchDocument[];
-}
-
-/** worker가 돌려준 집계 JSON을 검증해 읽습니다. 형식이 다르면 null입니다. */
-export function parseBm25MatchAggregateJson(raw: string): RustBm25MatchAggregate | null {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return isBm25MatchAggregate(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-
-
-/** 파일 하나를 lexical index에 넣을 때 선택적으로 전달하는 메타데이터입니다. */
+  | 'keyword';/** 파일 하나를 lexical index에 넣을 때 선택적으로 전달하는 메타데이터입니다. */
 export interface RustLexicalFileMetadata {
   title?: string;
   headings?: string | readonly string[];
@@ -831,71 +637,9 @@ function isRustLexicalPassageMatch(value: unknown): value is RustLexicalPassageM
     item.phraseMatches.every(isStringValue) &&
     isStringValue(item.preview)
   );
-}
-
-
-
-
-
-export interface RustFileIndexEntryInput {
-  filePath: string;
-  sourceMtime?: number;
-  sourceSize?: number;
-  contentHash?: string;
-  indexedAt?: number;
-  endLine?: number;
-  embeddingProvider?: string;
-  embeddingModel?: string;
-  updated?: number;
-}
-
-export interface RustFileIndexRecordPlan {
-  filePath: string;
-  sourceMtime?: number;
-  sourceSize?: number;
-  contentHash?: string;
-  indexedAt?: number;
-  embeddingProvider?: string;
-  embeddingModel?: string;
-  hasCompleteMetadata: boolean;
-  vectorCount: number;
-  updated: number;
-}
-
-export type RustVectorStoreSourceKind = 'existing' | 'incoming';
-
-export interface RustVectorStoreSourcePlan {
-  source: RustVectorStoreSourceKind;
-  index: number;
-}
-
-export interface RustVectorStoreMutationPlan {
-  sources: RustVectorStoreSourcePlan[];
-  removedCount: number;
-  changed: boolean;
-}
-
-export interface RustVectorStoreStatsPlan {
-  totalEntries: number;
-  totalFiles: number;
-  totalVectors: number;
-  averageVectorsPerFile: number;
-  lastUpdated: number | null;
-  indexedFilePaths: string[];
-}
-
-export interface RustIndexedDbStorageLayout {
-  contractVersion: number;
-  currentVaultPrefix: string;
+}export interface RustIndexedDbStorageLayout {
   ownedVaultPrefixes: string[];
-  active: {
-    vector: string;
-    embeddingCache: string;
-    bm25: string;
-    corpus: string;
-  };
   cleanupLegacyNames: string[];
-  legacyNames: string[];
 }
 
 export interface RustSourceRevision {
@@ -924,46 +668,6 @@ export function isSourceRevisionCurrentRust(
   );
 }
 
-export interface RustIndexedDbBoundedCleanupPlan {
-  deleteNames: string[];
-  remainingDeleteCount: number;
-}
-
-export interface RustIndexedDbBoundedRetentionPlan {
-  deleteIds: string[];
-  remainingWork: boolean;
-  remainingRecordCount: number;
-}
-
-export interface RustStaleIndexSourcePathsPlan {
-  deletePaths: string[];
-  remainingDeleteCount: number;
-}
-
-export interface RustInactiveIndexedDbRecord {
-  key: string;
-  firstSeen: number;
-  lastSeen: number | null;
-}
-
-export interface RustInactiveIndexedDbCleanupInput {
-  databaseNames: readonly string[];
-  activeNames: readonly string[];
-  currentVaultPrefixes: readonly string[];
-  currentLegacyNames: readonly string[];
-  pluginId: string;
-  records: readonly RustInactiveIndexedDbRecord[];
-  now: number;
-  maxInactiveAgeMs: number;
-  maxDeletions: number;
-}
-
-export interface RustInactiveIndexedDbCleanupPlan {
-  records: RustInactiveIndexedDbRecord[];
-  deleteNames: string[];
-  remainingDeleteCount: number;
-}
-
 export interface RustPluginOwnedFileRecord {
   path: string;
   mtime: number;
@@ -986,285 +690,7 @@ export interface RustPluginOwnedFileMaintenancePlan {
   deletePaths: string[];
   remainingDeleteCount: number;
   rotateEventLogPath: string | null;
-}
-
-export interface RustVectorFileIndexBatchInput {
-  filePath: string;
-  isEligible: boolean;
-  hasCompleteMetadata: boolean;
-  embeddingProvider?: string;
-  embeddingModel?: string;
-}
-
-export interface RustVectorRecordBatchInput {
-  id: string;
-  embeddingProvider?: string;
-  embeddingModel?: string;
-  dimension: number;
-  fileIndexExists: boolean;
-  metadataComplete: boolean;
-  contentHash?: string;
-  fileContentHash?: string;
-  updated: number;
-  fileUpdated?: number;
-}
-
-export interface RustRagStorageHealthInput {
-  coverageChecked: boolean;
-  pendingDocumentCount: number;
-  embeddingContractMatches: boolean;
-  completionFingerprintMatches: boolean;
-  activeStoreQueryable: boolean;
-  reconciliationComplete: boolean;
-}
-
-export interface RustRagStorageHealthPlan {
-  canReconcile: boolean;
-  canDeleteStaleGenerations: boolean;
-}
-
-export interface RustRagAutomaticRecoveryFileInput {
-  path: string;
-  mtime: number;
-  size: number;
-}
-
-export interface RustRagRecoveryPartialRecord {
-  mtime?: number;
-  size?: number;
-  contentHash?: string;
-  sourceMetadataHash?: string;
-  partial: boolean;
-  hasCompleteMetadata: boolean;
-}
-
-export interface RustRagAutomaticRecoveryBatchFileInput extends RustRagAutomaticRecoveryFileInput {
-  sourceDisposition?: 'manifest-blocked' | 'terminal';
-  invalidated?: boolean;
-  contentHash?: string;
-  sourceMetadataHash?: string;
-  corpusRecord?: RustRagRecoveryPartialRecord;
-  vectorRecord?: RustRagRecoveryPartialRecord;
-}
-
-export interface RagAutomaticRecoveryPendingState {
-  pendingDocumentCount: number;
-  actionableDocumentCount: number;
-  deferredDocumentCount: number;
-}
-
-export interface RustRagAutomaticRecoveryPlan {
-  fingerprint: string;
-  requiresRecovery: boolean;
-  shouldRecordCompletion: boolean;
-  retryAllowed: boolean;
-  retryDelayMs: number;
-  fileCount: number;
-}
-
-export interface RustRagAutomaticRecoveryBatchPlan extends RagAutomaticRecoveryPendingState {
-  deferredIndices: number[];
-  eligibleIndices: number[];
-  batchIndices: number[];
-  selectedSourceBytes: number;
-}
-
-export type RustRagPerformanceGuardMode = 'normal' | 'throttled' | 'paused';
-export type RustRagPerformanceGuardReasonKind = 'batch' | 'event-loop' | 'resumed';
-export type RustRagPerformanceGuardEventKind =
-  | 'initialize'
-  | 'batch_sample'
-  | 'event_loop_sample'
-  | 'timer_tick'
-  | 'force_resume'
-  | 'reset';
-
-export interface RustRagPerformanceGuardConfig {
-  enabled: boolean;
-  initialBatchSize: number;
-  initialYieldMs: number;
-  slowEventLoopThresholdMs: number;
-  slowBatchThresholdMs: number;
-}
-
-export interface RustRagPerformanceGuardPolicyState {
-  mode: RustRagPerformanceGuardMode;
-  currentBatchSize: number;
-  currentYieldMs: number;
-  slowBatchSamples: number;
-  slowEventLoopSamples: number;
-  healthyBatchSamples: number;
-  healthyEventLoopSamples: number;
-  reasonKind: RustRagPerformanceGuardReasonKind | null;
-  reasonMs: number | null;
-  pauseUntilMs: number | null;
-  lastSlowKind: RustRagPerformanceGuardReasonKind | null;
-  lastSlowMs: number | null;
-}
-
-export interface RustRagPerformanceGuardInput {
-  config: RustRagPerformanceGuardConfig;
-  state: RustRagPerformanceGuardPolicyState | null;
-  event: {
-    kind: RustRagPerformanceGuardEventKind;
-    durationMs?: number;
-    batchSize?: number;
-  };
-  nowMs: number;
-}
-
-export interface RustIndexedDbRetentionRecord {
-  id: string;
-  updated: number;
-}
-
-export type RustRagDocumentStatus = 'healthy' | 'missing' | 'stale' | 'unknown';
-
-export interface RustRagStatusFileInput {
-  path: string;
-  mtime: number;
-  size: number;
-  failureReason?: string;
-}
-
-export interface RustRagStatusRecordInput {
-  sourceIncomplete?: boolean;
-  filePath: string;
-  sourceMtime?: number;
-  sourceSize?: number;
-  contentHash?: string;
-  indexedAt?: number;
-  embeddingProvider?: string;
-  embeddingModel?: string;
-  hasCompleteMetadata?: boolean;
-  vectorCount: number;
-}
-
-export interface RustRagStatusReasonLabels {
-  missing: string;
-  legacy: string;
-  staleFile: string;
-  embeddingChanged: string;
-}
-
-export interface RustRagStatusInput {
-  includedFiles: readonly RustRagStatusFileInput[];
-  records: readonly RustRagStatusRecordInput[];
-  totalVaultFiles: number;
-  embeddingProvider: string;
-  embeddingModel: string;
-  reasons: RustRagStatusReasonLabels;
-}
-
-export interface RustRagDocumentUpdatePlan {
-  path: string;
-  status: Exclude<RustRagDocumentStatus, 'healthy'>;
-  reason: string;
-  mtime: number;
-  size: number;
-}
-
-export interface RustRagStatusPlan {
-  totalDocuments: number;
-  healthyDocuments: number;
-  missingDocuments: number;
-  staleDocuments: number;
-  unknownDocuments: number;
-  failedDocuments: number;
-  excludedDocuments: number;
-  totalVectors: number;
-  updateRequiredDocuments: RustRagDocumentUpdatePlan[];
-}
-
-export interface RustIndexPendingPlan {
-  fileIndices: number[];
-  skipped: number;
-}
-
-export type RustRagIndexingEtaConfidence = 'calculating' | 'low' | 'medium' | 'high' | 'complete';
-export type RustRagIndexingEtaBasis =
-  | 'planned-chunks'
-  | 'calibrated-estimate'
-  | 'batch-rate'
-  | 'elapsed-rate';
-
-export type RustRagIndexingEtaLifecycle = 'unknown' | 'running' | 'finalizing' | 'paused' | 'cancelled' | 'failed' | 'partial' | 'complete';
-
-export interface RustRagIndexingEtaWindowSample {
-  readonly startedAtMs: number;
-  readonly endedAtMs: number;
-  readonly logicalChunks: number;
-  readonly physicalWorkUnits: number | null;
-}
-
-export interface RustRagIndexingEtaInferenceSample {
-  readonly backend: 'cpu' | 'webgpu';
-  readonly workUnits: number;
-  readonly durationMs: number;
-  readonly endedAtMs: number;
-}
-
-export interface RustRagIndexingEtaPipelineInput {
-  readonly lifecycle: RustRagIndexingEtaLifecycle;
-  readonly totalKnown: boolean;
-  readonly processedFiles: number;
-  readonly failedFiles: number;
-  readonly partialFiles: number;
-  readonly processedEstimatedChunks: number;
-  readonly processedPlannedChunks: number;
-  readonly observedAtMs: number;
-  readonly backend: 'cpu' | 'webgpu' | 'remote' | 'unknown';
-  readonly windowSamples: readonly RustRagIndexingEtaWindowSample[];
-  readonly inferenceSamples: readonly RustRagIndexingEtaInferenceSample[];
-}
-
-export interface RustRagIndexingEtaInput {
-  nowMs: number;
-  startedAtMs: number;
-  totalFiles: number;
-  completedFiles: number;
-  currentFileTotalChunks: number;
-  currentFileEmbeddedChunks: number;
-  totalEstimatedChunks: number;
-  completedEstimatedChunks: number;
-  currentFileEstimatedChunks: number;
-  totalPlannedChunks: number;
-  completedPlannedChunks: number;
-  planningComplete: boolean;
-  completedBatchDurationsMs: readonly number[];
-  completedBatchChunkCounts: readonly number[];
-  completedFileDurationsMs: readonly number[];
-  completedFileChunkCounts: readonly number[];
-  completedFileEstimatedChunkCounts: readonly number[];
-  completedFileActualChunkCounts: readonly number[];
-  completedFileOverheadDurationsMs: readonly number[];
-  historicalMsPerChunk: number | null;
-  historicalChunkEstimateRatio: number | null;
-  historicalVariance: number | null;
-  pipeline?: RustRagIndexingEtaPipelineInput;
-}
-
-export interface RustRagIndexingEtaPlan {
-  totalFiles: number;
-  completedFiles: number;
-  currentFileProgress: number;
-  progressRatio: number;
-  elapsedMs: number;
-  remainingMs: number | null;
-  estimatedCompletionMs: number | null;
-  confidence: RustRagIndexingEtaConfidence;
-  basis: RustRagIndexingEtaBasis;
-  lowerRemainingMs: number | null;
-  upperRemainingMs: number | null;
-  confidenceReason: string;
-  etaConfidenceReason: string;
-  lifecycle: RustRagIndexingEtaLifecycle;
-  pipelineRemainingMs: number | null;
-  inferenceRemainingMs: number | null;
-  pipelineConfidence: RustRagIndexingEtaConfidence;
-}
-
-export interface RustRagFileTypeInput {
+}export interface RustRagFileTypeInput {
   filePath: string;
   extension?: string;
   indexable: boolean;
@@ -1287,31 +713,6 @@ export interface RustRagFileTypeSummary {
   totalTargetFiles: number;
 }
 
-export interface RustPromptLibrarySummaryCount {
-  label: string;
-  count: number;
-}
-
-export interface RustPromptLibrarySummarySample {
-  filePath: string;
-  heading: string;
-  preview: string;
-}
-
-export interface RustPromptLibrarySummary {
-  totalChunks: number;
-  topFolders: RustPromptLibrarySummaryCount[];
-  topFiles: RustPromptLibrarySummaryCount[];
-  topHeadings: RustPromptLibrarySummaryCount[];
-  samples: RustPromptLibrarySummarySample[];
-}
-
-export interface RustPromptLibrarySummaryInput {
-  filePath: string;
-  heading: string;
-  text: string;
-}
-
 export type RustProviderProfileTone =
   | 'ready'
   | 'configured'
@@ -1324,7 +725,6 @@ export type RustProviderProfileTone =
 export interface RustProviderModelStateInput {
   value: string;
   label: string;
-  kind: 'general' | 'embedding';
   verificationStatus: 'success' | 'failed' | 'unknown';
 }
 
@@ -1340,21 +740,16 @@ export interface RustProviderStateInput {
 export interface RustProviderProfileStatePlan {
   tone: RustProviderProfileTone;
   chatSupported: boolean;
-  embeddingSupported: boolean;
   chatUsable: boolean;
-  embeddingUsable: boolean;
   chatModelValues: string[];
-  embeddingModelValues: string[];
 }
 
 export interface RustProviderVerificationState {
   chatStatus: 'success' | 'failed' | 'unknown';
-  embeddingStatus: 'success' | 'failed' | 'unknown';
 }
 
 export interface RustProviderVerificationReset {
   chatStatus: 'unknown';
-  embeddingStatus: 'unknown';
 }
 
 export interface RustChatModelStatePlan {
@@ -1471,7 +866,6 @@ export interface RustChatMessagePlan {
   contextBudgetSnapshot?: unknown;
   dataBoundarySnapshot?: unknown;
   usageSnapshot?: TurnUsageSnapshot;
-  retrievalTrace?: unknown[];
   indexedReviewDiagnostics?: unknown;
   indexedReviewNotice?: string;
   indexedMatchInventory?: readonly import('../agent/indexed-vault-review').IndexedMatchCount[];
@@ -1513,17 +907,8 @@ export interface RustContextSourceInput {
   endLine?: number;
   text: string;
   score?: number;
-  vectorScore?: number;
-  bm25Score?: number;
   selectionReason?: RustSourceSelectionReason;
-}
-
-export interface RustContextSourceVerification {
-  status: RustContextSourceStatus;
-  detail?: string;
-}
-
-export interface RustContextCitationPlan {
+}export interface RustContextCitationPlan {
   id: string;
   filePath: string;
   heading?: string;
@@ -1631,27 +1016,7 @@ export function planProviderModelDetailsRust(
   } catch {
     return null;
   }
-}
-
-export function planChatUniqueResultIndicesRust(
-  sources: readonly RustContextSourceInput[],
-  citations: readonly unknown[],
-): number[] | null {
-  if (!ensureRustCore()) return null;
-  try {
-    const indices: unknown = JSON.parse(
-      plan_chat_unique_result_indices_json(JSON.stringify(sources), JSON.stringify(citations)),
-    );
-    return Array.isArray(indices) &&
-      indices.every((index) => isValidNonNegativeInteger(index) && index < sources.length)
-      ? indices
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-export function planToolResultSummaryRust(
+}export function planToolResultSummaryRust(
   content: string,
   question: string,
   maxBytes: number,
@@ -1797,61 +1162,7 @@ export interface RustExcludePathFileInput {
   path: string;
   sizeBytes: number;
   mtimeMs: number;
-}
-
-export interface RustStructuralLinkEdge {
-  sourcePath: string;
-  targetPath: string;
-}
-
-export interface RustStructuralHeadingSeed {
-  id: string;
-  filePath: string;
-  startLine: number;
-  endLine: number;
-  heading?: string;
-}
-
-export interface RustStructuralEntryInput {
-  id: string;
-  filePath: string;
-  startLine: number;
-  heading?: string;
-  compatible: boolean;
-}
-
-export interface RustStructuralHeadingInput {
-  filePath: string;
-  startLine: number;
-  level: number;
-}
-
-export interface RustStructuralHeadingNeighborInput {
-  seeds: readonly RustStructuralHeadingSeed[];
-  entries: readonly RustStructuralEntryInput[];
-  headings: readonly RustStructuralHeadingInput[];
-}
-
-export interface RustDiverseCandidate {
-  score: number;
-  vector: readonly number[];
-  sourceKey: number;
-  headingKey: number;
-}
-
-export interface RustDiverseResultCandidate {
-  score: number;
-  vector: readonly number[];
-  sourcePath: string;
-  heading?: string;
-}
-
-export interface RustMentionedEntityInput {
-  canonicalName: string;
-  aliases: readonly string[];
-}
-
-export interface RustMentionCandidate {
+}export interface RustMentionCandidate {
   raw: string;
   name: string;
   workspace?: 'current' | 'tabs';
@@ -1956,11 +1267,6 @@ export function findReusablePromptRust(
   return index;
 }
 
-export function isLocalSettingsProviderRust(strategy: string, baseUrl = ''): boolean | null {
-  if (!ensureRustCore()) return null;
-  return is_local_settings_provider(strategy, baseUrl);
-}
-
 export function isValidSettingsFolderRust(input: string): boolean | null {
   if (!ensureRustCore()) return null;
   return is_valid_settings_folder(input);
@@ -2007,21 +1313,7 @@ export function formatMcpConnectionErrorRust(
 export function createContentHashRust(content: string): string | null {
   if (!ensureRustCore()) return null;
   return create_content_hash(content);
-}
-
-export interface RustEmbeddingInputPlan {
-  inputIndices: number[];
-  outputIndices: number[];
-  cumulativeChunkCounts: number[];
-}
-
-
-
-
-
-
-
-/** 현재 WASM 검색 토큰 규칙 버전을 반환합니다. 초기화에 실패하면 null입니다. */
+}/** 현재 WASM 검색 토큰 규칙 버전을 반환합니다. 초기화에 실패하면 null입니다. */
 export function tokenizerVersionRust(): number | null {
   if (!ensureRustCore()) return null;
   try {
@@ -2046,22 +1338,6 @@ export function tokenizeRust(text: string): string[] | null {
     return null;
   }
 }
-
-export function countKeywordMatchesRust(
-  queryTokens: readonly string[],
-  text: string,
-): number | null {
-  if (!ensureRustCore()) return null;
-  if (queryTokens.length === 0) return 0;
-  try {
-    const packedTokens = queryTokens.join('\u{1f}');
-    return count_keyword_matches(packedTokens, text);
-  } catch {
-    return null;
-  }
-}
-
-
 
 export function createContextPreviewRust(text: string): string | null {
   if (!isStringValue(text)) return null;
@@ -2097,26 +1373,17 @@ export function planIndexedDbStorageLayoutRust(
   pluginId: string,
   vaultIdentity: string,
   legacyVaultName: string,
-  embeddingNamespace: string,
-  indexNamespace = '',
 ): RustIndexedDbStorageLayout | null {
   if (
-    ![pluginId, vaultIdentity, legacyVaultName, embeddingNamespace].every(
+    ![pluginId, vaultIdentity, legacyVaultName].every(
       (value) => isStringValue(value) && value.trim().length > 0,
     ) ||
-    !isStringValue(indexNamespace) ||
     !ensureRustCore()
   ) {
     return null;
   }
   try {
-    const raw = plan_indexed_db_storage_layout_json(
-      pluginId,
-      vaultIdentity,
-      legacyVaultName,
-      embeddingNamespace,
-      indexNamespace,
-    );
+    const raw = plan_indexed_db_storage_layout_json(pluginId, vaultIdentity, legacyVaultName);
     if (raw.length === 0) return null;
     const parsed: unknown = JSON.parse(raw);
     return isIndexedDbStorageLayout(parsed) ? parsed : null;
@@ -2125,337 +1392,9 @@ export function planIndexedDbStorageLayoutRust(
   }
 }
 
-export function planRagAutomaticRecoveryRust(
-  files: readonly RustRagAutomaticRecoveryFileInput[],
-  completedFingerprint: string,
-  attempt: number,
-  pendingDocumentCount = 0,
-): RustRagAutomaticRecoveryPlan | null {
-  if (
-    !files.every(isRagAutomaticRecoveryFileInput) ||
-    !isStringValue(completedFingerprint) ||
-    !isValidNonNegativeInteger(attempt) ||
-    !isValidNonNegativeInteger(pendingDocumentCount) ||
-    !ensureRustCore()
-  ) {
-    return null;
-  }
-  try {
-    const raw = plan_rag_automatic_recovery_json(
-      JSON.stringify(files),
-      completedFingerprint,
-      attempt,
-      pendingDocumentCount,
-    );
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    return isRagAutomaticRecoveryPlan(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-export function planRagAutomaticRecoveryBatchRust(
-  files: readonly RustRagAutomaticRecoveryBatchFileInput[],
-): RustRagAutomaticRecoveryBatchPlan | null {
-  if (!files.every(isRagAutomaticRecoveryFileInput) || !ensureRustCore()) return null;
-  try {
-    const raw = plan_rag_automatic_recovery_batch_json(JSON.stringify(files));
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    return isRagAutomaticRecoveryBatchPlan(parsed, files.length) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-export function planRagStorageHealthRust(
-  input: RustRagStorageHealthInput,
-): RustRagStorageHealthPlan | null {
-  if (!isRagStorageHealthInput(input) || !ensureRustCore()) return null;
-  try {
-    const raw = plan_rag_storage_health_json(JSON.stringify(input));
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    return isRagStorageHealthPlan(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-export function ragAutomaticRecoveryDelayMsRust(attempt: number): number | null {
-  if (!isValidNonNegativeInteger(attempt) || !ensureRustCore()) return null;
-  try {
-    const delayMs = rag_automatic_recovery_delay_ms(attempt);
-    return isValidNonNegativeInteger(delayMs) ? delayMs : null;
-  } catch {
-    return null;
-  }
-}
-
-export interface RustLocalRagAdmissionState {
-  backend: 'cpu' | 'webgpu';
-  /** 직전 호출의 안전 상한이다. 현재 batch가 상한 이하여도 모든 축소를 감지한다. */
-  maxBatchSize: number;
-  batchSize: number;
-  healthySamples: number;
-  previousRate: number | null;
-  trialBaseRate: number | null;
-  lastSampleEndedAtMs: number | null;
-  lastLagMs: number | null;
-}
-
 /** 로컬 실제 miss 표본과 물리 원장만 받으며 원문·모델·설정은 다루지 않는다. */
-export interface RustLocalRagAdmissionInput {
-  backend: 'cpu' | 'webgpu';
-  maxBatchSize: number;
-  targetBatchMs: number;
-  maxLagMs: number;
-  sourceBudgetBytes: number;
-  nowMs: number;
-  foregroundPending: number;
-  physicalSourceCount: number;
-  physicalInferenceCount: number;
-  reservedSourceBytes: number;
-  plannedSourceBytes: number;
-  state: RustLocalRagAdmissionState | null;
-  sample: {
-    endedAtMs: number | null;
-    workUnits: number | null;
-    durationMs: number | null;
-    lagMs: number | null;
-    rssBytes: number | null;
-    availableBytes: number | null;
-  } | null;
-}
-
 /** 추가 최적화만 제어한다. baseline 중단이나 물리 작업 해제 명령은 아니다. */
-export interface RustLocalRagAdmissionPlan {
-  state: RustLocalRagAdmissionState;
-  nextBatchSize: number;
-  admitSourcePrefetch: boolean;
-}
-
-export function planLocalRagAdmissionRust(
-  input: RustLocalRagAdmissionInput,
-): RustLocalRagAdmissionPlan | null {
-  try {
-    if (!isLocalRagAdmissionInput(input) || !ensureRustCore()) return null;
-    const planner = resolveRustStringExport('plan_local_rag_admission_json');
-    if (!planner) return null;
-    const raw = planner(JSON.stringify(input));
-    if (typeof raw !== 'string' || raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!isStringRecordValueMap(parsed) || !isLocalRagAdmissionState(parsed.state)) return null;
-    return parsed.state.backend === input.backend &&
-      parsed.state.maxBatchSize === input.maxBatchSize &&
-      parsed.state.batchSize <= input.maxBatchSize &&
-      parsed.nextBatchSize === parsed.state.batchSize &&
-      typeof parsed.admitSourcePrefetch === 'boolean' &&
-      (parsed.state.lastSampleEndedAtMs === null || parsed.state.lastSampleEndedAtMs <= input.nowMs)
-      ? (parsed as unknown as RustLocalRagAdmissionPlan)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 // 아래 검증은 wire 타입·범위만 검사하며 admission 계산을 대신하지 않는다.
-function isLocalAdmissionNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER;
-}
-
-function isLocalAdmissionU32(value: unknown): value is number {
-  return isValidNonNegativeInteger(value) && value <= 0xffff_ffff;
-}
-
-function isLocalAdmissionBytes(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-}
-
-function isLocalRagAdmissionState(value: unknown): value is RustLocalRagAdmissionState {
-  if (!isStringRecordValueMap(value)) return false;
-  const nullableNumber = (number: unknown): boolean =>
-    number === null || isLocalAdmissionNumber(number);
-  const nullableRate = (rate: unknown): boolean =>
-    rate === null || (isLocalAdmissionNumber(rate) && rate > 0);
-  return (
-    (value.backend === 'cpu' || value.backend === 'webgpu') &&
-    isLocalAdmissionU32(value.maxBatchSize) && value.maxBatchSize > 0 &&
-    isLocalAdmissionU32(value.batchSize) && value.batchSize > 0 &&
-    value.batchSize <= value.maxBatchSize &&
-    isLocalAdmissionU32(value.healthySamples) && value.healthySamples <= 1 &&
-    nullableRate(value.previousRate) && nullableRate(value.trialBaseRate) &&
-    nullableNumber(value.lastSampleEndedAtMs) && nullableNumber(value.lastLagMs) &&
-    (value.trialBaseRate === null || (value.batchSize > 1 && value.previousRate !== null)) &&
-    ((value.healthySamples === 0 && value.batchSize === 1) || value.previousRate !== null) &&
-    (value.lastLagMs === null || value.lastSampleEndedAtMs !== null) &&
-    (value.previousRate === null ||
-      (value.lastSampleEndedAtMs !== null && value.lastLagMs !== null)) &&
-    (value.trialBaseRate === null ||
-      (value.healthySamples === 0 && value.trialBaseRate === value.previousRate))
-  );
-}
-
-function isLocalRagAdmissionInput(value: unknown): value is RustLocalRagAdmissionInput {
-  if (!isStringRecordValueMap(value)) return false;
-  if (
-    (value.backend !== 'cpu' && value.backend !== 'webgpu') ||
-    !isLocalAdmissionU32(value.maxBatchSize) || value.maxBatchSize === 0 ||
-    !isLocalAdmissionNumber(value.targetBatchMs) || value.targetBatchMs === 0 ||
-    !isLocalAdmissionNumber(value.maxLagMs) || value.maxLagMs === 0 ||
-    !isLocalAdmissionNumber(value.nowMs) || !isLocalAdmissionBytes(value.sourceBudgetBytes) ||
-    !isLocalAdmissionU32(value.foregroundPending) ||
-    !isLocalAdmissionU32(value.physicalSourceCount) ||
-    !isLocalAdmissionU32(value.physicalInferenceCount) ||
-    !isLocalAdmissionBytes(value.reservedSourceBytes) ||
-    !isLocalAdmissionBytes(value.plannedSourceBytes) ||
-    (value.state !== null && !isLocalRagAdmissionState(value.state))
-  ) return false;
-  if (value.sample === null) return true;
-  if (!isStringRecordValueMap(value.sample)) return false;
-  const sample = value.sample;
-  return (
-    (sample.endedAtMs === null || isLocalAdmissionNumber(sample.endedAtMs)) &&
-    (sample.workUnits === null || isLocalAdmissionU32(sample.workUnits)) &&
-    (sample.durationMs === null || isLocalAdmissionNumber(sample.durationMs)) &&
-    (sample.lagMs === null || isLocalAdmissionNumber(sample.lagMs)) &&
-    (sample.rssBytes === null || isLocalAdmissionBytes(sample.rssBytes)) &&
-    (sample.availableBytes === null || isLocalAdmissionBytes(sample.availableBytes))
-  );
-}
-
-export function planRagPerformanceGuardRust(
-  input: RustRagPerformanceGuardInput,
-): RustRagPerformanceGuardPolicyState | null {
-  if (!isRagPerformanceGuardInput(input) || !ensureRustCore()) return null;
-  try {
-    const raw = plan_rag_performance_guard_json(JSON.stringify(input));
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    return isRagPerformanceGuardPolicyState(parsed, input.config) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-export function createIndexedDbRecordKeyRust(namespace: string, value: string): string | null {
-  if (!isStringValue(namespace) || namespace.trim().length === 0 || !ensureRustCore()) {
-    return null;
-  }
-  try {
-    const key = create_indexed_db_record_key(namespace, value);
-    return /^[a-f0-9]{32}$/.test(key) ? key : null;
-  } catch {
-    return null;
-  }
-}
-
-export function planIndexedDbBoundedCleanupRust(
-  databaseNames: readonly string[],
-  activeNames: readonly string[],
-  ownedVaultPrefixes: readonly string[],
-  legacyNames: readonly string[],
-  maxDeletions: number,
-): RustIndexedDbBoundedCleanupPlan | null {
-  if (
-    !databaseNames.every(isStringValue) ||
-    !activeNames.every(isStringValue) ||
-    !ownedVaultPrefixes.every((value) => isStringValue(value) && value.length > 0) ||
-    !legacyNames.every(isStringValue) ||
-    !isValidNonNegativeInteger(maxDeletions) ||
-    !ensureRustCore()
-  ) {
-    return null;
-  }
-  try {
-    const raw = plan_indexed_db_bounded_cleanup_json(
-      JSON.stringify(databaseNames),
-      JSON.stringify(activeNames),
-      JSON.stringify(ownedVaultPrefixes),
-      JSON.stringify(legacyNames),
-      maxDeletions,
-    );
-    const parsed: unknown = JSON.parse(raw);
-    return isIndexedDbBoundedCleanupPlan(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-export function planIndexedDbBoundedRetentionRust(
-  records: readonly RustIndexedDbRetentionRecord[],
-  totalRecordCount: number,
-  maxRecords: number,
-  now: number,
-  maxAgeMs: number,
-  maxDeletions: number,
-): RustIndexedDbBoundedRetentionPlan | null {
-  if (
-    !records.every(isIndexedDbRetentionRecord) ||
-    ![totalRecordCount, maxRecords, maxDeletions].every(isValidNonNegativeInteger) ||
-    !Number.isFinite(now) ||
-    !Number.isFinite(maxAgeMs) ||
-    maxAgeMs < 0 ||
-    !ensureRustCore()
-  ) {
-    return null;
-  }
-  try {
-    const raw = plan_indexed_db_bounded_retention_json(
-      JSON.stringify(records),
-      totalRecordCount,
-      maxRecords,
-      now,
-      maxAgeMs,
-      maxDeletions,
-    );
-    const parsed: unknown = JSON.parse(raw);
-    return isIndexedDbBoundedRetentionPlan(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-export function planStaleIndexSourcePathsRust(
-  indexedPaths: readonly string[],
-  validPaths: readonly string[],
-  maxDeletions: number,
-): RustStaleIndexSourcePathsPlan | null {
-  if (
-    !indexedPaths.every((path) => isStringValue(path) && path.length > 0) ||
-    !validPaths.every((path) => isStringValue(path) && path.length > 0) ||
-    !isValidNonNegativeInteger(maxDeletions) ||
-    !ensureRustCore()
-  ) {
-    return null;
-  }
-  try {
-    const raw = plan_stale_index_source_paths_json(
-      JSON.stringify(indexedPaths),
-      JSON.stringify(validPaths),
-      maxDeletions,
-    );
-    const parsed: unknown = JSON.parse(raw);
-    return isStaleIndexSourcePathsPlan(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-export function planInactiveIndexedDbCleanupRust(
-  input: RustInactiveIndexedDbCleanupInput,
-): RustInactiveIndexedDbCleanupPlan | null {
-  if (!isInactiveIndexedDbCleanupInput(input) || !ensureRustCore()) return null;
-  try {
-    const raw = plan_inactive_indexed_db_cleanup_json(JSON.stringify(input));
-    const parsed: unknown = JSON.parse(raw);
-    return isInactiveIndexedDbCleanupPlan(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
 export function planRetiredArtifactsRust(
   context: RetiredArtifactContext,
   records: readonly ArtifactRecord[],
@@ -2565,68 +1504,6 @@ export function planPluginOwnedFileMaintenanceRust(
 
 
 
-export function planRagStatusRust(input: RustRagStatusInput): RustRagStatusPlan | null {
-  if (
-    !input.includedFiles.every(isValidRagStatusFileInput) ||
-    !input.records.every(isValidRagStatusRecordInput) ||
-    !isValidNonNegativeInteger(input.totalVaultFiles) ||
-    !isStringValue(input.embeddingProvider) ||
-    !isStringValue(input.embeddingModel) ||
-    !isValidRagStatusReasonLabels(input.reasons)
-  ) {
-    return null;
-  }
-  if (!ensureRustCore()) return null;
-
-  try {
-    const raw = plan_rag_status_json(JSON.stringify(input));
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRagStatusPlan(parsed)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export function planIndexPendingFilesRust(
-  filePaths: readonly string[],
-  updatePaths: readonly string[],
-): RustIndexPendingPlan | null {
-  if (!filePaths.every(isStringValue) || !updatePaths.every(isStringValue)) return null;
-  if (!ensureRustCore()) return null;
-
-  try {
-    const raw = plan_index_pending_files_json(
-      JSON.stringify(filePaths),
-      JSON.stringify(updatePaths),
-    );
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!isIndexPendingPlan(parsed, filePaths.length)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export function planRagIndexingEtaRust(
-  input: RustRagIndexingEtaInput,
-): RustRagIndexingEtaPlan | null {
-  if (!isValidRagIndexingEtaInput(input)) return null;
-  if (!ensureRustCore()) return null;
-
-  try {
-    const raw = plan_rag_indexing_eta_json(JSON.stringify(input));
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRagIndexingEtaPlan(parsed)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
 export function planRagFileTypeSummaryRust(
   files: readonly RustRagFileTypeInput[],
   noExtensionLabel: string,
@@ -2639,23 +1516,6 @@ export function planRagFileTypeSummaryRust(
     if (raw.length === 0) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!isRagFileTypeSummary(parsed)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export function planPromptLibrarySummaryRust(
-  entries: readonly RustPromptLibrarySummaryInput[],
-): RustPromptLibrarySummary | null {
-  if (!entries.every(isValidPromptLibrarySummaryInput)) return null;
-  if (!ensureRustCore()) return null;
-
-  try {
-    const raw = plan_prompt_library_summary_json(JSON.stringify(entries));
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!isPromptLibrarySummary(parsed)) return null;
     return parsed;
   } catch {
     return null;
@@ -3185,39 +2045,6 @@ export function planChatSaveMetadataRust(
     if (raw.length === 0) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!isChatSaveMetadataPlan(parsed)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export function planContextSourcesRust(
-  results: readonly RustContextSourceInput[],
-  verifications: readonly RustContextSourceVerification[],
-  firstIndex: number,
-  prefix: string,
-): RustContextSourcePlan | null {
-  if (
-    !results.every(isValidContextSourceInput) ||
-    !verifications.every(isContextSourceVerification) ||
-    !Number.isInteger(firstIndex) ||
-    firstIndex < 0 ||
-    !isStringValue(prefix)
-  ) {
-    return null;
-  }
-  if (!ensureRustCore()) return null;
-
-  try {
-    const raw = plan_context_sources_json(
-      JSON.stringify(results),
-      JSON.stringify(verifications),
-      firstIndex,
-      prefix,
-    );
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!isContextSourcePlan(parsed)) return null;
     return parsed;
   } catch {
     return null;
@@ -4181,11 +3008,7 @@ export interface IndexedSearchPlan {
   mode: 'single' | 'comparison';
   facets: readonly RustIndexedSearchFacet[];
   failedFacetIds?: readonly string[];
-}
-
-export type RustIndexedSearchPlan = IndexedSearchPlan;
-
-export interface RustIndexedReviewEvidenceInput {
+}export interface RustIndexedReviewEvidenceInput {
   sourceId: string;
   path: string;
   quote: string;
@@ -5609,68 +4432,7 @@ export function classifyMcpToolErrorRust(rawMsg: string): RustMcpToolErrorInfo |
 export interface RustSourceChunk extends Chunk {
   id: string;
   chunkHash: string;
-}
-
-export function planSourceChunkImportIndicesRust(
-  entries: readonly { id: string; filePath: string; chunkHash?: string }[],
-): number[] | null {
-  if (!ensureRustCore()) return null;
-  try {
-    const parsed: unknown = JSON.parse(
-      plan_source_chunk_import_indices_json(JSON.stringify(entries)),
-    );
-    return Array.isArray(parsed) &&
-      parsed.every((index: unknown) => isValidNonNegativeInteger(index) && index < entries.length)
-      ? (parsed as number[])
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-export function planSourceProcessingRust(
-  input: SourceProcessingInput,
-): SourceProcessingSummary | null {
-  if (!ensureRustCore()) return null;
-  try {
-    const parsed: unknown = JSON.parse(plan_source_processing_json(JSON.stringify(input)));
-    if (
-      !parsed ||
-      typeof parsed !== 'object' ||
-      !('files' in parsed) ||
-      !Array.isArray(parsed.files) ||
-      !('totalFiles' in parsed) ||
-      !isValidNonNegativeInteger(parsed.totalFiles) ||
-      !('chatReadyFiles' in parsed) ||
-      !isValidNonNegativeInteger(parsed.chatReadyFiles) ||
-      !('completeFiles' in parsed) ||
-      !isValidNonNegativeInteger(parsed.completeFiles) ||
-      !('truncated' in parsed) ||
-      typeof parsed.truncated !== 'boolean'
-    )
-      return null;
-    const states = new Set(['ready', 'pending', 'stale', 'failed', 'disabled']);
-    for (const value of parsed.files as unknown[]) {
-      if (!value || typeof value !== 'object') return null;
-      const file = value as Record<string, unknown>;
-      if (
-        !file ||
-        typeof file !== 'object' ||
-        typeof file.filePath !== 'string' ||
-        !['source', 'bm25', 'embedding'].every(
-          (field) => typeof file[field] === 'string' && states.has(file[field]),
-        ) ||
-        (file.chat !== 'ready' && file.chat !== 'pending')
-      )
-        return null;
-    }
-    return parsed as SourceProcessingSummary;
-  } catch {
-    return null;
-  }
-}
-
-export const TEXT_DECODER_VERSION = 'strict-bytes-v4-body-blocks';
+}export const TEXT_DECODER_VERSION = 'strict-bytes-v4-body-blocks';
 
 export interface SourcePreparationConfig {
   path: string;
@@ -5699,46 +4461,7 @@ export interface SourcePreparationCore {
   plan_rag_indexing_manifest_json(files: string, paths: string, extensions: string): string;
   plan_source_body_json(text: string): string;
 }
-const preparationCore = ragWasm as unknown as SourcePreparationCore;
-
-export interface LiteralSourceScannerCore {
-  append_block_json(input: string): boolean;
-  seal_input(): boolean;
-  next_page_json(maxMatches: number, maxBytes: number): string;
-  summary_json(): string;
-  free(): void;
-}
-export interface LiteralInventoryTotalsCore {
-  append_source_json(input: string): boolean;
-  finish_json(): string;
-  free(): void;
-}
-interface LiteralInventoryCore {
-  LiteralSourceScanner?: new (input: string) => LiteralSourceScannerCore;
-  LiteralInventoryTotals?: new (input: string) => LiteralInventoryTotalsCore;
-}
-export function createLiteralSourceScannerRust(input: unknown): LiteralSourceScannerCore | null {
-  if (!ensureRustCore()) return null;
-  const constructor = (ragWasm as unknown as LiteralInventoryCore).LiteralSourceScanner;
-  if (!constructor) return null;
-  try { return new constructor(JSON.stringify(input)); } catch { return null; }
-}
-export function createLiteralInventoryTotalsRust(input: unknown): LiteralInventoryTotalsCore | null {
-  if (!ensureRustCore()) return null;
-  const constructor = (ragWasm as unknown as LiteralInventoryCore).LiteralInventoryTotals;
-  if (!constructor) return null;
-  try { return new constructor(JSON.stringify(input)); } catch { return null; }
-}
-
-export function planSourceBodyRust(text: string): RustSourceBodyPlan | null {
-  if (!ensureRustCore()) return null;
-  try {
-    const value: unknown = JSON.parse(preparationCore.plan_source_body_json(text));
-    return isRustSourceBodyPlan(value, text) ? value : null;
-  } catch { return null; }
-}
-
-export function prepareSourceBytesRust(extension: string, bytes: Uint8Array, preparation?: SourcePreparationConfig): RustSourceReadResult | null {
+const preparationCore = ragWasm as unknown as SourcePreparationCore;export function prepareSourceBytesRust(extension: string, bytes: Uint8Array, preparation?: SourcePreparationConfig): RustSourceReadResult | null {
   if (!ensureRustCore()) return null;
   try {
     const result: unknown = JSON.parse(preparationCore.prepare_source_bytes_json(extension, bytes, preparation ? JSON.stringify(preparation) : ''));
@@ -6574,7 +5297,6 @@ function isValidProviderStateInput(input: RustProviderStateInput): boolean {
         model.value.trim().length > 0 &&
         isStringValue(model.label) &&
         model.label.trim().length > 0 &&
-        (model.kind === 'general' || model.kind === 'embedding') &&
         (model.verificationStatus === 'success' ||
           model.verificationStatus === 'failed' ||
           model.verificationStatus === 'unknown'),
@@ -6593,15 +5315,10 @@ function isProviderProfileStatePlan(value: unknown): value is RustProviderProfil
       value.tone === 'failed' ||
       value.tone === 'disabled') &&
     typeof value.chatSupported === 'boolean' &&
-    typeof value.embeddingSupported === 'boolean' &&
     typeof value.chatUsable === 'boolean' &&
-    typeof value.embeddingUsable === 'boolean' &&
     Array.isArray(value.chatModelValues) &&
     value.chatModelValues.every(isStringValue) &&
-    new Set(value.chatModelValues).size === value.chatModelValues.length &&
-    Array.isArray(value.embeddingModelValues) &&
-    value.embeddingModelValues.every(isStringValue) &&
-    new Set(value.embeddingModelValues).size === value.embeddingModelValues.length
+    new Set(value.chatModelValues).size === value.chatModelValues.length
   );
 }
 
@@ -6610,19 +5327,12 @@ function isProviderVerificationState(value: unknown): value is RustProviderVerif
     isStringRecordValueMap(value) &&
     (value.chatStatus === 'success' ||
       value.chatStatus === 'failed' ||
-      value.chatStatus === 'unknown') &&
-    (value.embeddingStatus === 'success' ||
-      value.embeddingStatus === 'failed' ||
-      value.embeddingStatus === 'unknown')
+      value.chatStatus === 'unknown')
   );
 }
 
 function isProviderVerificationReset(value: unknown): value is RustProviderVerificationReset {
-  return (
-    isStringRecordValueMap(value) &&
-    value.chatStatus === 'unknown' &&
-    value.embeddingStatus === 'unknown'
-  );
+  return isStringRecordValueMap(value) && value.chatStatus === 'unknown';
 }
 
 function isChatModelStatePlan(value: unknown): value is RustChatModelStatePlan {
@@ -6858,10 +5568,7 @@ function isSourceSelectionReason(value: unknown): value is RustSourceSelectionRe
   return (
     value === 'strong-structural-evidence' ||
     value === 'structural-evidence' ||
-    value === 'keyword-vector' ||
-    value === 'keyword' ||
-    value === 'vector' ||
-    value === 'hybrid'
+    value === 'keyword'
   );
 }
 
@@ -6915,43 +5622,6 @@ function isRustExcludePathMetadataPlan(value: unknown): value is RustExcludePath
 
 
 
-function isBm25MatchChunk(value: unknown): value is RustBm25MatchChunk {
-  if (!value || typeof value !== 'object') return false;
-  const chunk = value as Partial<RustBm25MatchChunk>;
-  return (
-    isStringValue(chunk.docId) &&
-    typeof chunk.occurrences === 'number' &&
-    Number.isFinite(chunk.occurrences)
-  );
-}
-
-function isBm25MatchDocument(value: unknown): value is RustBm25MatchDocument {
-  if (!value || typeof value !== 'object') return false;
-  const document = value as Partial<RustBm25MatchDocument>;
-  return (
-    isStringValue(document.sourcePath) &&
-    typeof document.occurrences === 'number' &&
-    Number.isFinite(document.occurrences) &&
-    Array.isArray(document.chunks) &&
-    document.chunks.every(isBm25MatchChunk)
-  );
-}
-
-function isBm25MatchAggregate(value: unknown): value is RustBm25MatchAggregate {
-  if (!value || typeof value !== 'object') return false;
-  const aggregate = value as Partial<RustBm25MatchAggregate>;
-  return (
-    typeof aggregate.totalDocuments === 'number' &&
-    Number.isFinite(aggregate.totalDocuments) &&
-    typeof aggregate.totalChunks === 'number' &&
-    Number.isFinite(aggregate.totalChunks) &&
-    typeof aggregate.totalOccurrences === 'number' &&
-    Number.isFinite(aggregate.totalOccurrences) &&
-    Array.isArray(aggregate.documents) &&
-    aggregate.documents.every(isBm25MatchDocument)
-  );
-}
-
 
 
 
@@ -6961,103 +5631,12 @@ function isBm25MatchAggregate(value: unknown): value is RustBm25MatchAggregate {
 function isIndexedDbStorageLayout(value: unknown): value is RustIndexedDbStorageLayout {
   if (!value || typeof value !== 'object') return false;
   const layout = value as Partial<RustIndexedDbStorageLayout>;
-  const active = layout.active;
   return (
-    isValidNonNegativeInteger(layout.contractVersion) &&
-    isStringValue(layout.currentVaultPrefix) &&
     Array.isArray(layout.ownedVaultPrefixes) &&
     layout.ownedVaultPrefixes.every(isStringValue) &&
-    !!active &&
-    isStringValue(active.vector) &&
-    isStringValue(active.embeddingCache) &&
-    isStringValue(active.bm25) &&
-    isStringValue(active.corpus) &&
     Array.isArray(layout.cleanupLegacyNames) &&
-    layout.cleanupLegacyNames.every(isStringValue) &&
-    Array.isArray(layout.legacyNames) &&
-    layout.legacyNames.every(isStringValue)
+    layout.cleanupLegacyNames.every(isStringValue)
   );
-}
-
-function isRagStorageHealthInput(value: RustRagStorageHealthInput): boolean {
-  return (
-    typeof value.coverageChecked === 'boolean' &&
-    isValidNonNegativeInteger(value.pendingDocumentCount) &&
-    typeof value.embeddingContractMatches === 'boolean' &&
-    typeof value.completionFingerprintMatches === 'boolean' &&
-    typeof value.activeStoreQueryable === 'boolean' &&
-    typeof value.reconciliationComplete === 'boolean'
-  );
-}
-
-function isRagStorageHealthPlan(value: unknown): value is RustRagStorageHealthPlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<RustRagStorageHealthPlan>;
-  return (
-    typeof plan.canReconcile === 'boolean' && typeof plan.canDeleteStaleGenerations === 'boolean'
-  );
-}
-
-function isIndexedDbBoundedCleanupPlan(value: unknown): value is RustIndexedDbBoundedCleanupPlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<RustIndexedDbBoundedCleanupPlan>;
-  return (
-    Array.isArray(plan.deleteNames) &&
-    plan.deleteNames.every(isStringValue) &&
-    isValidNonNegativeInteger(plan.remainingDeleteCount)
-  );
-}
-
-function isStaleIndexSourcePathsPlan(value: unknown): value is RustStaleIndexSourcePathsPlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<RustStaleIndexSourcePathsPlan>;
-  return (
-    Array.isArray(plan.deletePaths) &&
-    plan.deletePaths.every(isStringValue) &&
-    isValidNonNegativeInteger(plan.remainingDeleteCount)
-  );
-}
-
-function isInactiveIndexedDbCleanupInput(value: RustInactiveIndexedDbCleanupInput): boolean {
-  return (
-    [value.databaseNames, value.activeNames, value.currentVaultPrefixes, value.currentLegacyNames]
-      .flat()
-      .every((name) => isStringValue(name) && name.length > 0) &&
-    isStringValue(value.pluginId) &&
-    value.pluginId.length > 0 &&
-    value.records.every(isInactiveIndexedDbRecord) &&
-    Number.isFinite(value.now) &&
-    Number.isFinite(value.maxInactiveAgeMs) &&
-    value.maxInactiveAgeMs >= 0 &&
-    isValidNonNegativeInteger(value.maxDeletions)
-  );
-}
-
-function isInactiveIndexedDbRecord(value: unknown): value is RustInactiveIndexedDbRecord {
-  if (!value || typeof value !== 'object') return false;
-  const record = value as Partial<RustInactiveIndexedDbRecord>;
-  return (
-    isStringValue(record.key) &&
-    record.key.length > 0 &&
-    Number.isFinite(record.firstSeen) &&
-    (record.lastSeen === null || Number.isFinite(record.lastSeen))
-  );
-}
-
-function isInactiveIndexedDbCleanupPlan(value: unknown): value is RustInactiveIndexedDbCleanupPlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<RustInactiveIndexedDbCleanupPlan>;
-  return (
-    Array.isArray(plan.records) &&
-    plan.records.every(isInactiveIndexedDbRecord) &&
-    Array.isArray(plan.deleteNames) &&
-    plan.deleteNames.every(isStringValue) &&
-    isValidNonNegativeInteger(plan.remainingDeleteCount)
-  );
-}
-
-function isIndexedDbRetentionRecord(value: RustIndexedDbRetentionRecord): boolean {
-  return isStringValue(value.id) && value.id.length > 0 && Number.isFinite(value.updated);
 }
 
 function isPluginOwnedFileMaintenanceInput(value: RustPluginOwnedFileMaintenanceInput): boolean {
@@ -7104,393 +5683,6 @@ function isPluginOwnedFileMaintenancePlan(
   );
 }
 
-function isIndexedDbBoundedRetentionPlan(
-  value: unknown,
-): value is RustIndexedDbBoundedRetentionPlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<RustIndexedDbBoundedRetentionPlan>;
-  return (
-    Array.isArray(plan.deleteIds) &&
-    plan.deleteIds.every(isStringValue) &&
-    typeof plan.remainingWork === 'boolean' &&
-    isValidNonNegativeInteger(plan.remainingRecordCount)
-  );
-}
-
-
-
-
-
-function isRagAutomaticRecoveryFileInput(value: RustRagAutomaticRecoveryFileInput): boolean {
-  return (
-    isStringValue(value.path) &&
-    value.path.trim().length > 0 &&
-    Number.isFinite(value.mtime) && value.mtime >= 0 && value.mtime <= Number.MAX_SAFE_INTEGER &&
-    isValidNonNegativeInteger(value.size)
-  );
-}
-
-function isRagAutomaticRecoveryPlan(value: unknown): value is RustRagAutomaticRecoveryPlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<RustRagAutomaticRecoveryPlan>;
-  return (
-    isStringValue(plan.fingerprint) &&
-    /^[a-f0-9]{32}$/.test(plan.fingerprint) &&
-    typeof plan.requiresRecovery === 'boolean' &&
-    typeof plan.shouldRecordCompletion === 'boolean' &&
-    typeof plan.retryAllowed === 'boolean' &&
-    isValidNonNegativeInteger(plan.retryDelayMs) &&
-    isValidNonNegativeInteger(plan.fileCount)
-  );
-}
-
-function isRagAutomaticRecoveryBatchPlan(
-  value: unknown,
-  fileCount: number,
-): value is RustRagAutomaticRecoveryBatchPlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<RustRagAutomaticRecoveryBatchPlan>;
-  return (
-    isValidNonNegativeInteger(plan.pendingDocumentCount) && plan.pendingDocumentCount === fileCount &&
-    isValidNonNegativeInteger(plan.actionableDocumentCount) &&
-    isValidNonNegativeInteger(plan.deferredDocumentCount) &&
-    plan.actionableDocumentCount + plan.deferredDocumentCount === plan.pendingDocumentCount &&
-    Array.isArray(plan.deferredIndices) &&
-    Array.isArray(plan.eligibleIndices) &&
-    Array.isArray(plan.batchIndices) &&
-    [plan.deferredIndices, plan.eligibleIndices, plan.batchIndices].every((indices) =>
-      Array.from(indices).every((index) => isValidNonNegativeInteger(index) && index < fileCount) && new Set(indices).size === indices.length) &&
-    plan.deferredIndices.length === plan.deferredDocumentCount &&
-    plan.eligibleIndices.length === plan.actionableDocumentCount &&
-    new Set([...plan.deferredIndices, ...plan.eligibleIndices]).size === fileCount &&
-    plan.batchIndices.every((index) => plan.eligibleIndices!.includes(index)) &&
-    isValidNonNegativeInteger(plan.selectedSourceBytes)
-  );
-}
-
-function isRagPerformanceGuardInput(input: RustRagPerformanceGuardInput): boolean {
-  const { config, event } = input;
-  const validEventKinds: readonly RustRagPerformanceGuardEventKind[] = [
-    'initialize',
-    'batch_sample',
-    'event_loop_sample',
-    'timer_tick',
-    'force_resume',
-    'reset',
-  ];
-  const requiresDuration = event.kind === 'batch_sample' || event.kind === 'event_loop_sample';
-  const requiresBatchSize = event.kind === 'batch_sample';
-  return (
-    typeof config.enabled === 'boolean' &&
-    isValidNonNegativeInteger(config.initialBatchSize) &&
-    config.initialBatchSize > 0 &&
-    isValidNonNegativeInteger(config.initialYieldMs) &&
-    Number.isFinite(config.slowEventLoopThresholdMs) &&
-    config.slowEventLoopThresholdMs > 0 &&
-    Number.isFinite(config.slowBatchThresholdMs) &&
-    config.slowBatchThresholdMs > 0 &&
-    validEventKinds.includes(event.kind) &&
-    (!requiresDuration ||
-      (event.durationMs !== undefined &&
-        Number.isFinite(event.durationMs) &&
-        event.durationMs >= 0)) &&
-    (!requiresBatchSize ||
-      (event.batchSize !== undefined &&
-        isValidNonNegativeInteger(event.batchSize) &&
-        event.batchSize > 0)) &&
-    Number.isFinite(input.nowMs) &&
-    input.nowMs >= 0 &&
-    (input.state === null || isRagPerformanceGuardPolicyState(input.state, config))
-  );
-}
-
-function isRagPerformanceGuardPolicyState(
-  value: unknown,
-  config: RustRagPerformanceGuardConfig,
-): value is RustRagPerformanceGuardPolicyState {
-  if (!value || typeof value !== 'object') return false;
-  const state = value as Partial<RustRagPerformanceGuardPolicyState>;
-  const validModes: readonly RustRagPerformanceGuardMode[] = ['normal', 'throttled', 'paused'];
-  const validReasons: readonly RustRagPerformanceGuardReasonKind[] = [
-    'batch',
-    'event-loop',
-    'resumed',
-  ];
-  const validOptionalReason = (reason: unknown): boolean =>
-    reason === null || validReasons.includes(reason as RustRagPerformanceGuardReasonKind);
-  const validOptionalTime = (value: unknown): boolean =>
-    value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0);
-  return (
-    validModes.includes(state.mode as RustRagPerformanceGuardMode) &&
-    isValidNonNegativeInteger(state.currentBatchSize) &&
-    state.currentBatchSize > 0 &&
-    state.currentBatchSize <= config.initialBatchSize &&
-    isValidNonNegativeInteger(state.currentYieldMs) &&
-    state.currentYieldMs <= 1_000 &&
-    isValidNonNegativeInteger(state.slowBatchSamples) &&
-    state.slowBatchSamples <= 2 &&
-    isValidNonNegativeInteger(state.slowEventLoopSamples) &&
-    state.slowEventLoopSamples <= 3 &&
-    isValidNonNegativeInteger(state.healthyBatchSamples) &&
-    state.healthyBatchSamples <= 2 &&
-    isValidNonNegativeInteger(state.healthyEventLoopSamples) &&
-    state.healthyEventLoopSamples <= 2 &&
-    validOptionalReason(state.reasonKind) &&
-    validOptionalTime(state.reasonMs) &&
-    validOptionalTime(state.pauseUntilMs) &&
-    validOptionalReason(state.lastSlowKind) &&
-    validOptionalTime(state.lastSlowMs) &&
-    (state.mode === 'paused'
-      ? state.pauseUntilMs !== null && state.currentBatchSize === 1 && state.currentYieldMs === 250
-      : state.pauseUntilMs === null)
-  );
-}
-
-
-
-
-
-
-
-
-
-function isValidRagStatusFileInput(input: RustRagStatusFileInput): boolean {
-  return isStringValue(input.path) && Number.isFinite(input.mtime) && Number.isFinite(input.size) &&
-    (input.failureReason === undefined || (isStringValue(input.failureReason) && input.failureReason.length > 0));
-}
-
-function isValidRagStatusRecordInput(input: RustRagStatusRecordInput): boolean {
-  return (
-    isStringValue(input.filePath) &&
-    (input.sourceIncomplete === undefined || typeof input.sourceIncomplete === 'boolean') &&
-    (input.sourceMtime === undefined || Number.isFinite(input.sourceMtime)) &&
-    (input.sourceSize === undefined || Number.isFinite(input.sourceSize)) &&
-    (input.contentHash === undefined || isStringValue(input.contentHash)) &&
-    (input.indexedAt === undefined || Number.isFinite(input.indexedAt)) &&
-    (input.embeddingProvider === undefined || isStringValue(input.embeddingProvider)) &&
-    (input.embeddingModel === undefined || isStringValue(input.embeddingModel)) &&
-    (input.hasCompleteMetadata === undefined || typeof input.hasCompleteMetadata === 'boolean') &&
-    isValidNonNegativeInteger(input.vectorCount)
-  );
-}
-
-function isValidRagStatusReasonLabels(value: unknown): value is RustRagStatusReasonLabels {
-  if (!value || typeof value !== 'object') return false;
-  const labels = value as Partial<RustRagStatusReasonLabels>;
-  return (
-    isStringValue(labels.missing) &&
-    isStringValue(labels.legacy) &&
-    isStringValue(labels.staleFile) &&
-    isStringValue(labels.embeddingChanged)
-  );
-}
-
-function isRagStatusPlan(value: unknown): value is RustRagStatusPlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<RustRagStatusPlan>;
-  return (
-    isValidNonNegativeInteger(plan.totalDocuments) &&
-    isValidNonNegativeInteger(plan.healthyDocuments) &&
-    isValidNonNegativeInteger(plan.missingDocuments) &&
-    isValidNonNegativeInteger(plan.staleDocuments) &&
-    isValidNonNegativeInteger(plan.unknownDocuments) &&
-    isValidNonNegativeInteger(plan.failedDocuments) &&
-    (plan.failedDocuments ?? 0) <= (plan.unknownDocuments ?? 0) &&
-    plan.totalDocuments === (plan.healthyDocuments ?? 0) + (plan.missingDocuments ?? 0) + (plan.staleDocuments ?? 0) + (plan.unknownDocuments ?? 0) &&
-    isValidNonNegativeInteger(plan.excludedDocuments) &&
-    isValidNonNegativeInteger(plan.totalVectors) &&
-    Array.isArray(plan.updateRequiredDocuments) &&
-    plan.updateRequiredDocuments.every(isRagDocumentUpdatePlan)
-  );
-}
-
-function isRagDocumentUpdatePlan(value: unknown): value is RustRagDocumentUpdatePlan {
-  if (!value || typeof value !== 'object') return false;
-  const update = value as Partial<RustRagDocumentUpdatePlan>;
-  return (
-    isStringValue(update.path) &&
-    (update.status === 'missing' || update.status === 'stale' || update.status === 'unknown') &&
-    isStringValue(update.reason) &&
-    Number.isFinite(update.mtime) &&
-    Number.isFinite(update.size)
-  );
-}
-
-function isIndexPendingPlan(value: unknown, fileCount: number): value is RustIndexPendingPlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<RustIndexPendingPlan>;
-  return (
-    isValidNonNegativeInteger(plan.skipped) &&
-    Array.isArray(plan.fileIndices) &&
-    plan.fileIndices.every((index) => isValidNonNegativeInteger(index) && index < fileCount) &&
-    plan.skipped + plan.fileIndices.length <= fileCount
-  );
-}
-
-function isValidRagIndexingEtaInput(input: RustRagIndexingEtaInput): boolean {
-  return (
-    Number.isFinite(input.nowMs) &&
-    Number.isFinite(input.startedAtMs) &&
-    isValidNonNegativeInteger(input.totalFiles) &&
-    isValidNonNegativeInteger(input.completedFiles) &&
-    isValidNonNegativeInteger(input.currentFileTotalChunks) &&
-    isValidNonNegativeInteger(input.currentFileEmbeddedChunks) &&
-    isValidNonNegativeInteger(input.totalEstimatedChunks) &&
-    isValidNonNegativeInteger(input.completedEstimatedChunks) &&
-    isValidNonNegativeInteger(input.currentFileEstimatedChunks) &&
-    isValidNonNegativeInteger(input.totalPlannedChunks) &&
-    isValidNonNegativeInteger(input.completedPlannedChunks) &&
-    typeof input.planningComplete === 'boolean' &&
-    Array.isArray(input.completedBatchDurationsMs) &&
-    input.completedBatchDurationsMs.every(Number.isFinite) &&
-    Array.isArray(input.completedBatchChunkCounts) &&
-    input.completedBatchChunkCounts.every(isValidNonNegativeInteger) &&
-    Array.isArray(input.completedFileDurationsMs) &&
-    input.completedFileDurationsMs.every(Number.isFinite) &&
-    Array.isArray(input.completedFileChunkCounts) &&
-    input.completedFileChunkCounts.every(isValidNonNegativeInteger) &&
-    Array.isArray(input.completedFileEstimatedChunkCounts) &&
-    input.completedFileEstimatedChunkCounts.every(isValidNonNegativeInteger) &&
-    Array.isArray(input.completedFileActualChunkCounts) &&
-    input.completedFileActualChunkCounts.every(isValidNonNegativeInteger) &&
-    Array.isArray(input.completedFileOverheadDurationsMs) &&
-    input.completedFileOverheadDurationsMs.every(Number.isFinite) &&
-    isNullableFiniteNonNegativeNumber(input.historicalMsPerChunk) &&
-    isNullableFiniteNonNegativeNumber(input.historicalChunkEstimateRatio) &&
-    isNullableFiniteNonNegativeNumber(input.historicalVariance) &&
-    (input.pipeline === undefined || isRagEtaPipelineInput(input.pipeline, input))
-  );
-}
-
-function isEtaTime(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER;
-}
-
-function isBoundedEtaArray(value: unknown, validate: (entry: unknown) => boolean): value is unknown[] {
-  if (!Array.isArray(value) || value.length > 64) return false;
-  for (let index = 0; index < value.length; index++) {
-    if (!Object.hasOwn(value, index) || !validate(value[index])) return false;
-  }
-  return true;
-}
-
-function isRagEtaLifecycle(value: unknown): value is RustRagIndexingEtaLifecycle {
-  return value === 'unknown' || value === 'running' || value === 'finalizing' || value === 'paused' ||
-    value === 'cancelled' || value === 'failed' || value === 'partial' || value === 'complete';
-}
-
-function isRagEtaPipelineInput(value: unknown, input: RustRagIndexingEtaInput): value is RustRagIndexingEtaPipelineInput {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const pipeline = value as Partial<RustRagIndexingEtaPipelineInput>;
-  if (!isRagEtaLifecycle(pipeline.lifecycle) || typeof pipeline.totalKnown !== 'boolean' ||
-    !isValidNonNegativeInteger(pipeline.processedFiles) || !isValidNonNegativeInteger(pipeline.failedFiles) ||
-    !isValidNonNegativeInteger(pipeline.partialFiles) || !isValidNonNegativeInteger(pipeline.processedEstimatedChunks) ||
-    !isValidNonNegativeInteger(pipeline.processedPlannedChunks) || !isEtaTime(input.nowMs) || !isEtaTime(input.startedAtMs) ||
-    !isEtaTime(pipeline.observedAtMs) || pipeline.observedAtMs < input.startedAtMs || pipeline.observedAtMs > input.nowMs ||
-    (pipeline.backend !== 'cpu' && pipeline.backend !== 'webgpu' && pipeline.backend !== 'remote' && pipeline.backend !== 'unknown')) return false;
-  if (input.completedFiles + pipeline.failedFiles + pipeline.partialFiles > pipeline.processedFiles ||
-    input.currentFileEmbeddedChunks > input.currentFileTotalChunks || input.completedEstimatedChunks > pipeline.processedEstimatedChunks ||
-    input.completedPlannedChunks > pipeline.processedPlannedChunks ||
-    (pipeline.totalKnown && (pipeline.processedFiles > input.totalFiles || pipeline.processedEstimatedChunks > input.totalEstimatedChunks)) ||
-    (input.planningComplete && pipeline.processedPlannedChunks > input.totalPlannedChunks)) return false;
-  if (pipeline.lifecycle === 'complete' && (!pipeline.totalKnown || pipeline.failedFiles !== 0 || pipeline.partialFiles !== 0 ||
-    input.completedFiles !== input.totalFiles || pipeline.processedFiles !== input.totalFiles ||
-    pipeline.processedEstimatedChunks !== input.totalEstimatedChunks || input.completedEstimatedChunks !== input.totalEstimatedChunks ||
-    (input.planningComplete && (pipeline.processedPlannedChunks !== input.totalPlannedChunks || input.completedPlannedChunks !== input.totalPlannedChunks)))) return false;
-  const duration = (entry: unknown): boolean => isNullableFiniteNonNegativeNumber(entry) && entry !== null;
-  if (![input.completedBatchDurationsMs, input.completedFileDurationsMs, input.completedFileOverheadDurationsMs]
-    .every((entries) => isBoundedEtaArray(entries, duration)) ||
-    ![input.completedBatchChunkCounts, input.completedFileChunkCounts, input.completedFileEstimatedChunkCounts, input.completedFileActualChunkCounts]
-      .every((entries) => isBoundedEtaArray(entries, isValidNonNegativeInteger))) return false;
-  const observedAtMs = pipeline.observedAtMs;
-  let previousEnd = input.startedAtMs;
-  if (!isBoundedEtaArray(pipeline.windowSamples, (entry) => {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
-    const sample = entry as Partial<RustRagIndexingEtaWindowSample>;
-    if (!isEtaTime(sample.startedAtMs) || !isEtaTime(sample.endedAtMs) || sample.startedAtMs < previousEnd ||
-      sample.endedAtMs <= sample.startedAtMs || sample.endedAtMs > observedAtMs ||
-      !isValidNonNegativeInteger(sample.logicalChunks) || sample.logicalChunks === 0 ||
-      !(sample.physicalWorkUnits === null || isValidNonNegativeInteger(sample.physicalWorkUnits))) return false;
-    previousEnd = sample.endedAtMs;
-    return true;
-  })) return false;
-  return isBoundedEtaArray(pipeline.inferenceSamples, (entry) => {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
-    const sample = entry as Partial<RustRagIndexingEtaInferenceSample>;
-    return (pipeline.backend === 'cpu' || pipeline.backend === 'webgpu') && sample.backend === pipeline.backend &&
-      isValidNonNegativeInteger(sample.workUnits) && sample.workUnits > 0 && typeof sample.durationMs === 'number' &&
-      Number.isFinite(sample.durationMs) && sample.durationMs > 0 && isEtaTime(sample.endedAtMs) &&
-      sample.endedAtMs <= input.nowMs && sample.endedAtMs - sample.durationMs >= input.startedAtMs;
-  });
-}
-
-function isRagIndexingEtaPlan(value: unknown): value is RustRagIndexingEtaPlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<RustRagIndexingEtaPlan>;
-  const currentFileProgress = plan.currentFileProgress;
-  const progressRatio = plan.progressRatio;
-  const elapsedMs = plan.elapsedMs;
-  return (
-    isValidNonNegativeInteger(plan.totalFiles) &&
-    isValidNonNegativeInteger(plan.completedFiles) &&
-    typeof currentFileProgress === 'number' &&
-    Number.isFinite(currentFileProgress) &&
-    currentFileProgress >= 0 &&
-    currentFileProgress <= 1 &&
-    typeof progressRatio === 'number' &&
-    Number.isFinite(progressRatio) &&
-    progressRatio >= 0 &&
-    progressRatio <= 1 &&
-    typeof elapsedMs === 'number' &&
-    Number.isFinite(elapsedMs) &&
-    elapsedMs >= 0 &&
-    isNullableFiniteNonNegativeNumber(plan.remainingMs) &&
-    isNullableFiniteNonNegativeNumber(plan.estimatedCompletionMs) &&
-    isRagIndexingEtaConfidence(plan.confidence) &&
-    isRagIndexingEtaBasis(plan.basis) &&
-    isNullableFiniteNonNegativeNumber(plan.lowerRemainingMs) &&
-    isNullableFiniteNonNegativeNumber(plan.upperRemainingMs) &&
-    isStringValue(plan.confidenceReason) &&
-    isStringValue(plan.etaConfidenceReason) &&
-    isRagEtaLifecycle(plan.lifecycle) &&
-    isNullableFiniteNonNegativeNumber(plan.pipelineRemainingMs) &&
-    isNullableFiniteNonNegativeNumber(plan.inferenceRemainingMs) &&
-    isRagIndexingEtaConfidence(plan.pipelineConfidence) &&
-    plan.completedFiles <= plan.totalFiles &&
-    (plan.remainingMs !== null || (plan.estimatedCompletionMs === null && plan.lowerRemainingMs === null && plan.upperRemainingMs === null)) &&
-    (plan.lifecycle === 'complete'
-      ? plan.confidence === 'complete' && plan.completedFiles === plan.totalFiles && plan.estimatedCompletionMs !== null &&
-        plan.remainingMs === 0 && plan.pipelineRemainingMs === 0 && plan.pipelineConfidence === 'complete' && plan.lowerRemainingMs === 0 && plan.upperRemainingMs === 0
-      : plan.confidence !== 'complete' && plan.pipelineConfidence !== 'complete' &&
-        (plan.lifecycle === 'unknown'
-          ? plan.pipelineRemainingMs === null && plan.inferenceRemainingMs === null && plan.pipelineConfidence === 'calculating'
-          : plan.remainingMs === null && plan.confidence === 'calculating'))
-  );
-}
-
-function isNullableFiniteNonNegativeNumber(value: unknown): value is number | null {
-  return value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0);
-}
-
-function isRagIndexingEtaConfidence(value: unknown): value is RustRagIndexingEtaConfidence {
-  return (
-    value === 'calculating' ||
-    value === 'low' ||
-    value === 'medium' ||
-    value === 'high' ||
-    value === 'complete'
-  );
-}
-
-function isRagIndexingEtaBasis(value: unknown): value is RustRagIndexingEtaBasis {
-  return (
-    value === 'planned-chunks' ||
-    value === 'calibrated-estimate' ||
-    value === 'batch-rate' ||
-    value === 'elapsed-rate'
-  );
-}
-
 function isValidRagFileTypeInput(input: RustRagFileTypeInput): boolean {
   return (
     isStringValue(input.filePath) &&
@@ -7498,10 +5690,6 @@ function isValidRagFileTypeInput(input: RustRagFileTypeInput): boolean {
     typeof input.indexable === 'boolean' &&
     (input.recommendationReason === undefined || isStringValue(input.recommendationReason))
   );
-}
-
-function isValidPromptLibrarySummaryInput(input: RustPromptLibrarySummaryInput): boolean {
-  return isStringValue(input.filePath) && isStringValue(input.heading) && isStringValue(input.text);
 }
 
 function isValidRagFileEligibilityInput(input: RustRagFileEligibilityInput): boolean {
@@ -7563,40 +5751,6 @@ function isRagFileTypeSummary(value: unknown): value is RustRagFileTypeSummary {
     typeof summary.totalTargetFiles === 'number' &&
     Number.isSafeInteger(summary.totalTargetFiles) &&
     summary.totalTargetFiles >= 0
-  );
-}
-
-function isPromptLibrarySummaryCount(value: unknown): value is RustPromptLibrarySummaryCount {
-  if (!value || typeof value !== 'object') return false;
-  const row = value as Partial<RustPromptLibrarySummaryCount>;
-  return (
-    isStringValue(row.label) &&
-    typeof row.count === 'number' &&
-    Number.isSafeInteger(row.count) &&
-    row.count >= 0
-  );
-}
-
-function isPromptLibrarySummary(value: unknown): value is RustPromptLibrarySummary {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<RustPromptLibrarySummary>;
-  return (
-    isValidNonNegativeInteger(plan.totalChunks) &&
-    Array.isArray(plan.topFolders) &&
-    plan.topFolders.every(isPromptLibrarySummaryCount) &&
-    Array.isArray(plan.topFiles) &&
-    plan.topFiles.every(isPromptLibrarySummaryCount) &&
-    Array.isArray(plan.topHeadings) &&
-    plan.topHeadings.every(isPromptLibrarySummaryCount) &&
-    Array.isArray(plan.samples) &&
-    plan.samples.every(
-      (sample): sample is RustPromptLibrarySummarySample =>
-        typeof sample === 'object' &&
-        sample !== null &&
-        isStringValue(sample.filePath) &&
-        isStringValue(sample.heading) &&
-        isStringValue(sample.preview),
-    )
   );
 }
 
@@ -7785,7 +5939,6 @@ function isChatMessagePlan(value: unknown): value is RustChatMessagePlan {
       (typeof message.dataBoundarySnapshot === 'object' &&
         message.dataBoundarySnapshot !== null)) &&
     (message.usageSnapshot === undefined || isTurnUsageSnapshot(message.usageSnapshot)) &&
-    (message.retrievalTrace === undefined || Array.isArray(message.retrievalTrace)) &&
     (message.indexedMatchInventory === undefined || Array.isArray(message.indexedMatchInventory)) &&
     (message.indexedReviewDiagnostics === undefined ||
       (typeof message.indexedReviewDiagnostics === 'object' &&
@@ -7896,8 +6049,6 @@ function isContextCitationPlan(value: unknown): value is RustContextCitationPlan
     (citation.line === undefined || isValidNonNegativeInteger(citation.line)) &&
     (citation.endLine === undefined || isValidNonNegativeInteger(citation.endLine)) &&
     (citation.score === undefined || Number.isFinite(citation.score)) &&
-    (citation.vectorScore === undefined || Number.isFinite(citation.vectorScore)) &&
-    (citation.bm25Score === undefined || Number.isFinite(citation.bm25Score)) &&
     isContextSourceStatus(citation.status) &&
     (citation.detail === undefined || isStringValue(citation.detail)) &&
     isStringValue(citation.preview) &&
@@ -7910,31 +6061,6 @@ function isContextSourceBlockPlan(value: unknown): value is RustContextSourceBlo
   if (!value || typeof value !== 'object') return false;
   const block = value as Partial<RustContextSourceBlockPlan>;
   return isStringValue(block.sourceId) && isStringValue(block.text);
-}
-
-function isValidContextSourceInput(input: RustContextSourceInput): boolean {
-  return (
-    input !== null &&
-    typeof input === 'object' &&
-    isStringValue(input.filePath) &&
-    (input.heading === undefined || isStringValue(input.heading)) &&
-    (input.startLine === undefined || isValidNonNegativeInteger(input.startLine)) &&
-    (input.endLine === undefined || isValidNonNegativeInteger(input.endLine)) &&
-    isStringValue(input.text) &&
-    (input.score === undefined || Number.isFinite(input.score)) &&
-    (input.vectorScore === undefined || Number.isFinite(input.vectorScore)) &&
-    (input.bm25Score === undefined || Number.isFinite(input.bm25Score)) &&
-    (input.selectionReason === undefined || isSourceSelectionReason(input.selectionReason))
-  );
-}
-
-function isContextSourceVerification(value: unknown): value is RustContextSourceVerification {
-  if (!value || typeof value !== 'object') return false;
-  const verification = value as Partial<RustContextSourceVerification>;
-  return (
-    isContextSourceStatus(verification.status) &&
-    (verification.detail === undefined || isStringValue(verification.detail))
-  );
 }
 
 function isContextSourceStatus(value: unknown): value is RustContextSourceStatus {
@@ -8086,43 +6212,4 @@ function decodeBase64ToBytes(base64: string): Uint8Array {
   return Uint8Array.from(Buffer.from(base64, 'base64'));
 }
 
-export interface RustRagRuntimeWorkEtaInput {
-  terminal?: boolean;
-  startedAtMs: number;
-  nowMs: number;
-  processedUnits: number | null;
-  totalUnits: number | null;
-  samples: readonly { atMs: number; units: number }[];
-}
-export interface RustRagRuntimeWorkEtaPlan {
-  elapsedMs: number;
-  lastProgressAgeMs: number | null;
-  remainingMs: number | null;
-  ratePerSecond: number | null;
-  confidence: 'calculating' | 'low' | 'medium' | 'high';
-  etaReason: string;
-}
-
 /** 구 생성물에서도 공통 UI 모듈 로딩은 보존하고 새 계산만 닫습니다. */
-export function planRagRuntimeWorkEtaRust(input: RustRagRuntimeWorkEtaInput): RustRagRuntimeWorkEtaPlan | null {
-  const clock = (value: number): boolean => Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER;
-  const count = (value: number | null): boolean => value === null || (Number.isSafeInteger(value) && value >= 0);
-  if ((input.terminal !== undefined && typeof input.terminal !== 'boolean') || !clock(input.startedAtMs) || !clock(input.nowMs) || !count(input.processedUnits) || !count(input.totalUnits) ||
-      input.samples.length > 64 || !input.samples.every((sample) => clock(sample.atMs) && count(sample.units))) return null;
-  if (!ensureRustCore()) return null;
-  try {
-    const wire = (ragWasm as unknown as { plan_rag_runtime_work_eta_json?: (payload: string) => string }).plan_rag_runtime_work_eta_json;
-    if (!wire) return null;
-    const parsed: unknown = JSON.parse(wire(JSON.stringify(input)));
-    if (!parsed || typeof parsed !== 'object') return null;
-    const result = parsed as Record<string, unknown>;
-    if (typeof result.elapsedMs !== 'number' || !Number.isFinite(result.elapsedMs) || result.elapsedMs < 0) return null;
-    for (const key of ['lastProgressAgeMs', 'remainingMs', 'ratePerSecond']) {
-      const value = result[key];
-      if (value !== null && (typeof value !== 'number' || !Number.isFinite(value) || value < 0)) return null;
-    }
-    if (!['calculating', 'low', 'medium', 'high'].includes(String(result.confidence)) ||
-        !['insufficient-samples', 'stalled', 'observed-rate', 'unknown-total', 'awaiting-settlement', 'interrupted'].includes(String(result.etaReason))) return null;
-    return result as unknown as RustRagRuntimeWorkEtaPlan;
-  } catch { return null; }
-}

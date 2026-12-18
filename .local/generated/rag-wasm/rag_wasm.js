@@ -520,28 +520,6 @@ export function count_files_by_extensions_json(file_extensions_json, extension_k
 }
 
 /**
- * query token 목록과 텍스트에서 substring 매칭 수를 계산한다.
- * @param {string} query_tokens
- * @param {string} text
- * @returns {number}
- */
-export function count_keyword_matches(query_tokens, text) {
-    let ptr0, len0, ptr1, len1;
-    try {
-        ptr0 = passStringToWasm0(query_tokens, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        len1 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-        throw e;
-    }
-    const ret = wasm.count_keyword_matches(ptr0, len0, ptr1, len1);
-    return ret >>> 0;
-}
-
-/**
  * 현재 `TypeScript` 경로와 같은 32비트 `FNV-1a` 콘텐츠 해시를 만든다.
  * @param {string} content
  * @returns {string}
@@ -578,36 +556,6 @@ export function create_context_preview(text) {
         return getStringFromWasm0(ret[0], ret[1]);
     } finally {
         wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
-    }
-}
-
-/**
- * Creates a collision-resistant deterministic key for one namespaced `IndexedDB` record.
- * @param {string} namespace
- * @param {string} value
- * @returns {string}
- */
-export function create_indexed_db_record_key(namespace, value) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(namespace, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(value, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.create_indexed_db_record_key(ptr0, len0, ptr1, len1);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
     }
 }
 
@@ -917,28 +865,6 @@ export function is_extractable_source_extension(extension) {
     const ptr0 = passStringToWasm0(extension, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.is_extractable_source_extension(ptr0, len0);
-    return ret !== 0;
-}
-
-/**
- * 연결의 실제 주소가 로컬 처리 대상인지 판정합니다.
- * @param {string} strategy
- * @param {string} base_url
- * @returns {boolean}
- */
-export function is_local_settings_provider(strategy, base_url) {
-    let ptr0, len0, ptr1, len1;
-    try {
-        ptr0 = passStringToWasm0(strategy, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passStringToWasm0(base_url, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        len1 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-        throw e;
-    }
-    const ret = wasm.is_local_settings_provider(ptr0, len0, ptr1, len1);
     return ret !== 0;
 }
 
@@ -1691,42 +1617,6 @@ export function plan_context_budget_append_json(remaining_chars, text) {
 }
 
 /**
- * RAG context source citation/block/source id plan을 만든다.
- * @param {string} results_json
- * @param {string} verifications_json
- * @param {number} first_index
- * @param {string} prefix
- * @returns {string}
- */
-export function plan_context_sources_json(results_json, verifications_json, first_index, prefix) {
-    let deferred5_0;
-    let deferred5_1;
-    try {
-        const val4 = +first_index;
-        let ptr0, len0, ptr1, len1, ptr2, len2;
-        try {
-            ptr0 = passStringToWasm0(results_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(verifications_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(prefix, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len2 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_context_sources_json(ptr0, len0, ptr1, len1, val4, ptr2, len2);
-        deferred5_0 = ret[0];
-        deferred5_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
-    }
-}
-
-/**
  * 원문 수집의 다음 읽기 전용 호출을 결정합니다.
  * @param {string} input
  * @returns {string}
@@ -1885,142 +1775,17 @@ export function plan_implicit_folder_query_paths_json(question, folder_paths_jso
 }
 
 /**
- * Tracks plugin-owned databases across vaults and retires generations unseen past a grace age.
- * @param {string} input_json
- * @returns {string}
- */
-export function plan_inactive_indexed_db_cleanup_json(input_json) {
-    let deferred2_0;
-    let deferred2_1;
-    try {
-        const ptr0 = passStringToWasm0(input_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.plan_inactive_indexed_db_cleanup_json(ptr0, len0);
-        deferred2_0 = ret[0];
-        deferred2_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
-    }
-}
-
-/**
- * indexPending이 처리할 file index와 skip count plan을 만든다.
- * @param {string} file_paths_json
- * @param {string} update_paths_json
- * @returns {string}
- */
-export function plan_index_pending_files_json(file_paths_json, update_paths_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(file_paths_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(update_paths_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_index_pending_files_json(ptr0, len0, ptr1, len1);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * Selects a bounded page of inactive databases owned by the current vault.
- * @param {string} database_names_json
- * @param {string} active_names_json
- * @param {string} owned_vault_prefixes_json
- * @param {string} legacy_names_json
- * @param {number} max_deletions
- * @returns {string}
- */
-export function plan_indexed_db_bounded_cleanup_json(database_names_json, active_names_json, owned_vault_prefixes_json, legacy_names_json, max_deletions) {
-    let deferred6_0;
-    let deferred6_1;
-    try {
-        const val5 = +max_deletions;
-        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
-        try {
-            ptr0 = passStringToWasm0(database_names_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(active_names_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(owned_vault_prefixes_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len2 = WASM_VECTOR_LEN;
-            ptr3 = passStringToWasm0(legacy_names_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len3 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 1, 1); }
-            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_indexed_db_bounded_cleanup_json(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, val5);
-        deferred6_0 = ret[0];
-        deferred6_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred6_0, deferred6_1, 1);
-    }
-}
-
-/**
- * Plans one oldest-first bounded cache retention batch from a paged access snapshot.
- * @param {string} oldest_records_json
- * @param {number} total_record_count
- * @param {number} max_records
- * @param {number} now
- * @param {number} max_age_ms
- * @param {number} max_deletions
- * @returns {string}
- */
-export function plan_indexed_db_bounded_retention_json(oldest_records_json, total_record_count, max_records, now, max_age_ms, max_deletions) {
-    let deferred7_0;
-    let deferred7_1;
-    try {
-        const val2 = +total_record_count;
-        const val3 = +max_records;
-        const val4 = +now;
-        const val5 = +max_age_ms;
-        const val6 = +max_deletions;
-        const ptr0 = passStringToWasm0(oldest_records_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.plan_indexed_db_bounded_retention_json(ptr0, len0, val2, val3, val4, val5, val6);
-        deferred7_0 = ret[0];
-        deferred7_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred7_0, deferred7_1, 1);
-    }
-}
-
-/**
- * Builds database names isolated by vault, storage contract, and embedding generation.
- *
- * `index_namespace`가 비어 있으면 기존 세대를 유지한다. 값이 있으면 청킹 계약이 바뀐 것이므로
- * 공통 원문·vector·BM25를 새 세대로 옮기고 임베딩 캐시는 재사용합니다.
+ * Builds vault-owned database prefixes and legacy database names to retire.
  * @param {string} plugin_id
  * @param {string} vault_identity
  * @param {string} legacy_vault_name
- * @param {string} embedding_namespace
- * @param {string} index_namespace
  * @returns {string}
  */
-export function plan_indexed_db_storage_layout_json(plugin_id, vault_identity, legacy_vault_name, embedding_namespace, index_namespace) {
-    let deferred6_0;
-    let deferred6_1;
+export function plan_indexed_db_storage_layout_json(plugin_id, vault_identity, legacy_vault_name) {
+    let deferred4_0;
+    let deferred4_1;
     try {
-        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4;
+        let ptr0, len0, ptr1, len1, ptr2, len2;
         try {
             ptr0 = passStringToWasm0(plugin_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             len0 = WASM_VECTOR_LEN;
@@ -2028,24 +1793,18 @@ export function plan_indexed_db_storage_layout_json(plugin_id, vault_identity, l
             len1 = WASM_VECTOR_LEN;
             ptr2 = passStringToWasm0(legacy_vault_name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             len2 = WASM_VECTOR_LEN;
-            ptr3 = passStringToWasm0(embedding_namespace, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len3 = WASM_VECTOR_LEN;
-            ptr4 = passStringToWasm0(index_namespace, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len4 = WASM_VECTOR_LEN;
         } catch (e) {
-            if (ptr4) { wasm.__wbindgen_free(ptr4, len4 * 1, 1); }
-            if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 1, 1); }
             if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
             if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
             if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
             throw e;
         }
-        const ret = wasm.plan_indexed_db_storage_layout_json(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
-        deferred6_0 = ret[0];
-        deferred6_1 = ret[1];
+        const ret = wasm.plan_indexed_db_storage_layout_json(ptr0, len0, ptr1, len1, ptr2, len2);
+        deferred4_0 = ret[0];
+        deferred4_1 = ret[1];
         return getStringFromWasm0(ret[0], ret[1]);
     } finally {
-        wasm.__wbindgen_free(deferred6_0, deferred6_1, 1);
+        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -2163,27 +1922,6 @@ export function plan_indexed_search_queries_json(input) {
         const ptr0 = passStringToWasm0(input, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.plan_indexed_search_queries_json(ptr0, len0);
-        deferred2_0 = ret[0];
-        deferred2_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
-    }
-}
-
-/**
- * 다음 로컬 BG 배치와 추론 중 source 한 개의 추가 admission만 계산한다.
- * baseline 실행의 중단·물리 슬롯 해제·작업자 증설 권한은 반환하지 않는다.
- * @param {string} input_json
- * @returns {string}
- */
-export function plan_local_rag_admission_json(input_json) {
-    let deferred2_0;
-    let deferred2_1;
-    try {
-        const ptr0 = passStringToWasm0(input_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.plan_local_rag_admission_json(ptr0, len0);
         deferred2_0 = ret[0];
         deferred2_1 = ret[1];
         return getStringFromWasm0(ret[0], ret[1]);
@@ -2590,26 +2328,6 @@ export function plan_plugin_owned_file_maintenance_json(input_json) {
 }
 
 /**
- * Vault prompt 생성용 summary를 `JSON` 계획 형태로 계산한다.
- * @param {string} entries_json
- * @returns {string}
- */
-export function plan_prompt_library_summary_json(entries_json) {
-    let deferred2_0;
-    let deferred2_1;
-    try {
-        const ptr0 = passStringToWasm0(entries_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.plan_prompt_library_summary_json(ptr0, len0);
-        deferred2_0 = ret[0];
-        deferred2_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
-    }
-}
-
-/**
  * 모델 이름으로 한도를 추측하지 않는다. 없는 정보는 호스트에 생략해서 반환한다.
  * @param {string} provider
  * @param {string} payload
@@ -2640,7 +2358,7 @@ export function plan_provider_model_details_json(provider, payload) {
 }
 
 /**
- * 프로바이더 한 개의 표시 상태와 기능별 사용 가능 여부를 계산한다.
+ * 프로바이더 한 개의 표시 상태와 채팅 모델 사용 가능 여부를 계산한다.
  *
  * 잘못된 입력은 빈 문자열을 반환해 호스트가 실패 닫힘으로 처리하도록 한다.
  * @param {string} provider_json
@@ -2735,63 +2453,6 @@ export function plan_query_expansion_json(facet_ids_json, response_json) {
         return getStringFromWasm0(ret[0], ret[1]);
     } finally {
         wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * Selects the files eligible for quiet recovery and one bounded smallest/oldest-first batch.
- * @param {string} files_json
- * @returns {string}
- */
-export function plan_rag_automatic_recovery_batch_json(files_json) {
-    let deferred2_0;
-    let deferred2_1;
-    try {
-        const ptr0 = passStringToWasm0(files_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.plan_rag_automatic_recovery_batch_json(ptr0, len0);
-        deferred2_0 = ret[0];
-        deferred2_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
-    }
-}
-
-/**
- * Plans automatic recovery from a canonical snapshot of eligible vault files.
- *
- * Invalid payloads return an empty string so the host wrapper can fail closed without
- * reimplementing policy in TypeScript.
- * @param {string} files_json
- * @param {string} completed_fingerprint
- * @param {number} attempt
- * @param {number} pending_document_count
- * @returns {string}
- */
-export function plan_rag_automatic_recovery_json(files_json, completed_fingerprint, attempt, pending_document_count) {
-    let deferred5_0;
-    let deferred5_1;
-    try {
-        const val3 = +attempt;
-        const val4 = +pending_document_count;
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(files_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(completed_fingerprint, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_rag_automatic_recovery_json(ptr0, len0, ptr1, len1, val3, val4);
-        deferred5_0 = ret[0];
-        deferred5_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
     }
 }
 
@@ -2898,26 +2559,6 @@ export function plan_rag_file_type_summary_json(files_json, no_extension_label) 
 }
 
 /**
- * RAG 인덱싱의 예상 남은 시간을 계산합니다.
- * @param {string} input_json
- * @returns {string}
- */
-export function plan_rag_indexing_eta_json(input_json) {
-    let deferred2_0;
-    let deferred2_1;
-    try {
-        const ptr0 = passStringToWasm0(input_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.plan_rag_indexing_eta_json(ptr0, len0);
-        deferred2_0 = ret[0];
-        deferred2_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
-    }
-}
-
-/**
  * 본문 판정 이전의 명시적 색인 계획입니다. 후보를 검증 완료로 해석하지 않습니다.
  * @param {string} files_json
  * @param {string} exclude_paths_json
@@ -2948,86 +2589,6 @@ export function plan_rag_indexing_manifest_json(files_json, exclude_paths_json, 
         return getStringFromWasm0(ret[0], ret[1]);
     } finally {
         wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
-    }
-}
-
-/**
- * Plans one performance-guard state transition from deterministic JSON input.
- * @param {string} input_json
- * @returns {string}
- */
-export function plan_rag_performance_guard_json(input_json) {
-    let deferred2_0;
-    let deferred2_1;
-    try {
-        const ptr0 = passStringToWasm0(input_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.plan_rag_performance_guard_json(ptr0, len0);
-        deferred2_0 = ret[0];
-        deferred2_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
-    }
-}
-
-/**
- * 실제 단위 관측의 단계 ETA이며 미관측 후속 작업을 추정하지 않습니다.
- * @param {string} payload
- * @returns {string}
- */
-export function plan_rag_runtime_work_eta_json(payload) {
-    let deferred2_0;
-    let deferred2_1;
-    try {
-        const ptr0 = passStringToWasm0(payload, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.plan_rag_runtime_work_eta_json(ptr0, len0);
-        deferred2_0 = ret[0];
-        deferred2_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
-    }
-}
-
-/**
- * RAG index status summary와 update 대상 document plan을 만든다.
- * @param {string} input_json
- * @returns {string}
- */
-export function plan_rag_status_json(input_json) {
-    let deferred2_0;
-    let deferred2_1;
-    try {
-        const ptr0 = passStringToWasm0(input_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.plan_rag_status_json(ptr0, len0);
-        deferred2_0 = ret[0];
-        deferred2_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
-    }
-}
-
-/**
- * Applies the storage health gate before reconciliation or generation deletion.
- * @param {string} health_json
- * @returns {string}
- */
-export function plan_rag_storage_health_json(health_json) {
-    let deferred2_0;
-    let deferred2_1;
-    try {
-        const ptr0 = passStringToWasm0(health_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.plan_rag_storage_health_json(ptr0, len0);
-        deferred2_0 = ret[0];
-        deferred2_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
     }
 }
 
@@ -3415,26 +2976,6 @@ export function plan_source_metadata_json(content) {
 }
 
 /**
- * 공통 원문·BM25·임베딩의 준비 상태를 파일별로 반환합니다.
- * @param {string} input_json
- * @returns {string}
- */
-export function plan_source_processing_json(input_json) {
-    let deferred2_0;
-    let deferred2_1;
-    try {
-        const ptr0 = passStringToWasm0(input_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.plan_source_processing_json(ptr0, len0);
-        deferred2_0 = ret[0];
-        deferred2_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
-    }
-}
-
-/**
  * assistant 답변에서 출처 참조와 path alias plan을 `JSON` 문자열로 만든다.
  * @param {string} content
  * @returns {string}
@@ -3569,38 +3110,6 @@ export function plan_source_validation_warnings_json(references_json, verified_c
         return getStringFromWasm0(ret[0], ret[1]);
     } finally {
         wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
-    }
-}
-
-/**
- * Plans a bounded set difference between persisted source paths and current vault paths.
- * @param {string} indexed_paths_json
- * @param {string} valid_paths_json
- * @param {number} max_deletions
- * @returns {string}
- */
-export function plan_stale_index_source_paths_json(indexed_paths_json, valid_paths_json, max_deletions) {
-    let deferred4_0;
-    let deferred4_1;
-    try {
-        const val3 = +max_deletions;
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(indexed_paths_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(valid_paths_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_stale_index_source_paths_json(ptr0, len0, ptr1, len1, val3);
-        deferred4_0 = ret[0];
-        deferred4_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -3865,16 +3374,6 @@ export function prepare_source_text_json(extension, source_json, preparation_jso
     } finally {
         wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
     }
-}
-
-/**
- * Returns the Rust-owned delay for a recovery attempt, or zero when the session is exhausted.
- * @param {number} attempt
- * @returns {number}
- */
-export function rag_automatic_recovery_delay_ms(attempt) {
-    const ret = wasm.rag_automatic_recovery_delay_ms(attempt);
-    return ret >>> 0;
 }
 
 /**

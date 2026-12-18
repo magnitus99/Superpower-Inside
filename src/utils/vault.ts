@@ -182,20 +182,7 @@ export function recordRagIndexingVerdict(inventory: RagFileInventory | undefined
   if (!owner?.current() || !snapshot || !sameProbeSnapshot(snapshot, probeSnapshot(file))) return;
   if (verdict.kind === 'failed') manifest.verdicts.set(file.path, { kind: 'failed', mtime: file.stat.mtime, size: file.stat.size, reason: verdict.reason ?? 'preparation-failed' });
   else manifest.verdicts.set(file.path, { kind: verdict.kind, mtime: file.stat.mtime, size: file.stat.size });
-}
-
-/** 기존 vector 행이 있어도 아직 byte 판정하지 않은 후보는 준비해야 합니다. */
-export function getRagUnverifiedIndexingFiles(inventory: RagFileInventory): readonly TFile[] {
-  if (!('verification' in inventory) || inventory.verification !== 'metadata-only') return [];
-  const manifest = inventory as RagIndexingManifest;
-  if (!manifest.isCurrent()) return manifest.candidates;
-  return manifest.candidates.filter((file) => {
-    const verdict = manifest.verdicts.get(file.path);
-    return !verdict || verdict.kind !== 'candidate' || verdict.mtime !== file.stat.mtime || verdict.size !== file.stat.size;
-  });
-}
-
-/** 완료 proof에는 모든 후보가 실제 판정되고 같은 이벤트 epoch인 경우만 반환합니다. */
+}/** 완료 proof에는 모든 후보가 실제 판정되고 같은 이벤트 epoch인 경우만 반환합니다. */
 export function getSettledRagIndexingInventory(manifest: RagIndexingManifest): RagFileInventory | null {
   if (!manifest.isCurrent()) return null;
   const inventory: RagFileInventory = { candidates: [], failures: [...manifest.failures], emptyFiles: [...manifest.emptyFiles], policyExcluded: [...manifest.policyExcluded], unsupported: [...manifest.unsupported], totalVaultFiles: manifest.totalVaultFiles };
@@ -297,29 +284,7 @@ export async function isRagFileExcluded(
     metadata.frontmatterUnreadable === true ||
     isRagFrontmatterExcludedRust(metadata.frontmatter) !== false
   );
-}
-
-/** 이미 읽은 본문이 있을 때 추가 디스크 I/O 없이 경로·확장자·YAML 제외를 즉시 확인합니다. */
-export function isRagFileExcludedWithContent(
-  vault: Vault,
-  file: TFile,
-  content: string,
-  ragConfig: RAGConfig,
-  chatConfig: ChatConfig,
-): boolean {
-  if (
-    isExcludedPath(file.path, getEffectiveExcludePaths(ragConfig, chatConfig, vault.configDir)) ||
-    isExcludedExt(file.path, ragConfig.excludeExts)
-  )
-    return true;
-  const metadata = parseRagFrontmatterContent(file, content);
-  return (
-    metadata.frontmatterUnreadable === true ||
-    isRagFrontmatterExcludedRust(metadata.frontmatter) !== false
-  );
-}
-
-export async function getRagFileTypeSummary(
+}export async function getRagFileTypeSummary(
   vault: Vault,
   ragConfig: RAGConfig,
   chatConfig: ChatConfig,
@@ -866,25 +831,7 @@ export async function writeJsonToVault(
       throw fallbackError instanceof Error ? fallbackError : renameError;
     }
   }
-}
-
-/**
- * Vault adapter를 통해 JSON 파일을 읽어 파싱합니다.
- * 파일이 없으면 null을 반환합니다.
- */
-export async function readJsonFromVault(adapter: DataAdapter, path: string): Promise<unknown> {
-  if (!(await adapter.exists(path))) {
-    return null;
-  }
-  const raw = await adapter.read(path);
-  try {
-    return JSON.parse(raw) as unknown;
-  } catch {
-    return null;
-  }
-}
-
-export function getEffectiveExcludePaths(
+}export function getEffectiveExcludePaths(
   ragConfig: RAGConfig,
   chatConfig: ChatConfig,
   configDir?: string,

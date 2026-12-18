@@ -89,7 +89,7 @@ function render(container: TestElement, value: ChatMessageWithMeta): void {
   renderAnswerDiagnostics(container as unknown as HTMLElement, value);
 }
 
-describe('답변의 검색 및 사용량 표시', () => {
+describe('답변의 사용량과 출처 표시', () => {
   beforeEach(() => {
     setLanguage('ko');
     vi.stubGlobal('HTMLElement', TestElement);
@@ -101,16 +101,8 @@ describe('답변의 검색 및 사용량 표시', () => {
     expect(hasAnswerDiagnostics(message())).toBe(true);
     const container = new TestElement();
     render(container, message());
-    expect(allText(container)).toContain('검색 기록이 없습니다');
     expect(allText(container)).toContain('사용량을 제공하지 않았습니다');
     expect(allText(container)).not.toContain('입력 0');
-  });
-
-  it('새 응답에서 실행하지 않은 검색과 과거의 미기록을 구분한다', () => {
-    const container = new TestElement();
-    render(container, message({ retrievalTrace: [] }));
-    expect(allText(container)).toContain('BM25·임베딩 검색을 실행하지 않았습니다');
-    expect(allText(container)).not.toContain('검색 기록이 없습니다');
   });
 
   it('원문을 확인한 출처와 실제 답변이 인용한 출처를 따로 표시한다', () => {
@@ -132,7 +124,7 @@ describe('답변의 검색 및 사용량 표시', () => {
     expect(allText(answer)).not.toContain('Unused.md');
   });
 
-  it('집계된 토큰과 포함 범위, 임베딩 미계측을 분리한다', () => {
+  it('집계된 토큰과 포함 범위를 분리해 표시한다', () => {
     const container = new TestElement();
     render(
       container,
@@ -154,97 +146,8 @@ describe('답변의 검색 및 사용량 표시', () => {
     expect(text).toContain('합계 1,280');
     expect(text).toContain('3회 중 2회');
     expect(text).toContain('일부 요청');
-    expect(
-      allText(
-        container.querySelector('.superpower-inside-answer-diagnostics-summary') ?? container,
-      ),
-    ).toContain('일부 요청');
     expect(text).toContain('입력에 포함');
     expect(text).toContain('출력에 포함');
-    expect(text).toContain('임베딩 토큰 사용량은 집계하지 않습니다');
-  });
-
-  it('실제 검색 질의와 실패, 원래 점수를 확률이나 원문 검증으로 바꾸지 않는다', () => {
-    const container = new TestElement();
-    render(
-      container,
-      message({
-        retrievalTrace: [
-          {
-            query: '색인 방식 비교',
-            diagnostics: [
-              {
-                providerId: 'keyword',
-                source: 'bm25',
-                status: 'ok',
-                durationMs: 8,
-                candidateCount: 4,
-                readiness: 'ready',
-                estimatedCost: 'free',
-              },
-              {
-                providerId: 'semantic',
-                source: 'vector',
-                status: 'timeout',
-                durationMs: 100,
-                candidateCount: 0,
-                readiness: 'degraded',
-                estimatedCost: 'free',
-              },
-            ],
-            results: [{ filePath: 'Synthetic/Notes.md', bm25Score: 12.25, vectorScore: 0.72 }],
-          },
-        ],
-        citations: [
-          {
-            id: 'source-1',
-            filePath: 'Synthetic/Notes.md',
-            preview: '합성 자료',
-            status: 'candidate',
-          },
-        ],
-      }),
-    );
-    const text = allText(container);
-    expect(text).toContain('색인 방식 비교');
-    expect(text).toContain('후보 4개');
-    expect(text).toContain('시간 초과');
-    expect(text).toContain('BM25 12.25');
-    expect(text).toContain('벡터 0.72');
-    expect(text).toContain('검색 후보');
-    expect(text).toContain('정확도 확률이 아닙니다');
-    expect(text).not.toContain('72%');
-  });
-
-  it('검색 실패와 건너뜀은 번역된 안내를 쓰고 내부 오류 문자열을 노출하지 않는다', () => {
-    const container = new TestElement();
-    render(
-      container,
-      message({
-        retrievalTrace: [
-          {
-            query: '합성 질문',
-            status: 'error',
-            diagnostics: [
-              {
-                providerId: 'embed',
-                source: 'embedding',
-                status: 'skipped',
-                skippedReason: 'internal-missing-index',
-                durationMs: 0,
-                candidateCount: 0,
-                readiness: 'cold',
-                estimatedCost: 'free',
-              },
-            ],
-            results: [],
-          },
-        ],
-      }),
-    );
-    expect(allText(container)).toContain('검색을 완료하지 못했습니다');
-    expect(allText(container)).toContain('이 검색 단계는 실행하지 않았습니다');
-    expect(allText(container)).not.toContain('internal-missing-index');
   });
 
   it('정상 검토 집계를 기본 접힌 작업 상세에 보존한다', () => {
@@ -269,56 +172,5 @@ describe('답변의 검색 및 사용량 표시', () => {
     expect(button?.getAttribute('aria-expanded')).toBe('true');
     expect(allText(container)).toContain('합계 0');
     expect(allText(container)).not.toContain('수집 중');
-  });
-
-  it('질문 임베딩 단계의 0을 검색 후보 0개로 표시하지 않는다', () => {
-    const container = new TestElement();
-    render(
-      container,
-      message({
-        retrievalTrace: [
-          {
-            query: '합성 질문',
-            diagnostics: [
-              {
-                providerId: 'embed',
-                source: 'embedding',
-                status: 'ok',
-                durationMs: 2,
-                candidateCount: 0,
-                readiness: 'ready',
-                estimatedCost: 'free',
-              },
-            ],
-            results: [],
-          },
-        ],
-      }),
-    );
-    expect(allText(container)).toContain('질문 임베딩');
-    expect(allText(container)).not.toContain('후보 0개');
-  });
-
-  it('새 검색 기록이 없는 과거 출처도 저장된 검색 점수와 채택 경로를 표시한다', () => {
-    const container = new TestElement();
-    render(
-      container,
-      message({
-        citations: [
-          {
-            id: 'old-1',
-            filePath: 'Synthetic/History.md',
-            status: 'verified',
-            bm25Score: 1.25,
-            vectorScore: 0.8,
-            selectionReason: 'keyword-vector',
-            preview: '합성 원문',
-          },
-        ],
-      }),
-    );
-    expect(allText(container)).toContain('BM25 1.25');
-    expect(allText(container)).toContain('벡터 0.8');
-    expect(allText(container)).toContain('원문 확인');
   });
 });

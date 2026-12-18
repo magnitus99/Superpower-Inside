@@ -1,8 +1,4 @@
 import { TFile, TFolder, getAllTags, type App } from 'obsidian';
-import type {
-  RetrievalProviderDiagnostic,
-  RetrievalProviderReadiness,
-} from '../rag/retrieval-diagnostics';
 import type { QueryResult } from './native-vault-query-types';
 import {
   createContextPreviewRust,
@@ -37,8 +33,6 @@ import type {
 import { truncateUtf8Text } from '../utils/text-budget';
 import { readSourceFileSnapshot, type SourceFileSnapshot } from '../rag/source-snapshot';
 import { readSourceText } from '../rag/source-access';
-import type { SourceProcessingSummary } from '../rag/source-processing-types';
-import { appLogger } from '../utils/logger';
 
 const MAX_READ_LINES = 400;
 const LEXICAL_READ_BATCH_SIZE = 8;
@@ -57,10 +51,6 @@ export interface NativeVaultQueryEngineLike {
     filePathPrefixes?: readonly string[],
     options?: { signal?: AbortSignal },
   ): Promise<QueryResult[]>;
-  getLastRetrievalDiagnostics?(): readonly RetrievalProviderDiagnostic[];
-  getIndexReadiness?(
-    files: readonly { path: string; mtime: number; size: number }[],
-  ): Promise<RetrievalProviderReadiness | null>;
 }
 
 export interface NativeVaultFileScope {
@@ -111,9 +101,6 @@ export class ObsidianNativeVaultToolPort implements NativeVaultToolPort {
     private readonly app: App,
     private readonly fileScope: NativeVaultFileScope,
     private readonly getQueryEngine: () => NativeVaultQueryEngineLike | null = () => null,
-    private readonly getSourceProcessing?: (
-      files: readonly TFile[],
-    ) => Promise<SourceProcessingSummary | null>,
   ) {}
 
   async search(
@@ -395,18 +382,7 @@ export class ObsidianNativeVaultToolPort implements NativeVaultToolPort {
     throwIfAborted(signal);
     const plan = planNativeVaultStatsRust(files.map((file) => file.stat.size));
     if (!plan) throw new Error(t('nativeVaultStatsFailed'));
-    let processing: SourceProcessingSummary | null | undefined;
-    try {
-      processing = await this.getSourceProcessing?.(files);
-    } catch (error) {
-      throwIfAborted(signal);
-      appLogger.warn('Source processing diagnostics unavailable.', {
-        source: 'agent.vault.stats',
-        error,
-      });
-    }
-    throwIfAborted(signal);
-    return { action: 'stats', ...plan, ...(processing ? { processing } : {}), citations: [] };
+    return { action: 'stats', ...plan, citations: [] };
   }
 
   private async tryIndexedSearch(

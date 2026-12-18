@@ -162,11 +162,6 @@ export function core_version(): string;
 export function count_files_by_extensions_json(file_extensions_json: string, extension_keys_json: string): string;
 
 /**
- * query token 목록과 텍스트에서 substring 매칭 수를 계산한다.
- */
-export function count_keyword_matches(query_tokens: string, text: string): number;
-
-/**
  * 현재 `TypeScript` 경로와 같은 32비트 `FNV-1a` 콘텐츠 해시를 만든다.
  */
 export function create_content_hash(content: string): string;
@@ -175,11 +170,6 @@ export function create_content_hash(content: string): string;
  * context source preview를 만든다.
  */
 export function create_context_preview(text: string): string;
-
-/**
- * Creates a collision-resistant deterministic key for one namespaced `IndexedDB` record.
- */
-export function create_indexed_db_record_key(namespace: string, value: string): string;
 
 /**
  * 바이트를 검증하며 probe에서는 본문을 wire에 복제하지 않는다.
@@ -260,11 +250,6 @@ export function is_excluded_path(file_path: string, patterns: string): boolean;
  * 만들지만 후보 판정은 같은 규칙을 따라야 하므로 여기에 함께 둡니다.
  */
 export function is_extractable_source_extension(extension: string): boolean;
-
-/**
- * 연결의 실제 주소가 로컬 처리 대상인지 판정합니다.
- */
-export function is_local_settings_provider(strategy: string, base_url: string): boolean;
 
 /**
  * MCP tool 목록에 요청 tool name이 있는지 Rust에서 판정한다.
@@ -446,11 +431,6 @@ export function plan_compatibility_tool_calls_json(content: string): string;
 export function plan_context_budget_append_json(remaining_chars: number, text: string): string;
 
 /**
- * RAG context source citation/block/source id plan을 만든다.
- */
-export function plan_context_sources_json(results_json: string, verifications_json: string, first_index: number, prefix: string): string;
-
-/**
  * 원문 수집의 다음 읽기 전용 호출을 결정합니다.
  */
 export function plan_evidence_collection_json(input: string): string;
@@ -481,32 +461,9 @@ export function plan_gemini_json(input_json: string): string;
 export function plan_implicit_folder_query_paths_json(question: string, folder_paths_json: string): string;
 
 /**
- * Tracks plugin-owned databases across vaults and retires generations unseen past a grace age.
+ * Builds vault-owned database prefixes and legacy database names to retire.
  */
-export function plan_inactive_indexed_db_cleanup_json(input_json: string): string;
-
-/**
- * indexPending이 처리할 file index와 skip count plan을 만든다.
- */
-export function plan_index_pending_files_json(file_paths_json: string, update_paths_json: string): string;
-
-/**
- * Selects a bounded page of inactive databases owned by the current vault.
- */
-export function plan_indexed_db_bounded_cleanup_json(database_names_json: string, active_names_json: string, owned_vault_prefixes_json: string, legacy_names_json: string, max_deletions: number): string;
-
-/**
- * Plans one oldest-first bounded cache retention batch from a paged access snapshot.
- */
-export function plan_indexed_db_bounded_retention_json(oldest_records_json: string, total_record_count: number, max_records: number, now: number, max_age_ms: number, max_deletions: number): string;
-
-/**
- * Builds database names isolated by vault, storage contract, and embedding generation.
- *
- * `index_namespace`가 비어 있으면 기존 세대를 유지한다. 값이 있으면 청킹 계약이 바뀐 것이므로
- * 공통 원문·vector·BM25를 새 세대로 옮기고 임베딩 캐시는 재사용합니다.
- */
-export function plan_indexed_db_storage_layout_json(plugin_id: string, vault_identity: string, legacy_vault_name: string, embedding_namespace: string, index_namespace: string): string;
+export function plan_indexed_db_storage_layout_json(plugin_id: string, vault_identity: string, legacy_vault_name: string): string;
 
 /**
  * 질의 관련 원문 구절·진단 계획을 결정적으로 계산합니다.
@@ -537,12 +494,6 @@ export function plan_indexed_review_segments_json(input: string, max_chars: numb
  * 질문을 단일 검색 또는 비교 대상별 검색 facet으로 계획합니다.
  */
 export function plan_indexed_search_queries_json(input: string): string;
-
-/**
- * 다음 로컬 BG 배치와 추론 중 source 한 개의 추가 admission만 계산한다.
- * baseline 실행의 중단·물리 슬롯 해제·작업자 증설 권한은 반환하지 않는다.
- */
-export function plan_local_rag_admission_json(input_json: string): string;
 
 /**
  * MCP server 후보 순서를 Rust에서 계산한다.
@@ -620,17 +571,12 @@ export function plan_plugin_aware_indices_json(prompt: string, previous_json: st
 export function plan_plugin_owned_file_maintenance_json(input_json: string): string;
 
 /**
- * Vault prompt 생성용 summary를 `JSON` 계획 형태로 계산한다.
- */
-export function plan_prompt_library_summary_json(entries_json: string): string;
-
-/**
  * 모델 이름으로 한도를 추측하지 않는다. 없는 정보는 호스트에 생략해서 반환한다.
  */
 export function plan_provider_model_details_json(provider: string, payload: string): string;
 
 /**
- * 프로바이더 한 개의 표시 상태와 기능별 사용 가능 여부를 계산한다.
+ * 프로바이더 한 개의 표시 상태와 채팅 모델 사용 가능 여부를 계산한다.
  *
  * 잘못된 입력은 빈 문자열을 반환해 호스트가 실패 닫힘으로 처리하도록 한다.
  */
@@ -659,19 +605,6 @@ export function plan_provider_verification_reset_json(models_json: string): stri
 export function plan_query_expansion_json(facet_ids_json: string, response_json: string): string;
 
 /**
- * Selects the files eligible for quiet recovery and one bounded smallest/oldest-first batch.
- */
-export function plan_rag_automatic_recovery_batch_json(files_json: string): string;
-
-/**
- * Plans automatic recovery from a canonical snapshot of eligible vault files.
- *
- * Invalid payloads return an empty string so the host wrapper can fail closed without
- * reimplementing policy in TypeScript.
- */
-export function plan_rag_automatic_recovery_json(files_json: string, completed_fingerprint: string, attempt: number, pending_document_count: number): string;
-
-/**
  * RAG 후보 파일 판정 전에 host content read가 필요한 file index를 계산한다.
  */
 export function plan_rag_file_content_probe_indices_json(files_json: string, exclude_paths_json: string, exclude_exts_json: string): string;
@@ -687,34 +620,9 @@ export function plan_rag_file_indexability_json(files_json: string, exclude_path
 export function plan_rag_file_type_summary_json(files_json: string, no_extension_label: string): string;
 
 /**
- * RAG 인덱싱의 예상 남은 시간을 계산합니다.
- */
-export function plan_rag_indexing_eta_json(input_json: string): string;
-
-/**
  * 본문 판정 이전의 명시적 색인 계획입니다. 후보를 검증 완료로 해석하지 않습니다.
  */
 export function plan_rag_indexing_manifest_json(files_json: string, exclude_paths_json: string, exclude_exts_json: string): string;
-
-/**
- * Plans one performance-guard state transition from deterministic JSON input.
- */
-export function plan_rag_performance_guard_json(input_json: string): string;
-
-/**
- * 실제 단위 관측의 단계 ETA이며 미관측 후속 작업을 추정하지 않습니다.
- */
-export function plan_rag_runtime_work_eta_json(payload: string): string;
-
-/**
- * RAG index status summary와 update 대상 document plan을 만든다.
- */
-export function plan_rag_status_json(input_json: string): string;
-
-/**
- * Applies the storage health gate before reconciliation or generation deletion.
- */
-export function plan_rag_storage_health_json(health_json: string): string;
 
 /**
  * 참조 확장 대상으로 사용할 resolved file path index를 계산한다.
@@ -797,11 +705,6 @@ export function plan_source_chunks_json(path: string, extension: string, content
 export function plan_source_metadata_json(content: string): string;
 
 /**
- * 공통 원문·BM25·임베딩의 준비 상태를 파일별로 반환합니다.
- */
-export function plan_source_processing_json(input_json: string): string;
-
-/**
  * assistant 답변에서 출처 참조와 path alias plan을 `JSON` 문자열로 만든다.
  */
 export function plan_source_references_json(content: string): string;
@@ -820,11 +723,6 @@ export function plan_source_validation_inputs_json(references_json: string, cita
  * 출처 참조 plan과 host boundary 검증 결과를 warning key plan으로 합친다.
  */
 export function plan_source_validation_warnings_json(references_json: string, verified_citation_ids_json: string, verified_paths_json: string, existing_aliases_json: string): string;
-
-/**
- * Plans a bounded set difference between persisted source paths and current vault paths.
- */
-export function plan_stale_index_source_paths_json(indexed_paths_json: string, valid_paths_json: string, max_deletions: number): string;
 
 /**
  * 호스트 메타데이터로 자동완성과 정확한 태그·하위 태그 파일 범위를 계산한다.
@@ -871,11 +769,6 @@ export function prepare_source_bytes_json(extension: string, bytes: Uint8Array |
  * PDF 추출·완전성 및 캐시 결과도 동일한 Rust 준비 계약으로 계산합니다.
  */
 export function prepare_source_text_json(extension: string, source_json: string, preparation_json: string): string;
-
-/**
- * Returns the Rust-owned delay for a recovery attempt, or zero when the session is exhausted.
- */
-export function rag_automatic_recovery_delay_ms(attempt: number): number;
 
 /**
  * 모든 답변 문단을 검토에서 채택한 실제 출처에 연결한 뒤 Markdown을 만듭니다.
@@ -991,10 +884,8 @@ export interface InitOutput {
     readonly classify_mcp_tool_error_json: (a: number, b: number) => [number, number];
     readonly core_version: () => [number, number];
     readonly count_files_by_extensions_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly count_keyword_matches: (a: number, b: number, c: number, d: number) => number;
     readonly create_content_hash: (a: number, b: number) => [number, number];
     readonly create_context_preview: (a: number, b: number) => [number, number];
-    readonly create_indexed_db_record_key: (a: number, b: number, c: number, d: number) => [number, number];
     readonly decode_source_bytes_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly derive_native_tool_coverage_receipt_json: (a: number, b: number) => [number, number];
     readonly derive_research_coverage_receipt_json: (a: number, b: number) => [number, number];
@@ -1009,7 +900,6 @@ export interface InitOutput {
     readonly is_excluded_ext_json: (a: number, b: number, c: number, d: number) => number;
     readonly is_excluded_path: (a: number, b: number, c: number, d: number) => number;
     readonly is_extractable_source_extension: (a: number, b: number) => number;
-    readonly is_local_settings_provider: (a: number, b: number, c: number, d: number) => number;
     readonly is_mcp_tool_name_available: (a: number, b: number, c: number, d: number) => number;
     readonly is_mcp_tool_result_empty_json: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly is_protected_rag_document_extension_json: (a: number, b: number) => number;
@@ -1062,25 +952,19 @@ export interface InitOutput {
     readonly plan_chatgpt_json: (a: number, b: number) => [number, number];
     readonly plan_compatibility_tool_calls_json: (a: number, b: number) => [number, number];
     readonly plan_context_budget_append_json: (a: number, b: number, c: number) => [number, number];
-    readonly plan_context_sources_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly plan_evidence_collection_json: (a: number, b: number) => [number, number];
     readonly plan_exclude_path_metadata_json: (a: number, b: number) => [number, number];
     readonly plan_folder_lexical_evidence_indices_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly plan_folder_mention_file_indices_json: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly plan_gemini_json: (a: number, b: number) => [number, number];
     readonly plan_implicit_folder_query_paths_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly plan_inactive_indexed_db_cleanup_json: (a: number, b: number) => [number, number];
-    readonly plan_index_pending_files_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly plan_indexed_db_bounded_cleanup_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
-    readonly plan_indexed_db_bounded_retention_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
-    readonly plan_indexed_db_storage_layout_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number];
+    readonly plan_indexed_db_storage_layout_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly plan_indexed_evidence_json: (a: number, b: number) => [number, number];
     readonly plan_indexed_followup_json: (a: number, b: number) => [number, number];
     readonly plan_indexed_review_answer_plan_json: (a: number, b: number) => [number, number];
     readonly plan_indexed_review_inventory_json: (a: number, b: number) => [number, number];
     readonly plan_indexed_review_segments_json: (a: number, b: number, c: number) => [number, number];
     readonly plan_indexed_search_queries_json: (a: number, b: number) => [number, number];
-    readonly plan_local_rag_admission_json: (a: number, b: number) => [number, number];
     readonly plan_mcp_server_candidates_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly plan_model_context_json: (a: number, b: number) => [number, number];
     readonly plan_native_tool_compatibility_fallback_json: (a: number, b: number) => [number, number];
@@ -1096,23 +980,15 @@ export interface InitOutput {
     readonly plan_native_vault_tool_request_json: (a: number, b: number) => [number, number];
     readonly plan_plugin_aware_indices_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly plan_plugin_owned_file_maintenance_json: (a: number, b: number) => [number, number];
-    readonly plan_prompt_library_summary_json: (a: number, b: number) => [number, number];
     readonly plan_provider_model_details_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly plan_provider_profile_state_json: (a: number, b: number) => [number, number];
     readonly plan_provider_quota_json: (a: number, b: number) => [number, number];
     readonly plan_provider_verification_reset_json: (a: number, b: number) => [number, number];
     readonly plan_query_expansion_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly plan_rag_automatic_recovery_batch_json: (a: number, b: number) => [number, number];
-    readonly plan_rag_automatic_recovery_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly plan_rag_file_content_probe_indices_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly plan_rag_file_indexability_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly plan_rag_file_type_summary_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly plan_rag_indexing_eta_json: (a: number, b: number) => [number, number];
     readonly plan_rag_indexing_manifest_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
-    readonly plan_rag_performance_guard_json: (a: number, b: number) => [number, number];
-    readonly plan_rag_runtime_work_eta_json: (a: number, b: number) => [number, number];
-    readonly plan_rag_status_json: (a: number, b: number) => [number, number];
-    readonly plan_rag_storage_health_json: (a: number, b: number) => [number, number];
     readonly plan_reference_file_indices_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly plan_repeated_tool_call_indices_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly plan_research_answer_contract_json: (a: number, b: number) => [number, number];
@@ -1128,12 +1004,10 @@ export interface InitOutput {
     readonly plan_source_chunk_import_indices_json: (a: number, b: number) => [number, number];
     readonly plan_source_chunks_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly plan_source_metadata_json: (a: number, b: number) => [number, number];
-    readonly plan_source_processing_json: (a: number, b: number) => [number, number];
     readonly plan_source_references_json: (a: number, b: number) => [number, number];
     readonly plan_source_segment_chunks_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number];
     readonly plan_source_validation_inputs_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly plan_source_validation_warnings_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
-    readonly plan_stale_index_source_paths_json: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly plan_tag_mentions_json: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly plan_tool_result_source_references_json: (a: number, b: number) => [number, number];
     readonly plan_tool_result_summary_json: (a: number, b: number, c: number, d: number, e: number) => [number, number];
@@ -1143,7 +1017,6 @@ export interface InitOutput {
     readonly plan_vault_query_expansion_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly prepare_source_bytes_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly prepare_source_text_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
-    readonly rag_automatic_recovery_delay_ms: (a: number) => number;
     readonly render_indexed_review_answer_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly scope_indexed_discovery_json: (a: number, b: number) => [number, number];
     readonly score_indexed_review_segments_json: (a: number, b: number) => [number, number];

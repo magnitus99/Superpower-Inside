@@ -118,11 +118,7 @@ async function start() {
     logger,
     refreshBus: new RefreshBus(),
     mcpRegistry: null,
-    ragEngine: null,
-    vectorStore: null,
-    eventDrivenRagStats: null,
     prepareRagForChat: async () => false,
-    getSourceFileProcessingStatus: async () => null,
     isRagIndexing: () => false,
     // ?retrieval=preparing|degraded로 검색 준비 안내를 검수합니다.
     getRetrievalReadiness: () =>
@@ -249,7 +245,7 @@ async function start() {
                 contextAfter: '',
                 score: 2.1,
                 rank: 2,
-                signal: 'bm25',
+                signal: 'lexical',
                 phraseMatches: 0,
                 proximityScore: 0.2,
                 fieldScore: 0.5,
@@ -349,66 +345,6 @@ async function start() {
               cacheReadTokens: 2048,
               reasoningTokens: 240,
             },
-      retrievalTrace:
-        params.get('diagnostics') === 'missing'
-          ? undefined
-          : [
-              {
-                query:
-                  lang === 'en'
-                    ? 'Compare topic-based and chronological organization'
-                    : '주제별 정리와 시간순 정리 비교',
-                diagnostics: [
-                  {
-                    providerId: 'query-embedding',
-                    source: 'embedding',
-                    status: state === 'error' ? 'error' : 'ok',
-                    durationMs: 36,
-                    candidateCount: 0,
-                    readiness: state === 'error' ? 'degraded' : 'ready',
-                    estimatedCost: 'free',
-                    error:
-                      state === 'error'
-                        ? '합성 임베딩 요청 실패 / Synthetic embedding failure'
-                        : undefined,
-                  },
-                  {
-                    providerId: 'bm25',
-                    source: 'bm25',
-                    status: 'ok',
-                    durationMs: 8,
-                    candidateCount: 5,
-                    readiness: 'ready',
-                    estimatedCost: 'free',
-                  },
-                  {
-                    providerId: 'exact-vector',
-                    source: 'vector',
-                    status: state === 'partial' ? 'timeout' : 'ok',
-                    durationMs: 19,
-                    candidateCount: state === 'partial' ? 0 : 4,
-                    readiness: state === 'partial' ? 'degraded' : 'ready',
-                    estimatedCost: 'free',
-                  },
-                ],
-                results: [
-                  {
-                    filePath: 'Examples/Topic.md',
-                    line: 1,
-                    bm25Score: 3.42,
-                    vectorScore: 0.81,
-                    selectionReason: 'keyword-vector',
-                  },
-                  {
-                    filePath: 'Examples/Daily.md',
-                    line: 2,
-                    bm25Score: 1.7,
-                    vectorScore: 0.72,
-                    selectionReason: 'keyword-vector',
-                  },
-                ],
-              },
-            ],
       citations: [
         {
           id: 'source-1',
@@ -416,9 +352,7 @@ async function start() {
           status: 'verified',
           preview: '관련된 생각을 모아 비교합니다. / Group related ideas.',
           line: 1,
-          bm25Score: 3.42,
-          vectorScore: 0.81,
-          selectionReason: 'keyword-vector',
+          selectionReason: 'keyword',
         },
         {
           id: 'source-2',
@@ -426,9 +360,7 @@ async function start() {
           status: 'verified',
           preview: '시간에 따른 변화를 살핍니다. / Follow changes over time.',
           line: 2,
-          bm25Score: 1.7,
-          vectorScore: 0.72,
-          selectionReason: 'keyword-vector',
+          selectionReason: 'keyword',
         },
       ],
       sourceWarnings:
@@ -510,7 +442,6 @@ async function start() {
                 unknownDocuments: failed,
                 failedDocuments: failed,
                 excludedDocuments: Math.max(0, (current?.totalCandidates ?? 0) - indexed - failed),
-                totalVectors: 0,
                 lastCalculatedAt: Date.now(),
                 updateRequiredDocuments: [],
               }

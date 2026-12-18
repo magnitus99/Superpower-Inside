@@ -1,6 +1,6 @@
 import type { SourceMetadata } from './source-access';
 
-/** 색인된 출처 청크 하나의 저장 표현입니다. */
+/** 색인된 출처 구절 하나의 저장 표현입니다. */
 export interface VectorEntry {
   id: string;
   vector: number[];
@@ -42,7 +42,7 @@ export interface FileIndexRecord {
   updated: number;
 }
 
-/** source-document.ts가 제거된 뒤에도 rust-core 청킹 계약이 공유하는 청크 타입입니다. */
+/** rust-core 추출·청킹 계약이 공유하는 청크 타입입니다. */
 export interface Chunk {
   text: string;
   metadata: {

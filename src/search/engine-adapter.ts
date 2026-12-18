@@ -33,7 +33,7 @@ export interface IndexedSearchSource {
   isCurrent?: () => boolean;
   corpus: IndexedVaultCorpus;
   getIndexedPaths(): Promise<readonly string[]>;
-  /** exhaustive BM25가 성공했을 때 실제 본문을 검증할 후보 경로입니다. */
+  /** 색인 검색이 성공했을 때 실제 본문을 검증할 후보 경로입니다. */
   reviewPaths?: readonly string[];
   /** 전체 색인 lexical 검토 성공 여부입니다. 생략하면 부분 후보 검토로 취급합니다. */
   exhaustiveReview?: boolean;

@@ -50,7 +50,6 @@ function searchStatusSignature(snapshot: SearchStatusSnapshot): string {
     snapshot.readiness,
     snapshot.indexing ? 'indexing' : 'idle',
     snapshot.ragStatus?.totalDocuments ?? -1,
-    snapshot.ragStatus?.totalVectors ?? -1,
     snapshot.ragStatus?.staleDocuments ?? -1,
     snapshot.ragStatus?.missingDocuments ?? -1,
   ].join('|');

@@ -69,7 +69,7 @@ source preparation의 `bodyPlan` v1은 codepoint를 끊지 않는 최대 64KiB U
 
 source preparation의 선택적 `maxChargeBytes`·`maxPreparedChunks`는 반환할 prepared 결과의 상한이며 기본 1GiB 안전 한도를 완화하지 않는다. 잘못된 한도는 `invalid-preparation`, 본문·metadata·청크 결과의 초과는 내용 없는 `memory-budget` 실패다. metadata-only 자료도 charge와 원장을 보존한다. 입력 예약을 합친 snapshot 예산과 요청 cap의 운영 worker 검증은 `retrieval-index`가 소유한다.
 
-`plan_rag_status_json`의 record에는 선택적인 `sourceIncomplete`를 받는다. 최신 revision·모델인 부분 원문도 healthy가 아니라 unknown/source-partial이며 decode 실패의 failedDocuments와 구별한다. 기존 wire 입력에 필드가 없으면 legacy 동작을 유지한다. source worker는 기존 decoder·추출 export를 실행할 뿐 새 TS decoder나 추출 알고리즘을 만들지 않는다. 이 wire를 배포하려면 부모가 WASM과 XLSX/PDF worker 자산을 함께 재생성한다.
+source worker는 기존 decoder·추출 export를 실행할 뿐 새 TS decoder나 추출 알고리즘을 만들지 않는다. 이 wire를 배포하려면 부모가 WASM과 XLSX/PDF worker 자산을 함께 재생성한다.
 
 답변 검증의 `invalid-format`은 기존 `formatIssue`를 유지한다. `invalid-sources`·`invalid-covers`의 배열 형태·개수·원소·마커·중복 실패에는 선택적인 고정 `fieldIssue` 코드를 더한다. 응답 문자열이나 ID를 돌려주지 않으며 유효성 판정 자체는 변하지 않는다.
 

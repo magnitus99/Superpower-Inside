@@ -277,7 +277,6 @@ describe('chat persistence', () => {
     });
     expect(loaded.messages[0].errorRetryAt).toBeUndefined();
     expect(loaded.messages[0].usageSnapshot).toBeUndefined();
-    expect(loaded.messages[0].retrievalTrace).toBeUndefined();
   });
 
   it('assistantQuestion 메타를 저장하고 복원한다', async () => {
@@ -436,13 +435,6 @@ describe('chat persistence', () => {
           outputTokens: 40,
           totalTokens: 240,
         },
-        retrievalTrace: [
-          {
-            query: 'synthetic topic',
-            diagnostics: [],
-            results: [{ filePath: 'Synthetic.md', bm25Score: 2, vectorScore: 0.8 }],
-          },
-        ],
         contextBudgetSnapshot: {
           modelContext: planModelContextRust({ contextLength: 128000 })!,
           maxChars: 12_000,
@@ -531,13 +523,6 @@ describe('chat persistence', () => {
         outputTokens: 40,
         totalTokens: 240,
       },
-      retrievalTrace: [
-        {
-          query: 'synthetic topic',
-          diagnostics: [],
-          results: [{ filePath: 'Synthetic.md', bm25Score: 2, vectorScore: 0.8 }],
-        },
-      ],
       contextBudgetSnapshot: {
         modelContext: planModelContextRust({ contextLength: 128000 })!,
         maxChars: 12_000,

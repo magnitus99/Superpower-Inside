@@ -59,7 +59,6 @@ function buildRagStatus(override: Partial<RagStatusSummary> = {}): RagStatusSumm
     staleDocuments: 0,
     unknownDocuments: 0,
     excludedDocuments: 3,
-    totalVectors: 48,
     lastCalculatedAt: 1_780_371_000_000,
     updateRequiredDocuments: [],
     ...override,

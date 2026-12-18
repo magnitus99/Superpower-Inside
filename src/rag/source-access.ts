@@ -90,7 +90,7 @@ export function disposeSourceAssets(): void {
  * 볼트 원문 읽기의 단일 진입점입니다.
  *
  * 일반 텍스트는 그대로 읽고, 추출 지원 문서는 바이트를 결정적 추출기에 넘깁니다.
- * `RAG`·`BM25`·임베딩·네이티브 도구·채팅 컨텍스트가 모두 이 함수를 통해 같은 본문을 봅니다.
+ * 검색 색인·네이티브 도구·채팅 컨텍스트가 모두 이 함수를 통해 같은 본문을 봅니다.
  */
 export async function readSourceText(
   vault: Vault,

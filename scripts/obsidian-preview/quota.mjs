@@ -9,7 +9,7 @@ export async function createQuotaPreview({ app, plugin, params }) {
   const model = {
     id: 'example-model',
     kind: 'general',
-    verification: { chatStatus: 'success', embeddingStatus: 'unknown' },
+    verification: { chatStatus: 'success' },
   };
   const first = {
     id: 'quota-example',

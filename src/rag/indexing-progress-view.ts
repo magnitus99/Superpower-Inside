@@ -28,8 +28,6 @@ const workStages = {
   'planning': 'ragWorkPlanning',
   'preparing-source': 'ragWorkPrepareSource',
   'lexical': 'ragWorkLexical',
-  'embedding': 'ragWorkEmbedding',
-  'saving-vectors': 'ragWorkSaveVectors',
   'verifying': 'ragWorkVerify',
   'publishing': 'ragWorkPublish',
   'waiting': 'ragWorkWaiting',
@@ -59,8 +57,6 @@ function stage(summary: RagIndexingProgressSummary): string {
       return t('ragSharedStagePreparing');
     case 'lexical':
       return t('ragSharedStageLexical');
-    case 'embedding':
-      return t('ragSharedStageEmbedding');
     case 'committing':
       return t('ragSharedStageCommitting');
     case 'settled':

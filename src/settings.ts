@@ -55,7 +55,6 @@ import {
   getChatFolderExcludeDescription,
   shouldRequireProviderApiKey,
   shouldShowProviderApiKey,
-  type ModelCapabilityStatus,
   type ProviderValidationSnapshot,
 } from './rag/settings-display';
 import {
@@ -210,6 +209,7 @@ export const CHAT_PROVIDER_STRATEGY_ORDER = [
   'openAICompatible',
 ] as const satisfies readonly ProviderStrategyKey[];
 export type ProviderModelKind = 'general';
+export type ModelCapabilityStatus = 'unknown' | 'success' | 'failed';
 export interface ProviderModelVerification {
   chatStatus: ModelCapabilityStatus;
   lastCheckedAt?: number;
@@ -281,7 +281,6 @@ export function resetProviderProfileVerification(profile: ProviderProfileConfig)
   const resetPlan = planProviderVerificationResetRust(
     profile.models.map((model) => ({
       chatStatus: model.verification.chatStatus,
-      embeddingStatus: 'unknown' as const,
     })),
   );
   profile.models = profile.models.map((model, index) => ({
@@ -314,7 +313,6 @@ function toRustProviderProfileState(profile: ProviderProfileConfig): RustProvide
       .map((model) => ({
         value: buildProviderModelRef(profile.id, model.id),
         label: `${profileLabel} / ${model.id}`,
-        kind: 'general' as const,
         verificationStatus: model.verification.chatStatus,
       })),
   };
@@ -522,7 +520,6 @@ export interface RAGConfig {
   excludeChatFolder: boolean;
   minScore: number;
 }
-/** 삭제 예정인 3중 인덱싱 모듈과 기존 테스트만 사용하는 레거시 설정 형태입니다. */
 export interface ChatConfig {
   saveFolder: string;
   defaultModel: string;

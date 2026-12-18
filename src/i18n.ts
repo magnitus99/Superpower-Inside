@@ -1,20 +1,7 @@
 export type Language = 'ko' | 'en';
 
 export interface I18nKeys {
-  answerDiagnosticsSearchFailed: string;
-  answerDiagnosticsProviderSkipped: string;
-  answerDiagnosticsProviderFailed: string;
   answerDiagnosticsTitle: string;
-  answerDiagnosticsEmbedding: string;
-  answerDiagnosticsBm25: string;
-  answerDiagnosticsVector: string;
-  answerDiagnosticsAnn: string;
-  answerDiagnosticsStructural: string;
-  answerDiagnosticsReranker: string;
-  answerDiagnosticsSuccess: string;
-  answerDiagnosticsTimeout: string;
-  answerDiagnosticsError: string;
-  answerDiagnosticsSkipped: string;
   answerDiagnosticsInput: string;
   answerDiagnosticsOutput: string;
   answerDiagnosticsTotal: string;
@@ -25,19 +12,6 @@ export interface I18nKeys {
   answerDiagnosticsUsageReported: string;
   answerDiagnosticsCached: string;
   answerDiagnosticsReasoning: string;
-  answerDiagnosticsEmbeddingUsageMissing: string;
-  answerDiagnosticsSearch: string;
-  answerDiagnosticsSearchHelp: string;
-  answerDiagnosticsSearchMissing: string;
-  answerDiagnosticsSearchNotRun: string;
-  answerDiagnosticsQuery: string;
-  answerDiagnosticsCandidates: string;
-  answerDiagnosticsDuration: string;
-  answerDiagnosticsReturned: string;
-  answerDiagnosticsCandidate: string;
-  answerDiagnosticsVectorScore: string;
-  answerDiagnosticsBm25Score: string;
-  answerDiagnosticsScoreHelp: string;
   answerDiagnosticsSources: string;
   answerDiagnosticsSourcesMissing: string;
   answerDiagnosticsAnswer: string;
@@ -106,9 +80,6 @@ export interface I18nKeys {
   settingsServerNameExists: string;
   settingsKeepDraft: string;
   settingsDiscardChanges: string;
-  settingsAutoMergeLabel: string;
-  settingsPendingMergeLabel: string;
-  settingsSearchTuningTitle: string;
   settingsExcludePathMissing: string;
   settingsChatAdvancedTitle: string;
   settingsResetPromptConfirm: string;
@@ -124,18 +95,14 @@ export interface I18nKeys {
   settingsChatFolderError: string;
   settingsPresetPreview: string;
   // 일반 탭
-  autoSaveSettings: string;
-  autoSaveSettingsDesc: string;
   autoSaveDelay: string;
   autoSaveDelayDesc: string;
   autoSaveSuccessNotice: string;
-  autoSaveMcpFailedNotice: string;
   autoSaveFailedNotice: string;
   autoSaveUnknownError: string;
   delayMs: string;
   defaultModel: string;
   defaultModelDesc: string;
-  refreshModelList: string;
   refreshing: string;
   refreshComplete: string;
   actionCompletedNotice: string;
@@ -218,44 +185,16 @@ export interface I18nKeys {
   advancedDisabledStatus: string;
   advancedPluginAwareOnDetail: string;
   advancedPluginAwareOffDetail: string;
-  loggingMinLevel: string;
-  loggingMirrorConsole: string;
-  loggingMaxEntries: string;
-  loggingViewerTitle: string;
-  loggingViewerDesc: string;
-  loggingCopyVisible: string;
-  loggingClear: string;
-  loggingFilterLevel: string;
-  loggingFilterAllLevels: string;
-  loggingFilterSource: string;
-  loggingFilterSourcePlaceholder: string;
-  loggingVisibleCount: string;
-  loggingEmpty: string;
-  loggingCopied: string;
-  loggingCopyFailed: string;
   chatDebugTraceToggle: string;
   chatDebugTraceToggleDesc: string;
 
   // 프로바이더 탭
   apiKey: string;
   baseUrl: string;
-  validateApiKey: string;
   valid: string;
-  modelsFound: string;
   invalid: string;
   error: string;
-  noModelsFound: string;
   enabled: string;
-  providerCapabilityToolCalling: string;
-  providerCapabilityToolCallingDesc: string;
-  providerCapabilityReasoning: string;
-  providerCapabilityReasoningDesc: string;
-  providerCapabilityLiveStreaming: string;
-  providerCapabilityLiveStreamingDesc: string;
-  providerCapabilityNativeAbort: string;
-  providerCapabilityNativeAbortDesc: string;
-  providerCapabilityMaxToolRounds: string;
-  providerCapabilityMaxToolRoundsDesc: string;
   providerCapabilityBufferedNoTools: string;
   providerCapabilityBuffered: string;
   providerCapabilityNoTools: string;
@@ -265,14 +204,10 @@ export interface I18nKeys {
   providerWaitBufferedHeadline: string;
   providerWaitBufferedDetail: string;
   providerWaitElapsedSeconds: string;
-  reasoningProvidedLabel: string;
   chatRecoveryRetrySameContext: string;
   chatRecoverySwitchProvider: string;
   chatRecoveryReconnectMcp: string;
-  chatRecoveryEditToolArgs: string;
-  chatRecoverySkipFailedTool: string;
   chatRecoverySendWithoutRag: string;
-  chatRecoverySendWithoutSourceValidation: string;
   chatRecoveryCopyDebug: string;
   chatRecoveryNoAlternativeProvider: string;
   chatRecoveryContinuingWithProvider: string;
@@ -295,26 +230,14 @@ export interface I18nKeys {
   turnStageError: string;
 
   // RAG 탭
-  embeddingProvider: string;
-  embeddingModel: string;
   save: string;
   cancel: string;
   confirmLabel: string;
   testConnection: string;
   testing: string;
-  connectionSuccess: string;
-  connectionFailed: string;
-  connectionError: string;
 
   // RAG 통계
-  indexStats: string;
   totalFiles: string;
-  totalFilesDesc: string;
-  indexedFiles: string;
-  indexedFilesDesc: string;
-  pendingFiles: string;
-  pendingFilesDesc: string;
-  totalVectors: string;
   targetFileTypes: string;
   targetFileTypesDesc: string;
   targetFileTypesEmpty: string;
@@ -323,33 +246,12 @@ export interface I18nKeys {
   addExcludeExtension: string;
   addExcludeExtensionDone: string;
   refresh: string;
-  loadStatsFailed: string;
-  enableProviderFirst: string;
-  enterApiKeyFirst: string;
-  selectAndSaveModel: string;
-  enterModelId: string;
-  connectionFailedGeneric: string;
   validationUnknownProvider: string;
 
   // RAG 제어
-  reindexAll: string;
-  confirmClear: string;
-  clearSuccess: string;
-  clearFailed: string;
-  indexerNotInit: string;
-  indexingStarted: string;
-  indexingFailed: string;
   reindexingStarted: string;
-  autoUpdateIndexingStarted: string;
-  autoUpdateIndexingDone: string;
-  autoUpdateIndexingFailed: string;
 
   // RAG 옵션
-  autoUpdate: string;
-  autoUpdateDesc: string;
-  autoUpdateInterval: string;
-  autoUpdateIntervalDesc: string;
-  intervalMinutes: string;
   excludePaths: string;
   frontmatterExclusions: string;
   cmdToggleDocumentExclusion: string;
@@ -365,7 +267,6 @@ export interface I18nKeys {
   frontmatterExclusionsLoading: string;
   frontmatterExclusionsError: string;
   excludeChatFolder: string;
-  excludeChatFolderDesc: string;
   excludePathsDesc: string;
   excludeExts: string;
   excludeExtsDesc: string;
@@ -396,16 +297,11 @@ export interface I18nKeys {
   excludeInputComma: string;
   excludePathBackslash: string;
   excludePathLeadingSlash: string;
-  excludePathMissingWarning: string;
   excludeExtLeadingDot: string;
   excludeExtInvalid: string;
   excludeExtProtectedDocument: string;
-  chunkSize: string;
   minScore: string;
   minScoreDesc: string;
-  enableBM25: string;
-  enableBM25Desc: string;
-  bm25Weight: string;
   searchQualityDefault: string;
   searchQualityResetDesc: string;
 
@@ -416,32 +312,16 @@ export interface I18nKeys {
   ragStatusSectionDescription: string;
   ragFoundationTitle: string;
   ragFoundationDescription: string;
-  ragOverviewTitle: string;
   ragOverviewReady: string;
-  ragOverviewFixEmbedding: string;
   ragOverviewCheckProvider: string;
 
   // RAG 버튼
-  btnUpdatePending: string;
-  btnCancelIndexing: string;
-  btnResumeIndexing: string;
 
   // RAG 필터
-  filterAll: string;
-  filterMissing: string;
-  filterStale: string;
-  filterUnknown: string;
-  loadMore: string;
-  loadAll: string;
 
   // RAG 배치
-  batchAddExclude: string;
-  selectAll: string;
-  deselectAll: string;
 
   // 연결 배지
-  connectionConnected: string;
-  connectionTesting: string;
 
   // 진행률
 
@@ -474,18 +354,14 @@ export interface I18nKeys {
   mcpToolExecutionAlwaysManual: string;
   mcpToolExecutionAlwaysAuto: string;
   resetToDefault: string;
-  chatClear: string;
   chatScrollToBottom: string;
   chatTyping: string;
   copyCode: string;
   copied: string;
   toolResult: string;
-  executeTool: string;
   toolArgs: string;
   selectTool: string;
-  noToolsAvailable: string;
   messageUser: string;
-  messageAssistant: string;
   assistantDisplayName: string;
   messageSystem: string;
   messageTool: string;
@@ -493,12 +369,7 @@ export interface I18nKeys {
   timestampMinutesAgo: string;
   timestampHoursAgo: string;
   timestampDaysAgo: string;
-  sessionPromptModified: string;
   mcpToolRunning: string;
-  mcpToolSuccess: string;
-  mcpToolError: string;
-  mcpToolValidationError: string;
-  mcpToolInvalidField: string;
   mcpMentionServers: string;
   mcpMentionFiles: string;
   mcpMentionFolders: string;
@@ -509,7 +380,6 @@ export interface I18nKeys {
   assistantResponseWorkTab: string;
   assistantResponseSourcesTab: string;
   assistantResponseSourcesTabCount: string;
-  assistantResponseEvidenceSummary: string;
   assistantResponseMoreActions: string;
   assistantResponseCollapse: string;
   assistantResponseExpand: string;
@@ -517,21 +387,11 @@ export interface I18nKeys {
   mcpMentionOnly: string;
   mcpMentionOnlyDesc: string;
   modelSelector: string;
-  mcpRefresh: string;
   mcpReconnect: string;
   mcpRefreshing: string;
-  mcpConnecting: string;
   mcpPartialError: string;
   mcpNoActiveServers: string;
-  mcpActiveServers: string;
-  quickPresetGeneral: string;
-  quickPresetCodeReview: string;
-  quickPresetTranslate: string;
-  quickPresetSummarize: string;
-  chatMcpReconnectFailedNotice: string;
-  chatMcpReconnectCompleteNotice: string;
   chatSearchButton: string;
-  chatMessageSearchAria: string;
   chatInputPlaceholder: string;
   chatMessageSearchPrompt: string;
   chatFolderMentionChip: string;
@@ -571,27 +431,16 @@ export interface I18nKeys {
   searchStatusReadinessLabel: string;
   chatReadinessRagNotReady: string;
   chatReadinessRagNotReadyDetail: string;
-  chatReadinessPrepareDocuments: string;
   chatReadinessSelectModelAction: string;
   chatReadinessConfigureProviderAction: string;
   chatEmptyStateTitle: string;
   chatEmptyStateDetail: string;
   chatEmptyStatePromptSummary: string;
   chatEmptyStatePromptConnections: string;
-  chatReadinessMcpPartial: string;
-  chatReadinessSaveFolderMissing: string;
   chatReadinessReady: string;
-  chatReadinessBlocked: string;
   chatReadinessDegraded: string;
   composerDraftRestoredNotice: string;
   chatToolMentionChip: string;
-  contextAttachmentAttached: string;
-  contextAttachmentPartial: string;
-  contextAttachmentMissing: string;
-  contextAttachmentError: string;
-  contextAttachmentLowRelevance: string;
-  contextAttachmentExcluded: string;
-  contextAttachmentChars: string;
   contextNoteSingular: string;
   contextNotePlural: string;
   contextItemSingular: string;
@@ -612,9 +461,7 @@ export interface I18nKeys {
   contextChipDetailShortened: string;
   contextBudgetItemsPrepared: string;
   contextBudgetItemsLeftOut: string;
-  contextBudgetUsage: string;
   contextBudgetTruncated: string;
-  contextBudgetIncludedExcluded: string;
   dataBoundaryTitle: string;
   dataBoundaryProvider: string;
   dataBoundaryMcp: string;
@@ -631,7 +478,6 @@ export interface I18nKeys {
   dataBoundaryResearchDocumentSingular: string;
   dataBoundaryDraftStore: string;
   dataBoundarySourceCardState: string;
-  dataBoundaryExcludedAttachmentNote: string;
   dataBoundaryExcludedAttachmentNoteSingular: string;
   dataBoundaryExcludedAttachmentNotePlural: string;
   sourceStatusVerified: string;
@@ -646,10 +492,7 @@ export interface I18nKeys {
   sourcePreviewTruncated: string;
   sourceReasonStrongStructural: string;
   sourceReasonStructural: string;
-  sourceReasonKeywordVector: string;
   sourceReasonKeyword: string;
-  sourceReasonVector: string;
-  sourceReasonHybrid: string;
   citationMarkerAria: string;
   variantCompareTitle: string;
   variantCompareActive: string;
@@ -715,24 +558,10 @@ export interface I18nKeys {
   nativeVaultListFailed: string;
   nativeVaultStatsFailed: string;
   nativeVaultSearchScopeFailed: string;
-  vaultResearchListStalled: string;
-  vaultResearchBatchPlanFailed: string;
-  vaultResearchEmptySummary: string;
-  vaultResearchInvalidListResult: string;
-  vaultResearchInvalidListItem: string;
-  vaultResearchInvalidListPage: string;
-  vaultResearchInvalidReadResult: string;
-  vaultResearchCancelled: string;
-  vaultResearchCoverageWarning: string;
-  vaultResearchCoverageComplete: string;
-  vaultResearchCoverageLimited: string;
-  vaultResearchNoMatchingEvidence: string;
-  vaultResearchEvidenceInconclusive: string;
   vaultResearchAnswerContractFallback: string;
   vaultResearchAnswerClaimsRemoved: string;
   vaultReviewScopeChanged: string;
   vaultResearchContractUnavailable: string;
-  vaultResearchFailurePlanFailed: string;
   toolLoopPolicyUnavailable: string;
   repeatedToolCallBlocked: string;
   nativeVaultSearchLimitReached: string;
@@ -767,7 +596,6 @@ export interface I18nKeys {
   sourceInsertBlock: string;
   messageCopyAction: string;
   messageRetryAction: string;
-  messageInsertIntoNoteAction: string;
   messageNewNoteAction: string;
   messageBranchAction: string;
   messageEditAndSendAction: string;
@@ -795,28 +623,18 @@ export interface I18nKeys {
   providerPathRequiredSuffix: string;
   defaultModelMissingNotice: string;
   chatProviderInitializationFailed: string;
-  modelSettingInvalid: string;
-  customModelSettingInvalid: string;
-  customProviderDisabled: string;
   noActiveProviderNotice: string;
   mcpRetryToolUseNotice: string;
   mcpRetryNoToolUseNotice: string;
   agentRequiredToolMissing: string;
   mcpApprovalRequiredNotice: string;
-  llmApiError: string;
   stopButton: string;
   stopAllButton: string;
   chatRunActive: string;
-  assistantQuestionProviderContent: string;
   mcpToolFinalAnswerMissing: string;
   cancelledLabel: string;
   tooManyToolCalls: string;
   mcpResultMessageMissing: string;
-  customProviderNotFound: string;
-  validationNeedsNumber: string;
-  validationMinValue: string;
-  validationMaxValue: string;
-  validationRequiredValue: string;
   mcpValidationSchemaFailed: string;
   mcpValidationRequiredMissing: string;
   apiHintBadRequest: string;
@@ -839,13 +657,11 @@ export interface I18nKeys {
   chatRenameSession: string;
   chatDeleteSession: string;
   chatDeleteConfirm: string;
-  chatLoadSession: string;
   chatAutoSave: string;
   chatAutoSaveDesc: string;
   chatAutoSaveDelay: string;
   chatAutoSaveDelayDesc: string;
   chatNoSavedSessions: string;
-  chatUnsavedChanges: string;
   chatGroupToday: string;
   chatGroupYesterday: string;
   chatGroupThisWeek: string;
@@ -856,7 +672,6 @@ export interface I18nKeys {
   chatCurrentSession: string;
   chatSessionCount: string;
   chatMessageUnit: string;
-  chatDaysAgo: string;
   chatSessionRenamedNotice: string;
   chatSessionRenameFailedNotice: string;
   chatSessionRenameNoChangeNotice: string;
@@ -864,157 +679,27 @@ export interface I18nKeys {
   chatSessionDeletedNotice: string;
   chatSessionDeleteFailedNotice: string;
 
-  settingsAuto001: string;
-  settingsAuto002: string;
-  settingsAuto003: string;
-  settingsAuto004: string;
-  settingsAuto005: string;
-  settingsAuto006: string;
-  settingsAuto007: string;
   settingsAuto008: string;
   settingsAuto022: string;
-  settingsAuto024: string;
-  settingsAuto025: string;
-  settingsAuto026: string;
   settingsAuto027: string;
   settingsAuto028: string;
-  settingsAuto033: string;
   settingsAuto075: string;
   settingsAuto076: string;
   settingsAuto077: string;
   settingsAuto078: string;
-  settingsAuto079: string;
-  settingsAuto080: string;
-  settingsAuto081: string;
-  settingsAuto082: string;
-  settingsAuto083: string;
-  settingsAuto084: string;
-  settingsAuto085: string;
-  settingsAuto086: string;
-  settingsAuto087: string;
-  settingsAuto088: string;
-  settingsAuto089: string;
-  settingsAuto090: string;
-  settingsAuto091: string;
-  settingsAuto092: string;
-  settingsAuto093: string;
-  settingsAuto094: string;
-  settingsAuto095: string;
-  settingsAuto096: string;
-  settingsAuto097: string;
   settingsAuto098: string;
-  settingsAuto099: string;
-  settingsAuto100: string;
-  settingsAuto101: string;
-  settingsAuto102: string;
-  settingsAuto103: string;
-  settingsAuto104: string;
-  settingsAuto105: string;
-  settingsAuto106: string;
-  settingsAuto107: string;
-  settingsAuto108: string;
-  settingsAuto109: string;
-  settingsAuto110: string;
-  settingsAuto111: string;
-  settingsAuto112: string;
-  settingsAuto113: string;
   settingsAuto114: string;
   settingsAuto115: string;
-  settingsAuto116: string;
-  settingsAuto117: string;
-  settingsAuto118: string;
-  settingsAuto119: string;
-  settingsAuto120: string;
-  settingsAuto121: string;
-  settingsAuto122: string;
-  settingsAuto123: string;
-  settingsAuto124: string;
-  settingsAuto125: string;
-  settingsAuto126: string;
-  settingsAuto127: string;
-  settingsAuto128: string;
-  settingsAuto129: string;
-  settingsAuto130: string;
-  settingsAuto131: string;
-  settingsAuto132: string;
-  settingsAuto133: string;
-  settingsAuto134: string;
-  settingsAuto135: string;
-  settingsAuto136: string;
-  settingsAuto137: string;
-  settingsAuto138: string;
-  settingsAuto139: string;
-  settingsAuto140: string;
-  settingsAuto141: string;
-  settingsAuto142: string;
-  settingsAuto143: string;
-  settingsAuto144: string;
-  settingsAuto145: string;
-  settingsAuto146: string;
-  settingsAuto147: string;
-  settingsAuto148: string;
-  settingsAuto149: string;
-  settingsAuto150: string;
-  settingsAuto151: string;
-  settingsAuto152: string;
-  settingsAuto153: string;
-  settingsAuto154: string;
-  settingsAuto155: string;
-  settingsAuto156: string;
-  settingsAuto157: string;
-  settingsAuto158: string;
-  settingsAuto159: string;
-  settingsAuto160: string;
-  settingsAuto161: string;
-  settingsAuto162: string;
-  settingsAuto163: string;
   settingsAuto164: string;
-  settingsAuto165: string;
-  settingsAuto166: string;
-  settingsAuto167: string;
-  settingsAuto168: string;
   settingsAuto169: string;
   settingsAuto170: string;
   settingsAuto171: string;
   settingsAuto172: string;
-  settingsAuto173: string;
-  settingsAuto175: string;
-  settingsAuto176: string;
-  settingsAuto177: string;
-  settingsAuto178: string;
-  settingsAuto179: string;
-  settingsAuto180: string;
   settingsAuto181: string;
-  settingsAuto182: string;
-  settingsAuto183: string;
-  settingsAuto184: string;
-  settingsAuto185: string;
-  settingsAuto186: string;
-  settingsAuto187: string;
-  settingsAuto188: string;
-  settingsAuto189: string;
-  settingsAuto190: string;
-  settingsAuto191: string;
-  settingsAuto192: string;
-  settingsAuto193: string;
-  settingsAuto194: string;
-  settingsAuto195: string;
-  settingsAuto196: string;
-  settingsAuto197: string;
   settingsAuto198: string;
-  settingsAuto199: string;
-  settingsAuto200: string;
-  settingsAuto201: string;
-  settingsAuto202: string;
-  settingsAuto203: string;
   settingsAuto219: string;
   settingsAuto220: string;
-  settingsAuto221: string;
-  settingsAuto222: string;
-  settingsAuto223: string;
   settingsAuto224: string;
-  settingsAuto225: string;
-  settingsAuto226: string;
   settingsAuto227: string;
   settingsAuto228: string;
   settingsAuto229: string;
@@ -1030,34 +715,12 @@ export interface I18nKeys {
   settingsAuto239: string;
   settingsAuto240: string;
   settingsAuto241: string;
-  settingsAuto242: string;
-  settingsAuto243: string;
   settingsAuto244: string;
   settingsAuto245: string;
-  settingsAuto246: string;
-  settingsAuto247: string;
-  settingsAuto248: string;
-  settingsAuto249: string;
-  settingsAuto250: string;
-  settingsAuto251: string;
-  settingsAuto252: string;
-  settingsAuto253: string;
-  settingsAuto254: string;
-  settingsAuto255: string;
-  settingsAuto256: string;
-  settingsAuto257: string;
-  settingsAuto258: string;
-  settingsAuto259: string;
-  settingsAuto260: string;
-  settingsAuto261: string;
-  settingsAuto262: string;
-  settingsAuto263: string;
   settingsAuto264: string;
   settingsAuto265: string;
-  settingsAuto266: string;
   settingsAuto267: string;
   settingsAuto268: string;
-  settingsAuto269: string;
   settingsAuto270: string;
   settingsAuto271: string;
   settingsAuto272: string;
@@ -1065,40 +728,21 @@ export interface I18nKeys {
   settingsAuto274: string;
 
   // MCP PATH
-  mcpPathTitle: string;
-  mcpPathDesc: string;
   mcpPathFetch: string;
   mcpPathFetching: string;
-  mcpPathFetchSuccess: string;
-  mcpPathFetchError: string;
-  mcpPathFetchErrorHelp: string;
   mcpPathPlaceholder: string;
   mcpPathCommandNotFoundHint: string;
   mcpIncludeWslPath: string;
   mcpIncludeWslPathDesc: string;
 
   // MCP 탭
-  mcpCommand: string;
-  mcpCommandDesc: string;
-  mcpArgs: string;
-  mcpArgsDesc: string;
-  addMcpServer: string;
-  deleteMcpServer: string;
-  mcpStatus: string;
-  mcpTotalActive: string;
-  mcpConnected: string;
-  mcpDisconnected: string;
   mcpConnectionFailed: string;
   mcpConnectionHealth: string;
-  mcpNoServers: string;
-  mcpInitFailed: string;
   mcpStatusConnected: string;
   mcpStatusConnecting: string;
   mcpStatusDisconnected: string;
   mcpStatusError: string;
-  mcpJsonEditor: string;
   mcpJsonSaved: string;
-  mcpJsonInvalid: string;
   mcpJsonInvalidObject: string;
   mcpJsonMissingMcpServers: string;
   mcpJsonInvalidMcpServers: string;
@@ -1106,15 +750,8 @@ export interface I18nKeys {
   mcpJsonServerNeedsCommand: string;
   mcpJsonInvalidArgs: string;
   mcpJsonInvalidEnv: string;
-  mcpJsonInvalidArray: string;
   mcpJsonLinting: string;
-  mcpJsonLintOk: string;
   mcpJsonLintError: string;
-  mcpJsonSchemaError: string;
-  mcpJsonLine: string;
-  mcpJsonAutoSave: string;
-  mcpJsonAutoSaveDesc: string;
-  totalLabel: string;
 
   // 설정 헤더
   settingsTitle: string;
@@ -1127,20 +764,11 @@ export interface I18nKeys {
   tabGeneral: string;
   tabProviders: string;
   // Providers tab common actions
-  collapseAll: string;
-  expandAll: string;
-  modelCountBadge: string;
   providerConnectionSection: string;
   providerDetailContextLabel: string;
-  providerModelsSection: string;
-  providerActionsSection: string;
-  selectedOnly: string;
   fetchModels: string;
   testGeneration: string;
-  providerCommandCenterTitle: string;
-  providerCommandCenterDesc: string;
   providerConnectionTitle: string;
-  providerSummaryLine: string;
   providerSummaryNoProfiles: string;
   providerStatusSectionTitle: string;
   providerStatusSectionDesc: string;
@@ -1195,30 +823,16 @@ export interface I18nKeys {
   providerStatusNeedsModels: string;
   providerStatusValidationFailed: string;
   providerStatusOff: string;
-  providerSummaryReady: string;
   providerSummaryNeedsKey: string;
   providerSummaryNeedsBaseUrl: string;
   providerSummaryNeedsModels: string;
   providerSummaryValidationFailed: string;
-  providerSummaryOff: string;
-  providerKeyReady: string;
-  providerKeyMissing: string;
-  providerKeyNotRequired: string;
   providerModelChatVerified: string;
   providerModelChatUnknown: string;
   providerModelChatFailed: string;
   providerTestChatModel: string;
-  providerModelsSelected: string;
-  providerNoModelsShort: string;
-  providerTypeBuiltIn: string;
-  providerTypeCustom: string;
-  providerQuickKey: string;
-  providerQuickModels: string;
-  providerQuickType: string;
   providerCustomDockTitle: string;
-  providerCustomDockDesc: string;
   providerStrategyLabel: string;
-  providerStrategyDesc: string;
   providerOpenAIApiLegacy: string;
   providerOllamaCloudLegacy: string;
   providerCustomEndpointLabel: string;
@@ -1297,7 +911,6 @@ export interface I18nKeys {
   chatGPTResponseInvalid: string;
   providerBaseUrl: string;
   providerGeneralModels: string;
-  providerGeneralModelsDesc: string;
   providerAddGeneralModel: string;
   providerImportModelsTitle: string;
   providerImportModelsDesc: string;
@@ -1307,14 +920,11 @@ export interface I18nKeys {
   providerImportNoNewModels: string;
   providerImportNoMatches: string;
   providerImportContext: string;
-  providerImportMoreResults: string;
   providerImportAdded: string;
   providerImportFound: string;
-  overviewCustomOpenAIProvider: string;
   tabRag: string;
   tabChat: string;
   tabMcp: string;
-  tabAdvanced: string;
 
   // 명령어
   mcpAutoConnectFailedCount: string;
@@ -1364,8 +974,6 @@ export interface I18nKeys {
   ragWorkPlanning: string;
   ragWorkPrepareSource: string;
   ragWorkLexical: string;
-  ragWorkEmbedding: string;
-  ragWorkSaveVectors: string;
   ragWorkVerify: string;
   ragWorkPublish: string;
   ragWorkWaiting: string;
@@ -1390,7 +998,6 @@ export interface I18nKeys {
   ragSharedStageLabel: string;
   ragSharedStagePreparing: string;
   ragSharedStageLexical: string;
-  ragSharedStageEmbedding: string;
   ragSharedStageCommitting: string;
   ragSharedStageSettled: string;
   ragSharedCompletedLabel: string;
@@ -1406,13 +1013,8 @@ export interface I18nKeys {
   ragSharedFailedValue: string;
   ragSharedPartialValue: string;
   ragAutoUpdateAlreadyRunning: string;
-  ragAutoUpdatePausedRetry: string;
   unsetLabel: string;
   chatFolderExcludeCurrentDesc: string;
-  ragNoUpdates: string;
-  ragNoDocuments: string;
-  ragIndexCancelRequestedNotice: string;
-  ragNoRunningIndexing: string;
   overviewProviderOff: string;
   overviewProviderKeyNeeded: string;
   overviewProviderNoModels: string;
@@ -1460,7 +1062,6 @@ export interface I18nKeys {
   overviewOpenRag: string;
   overviewOpenMcp: string;
   pluginDataResetTitle: string;
-  pluginDataResetDesc: string;
   pluginDataResetWarning: string;
   pluginDataResetScope: string;
   pluginDataResetButton: string;
@@ -1471,8 +1072,6 @@ export interface I18nKeys {
   pluginDataResetFailed: string;
   mcpToolNotFoundInConnectedServers: string;
   mcpServerNotConnected: string;
-  mcpRegistryUnavailableNotice: string;
-  mcpClientUnavailableNotice: string;
   mcpMentionedServerUnavailable: string;
   mcpToolErrorPrefix: string;
   mcpToolEmptyResult: string;
@@ -1492,11 +1091,6 @@ export interface I18nKeys {
   connectionFailedNoServer: string;
   customProviderBaseUrlHint: string;
   customProviderBaseUrlRequired: string;
-  perfGuardResumed: string;
-  perfEventLoopLag: string;
-  perfIndexingBatch: string;
-  perfSlowDetected: string;
-  perfPausedWithReason: string;
   ragExcludeUnreadableReason: string;
   ragExcludeTooLargeReason: string;
   noExtensionLabel: string;
@@ -1528,8 +1122,6 @@ export interface I18nKeys {
   llmVaultInvestigationWorkflow: string;
   llmEvidenceAnswerRepair: string;
   evidenceAnswerReviewWarning: string;
-  indexedReviewEmpty: string;
-  indexedReviewIncomplete: string;
   indexedReviewCoverage: string;
   indexedReviewEnumerationComplete: string;
   indexedReviewEnumerationIncomplete: string;
@@ -1537,8 +1129,6 @@ export interface I18nKeys {
   indexedReviewLimitedNotice: string;
   indexedReviewEvidenceOnly: string;
   indexedReviewIndexing: string;
-  indexedReviewSearchUnavailable: string;
-  indexedReviewAnswerUnavailable: string;
   indexedReviewNoEvidence: string;
   indexedReviewComparisonMissing: string;
   indexedReviewComparisonSearchFailed: string;
@@ -1567,23 +1157,12 @@ export interface I18nKeys {
   promptNewSystemPromptTitle: string;
   promptLegacyTitle: string;
   promptLegacyDescription: string;
-  promptDirectionPresetLine: string;
-  promptAdditionalDirectionLine: string;
-  promptNoEmbeddedVaultEntries: string;
-  promptSummaryTotalChunks: string;
-  promptSummaryTopFolders: string;
-  promptSummaryTopFiles: string;
-  promptSummaryTopHeadings: string;
-  promptSummaryRepresentativeSamples: string;
-  promptSummaryNone: string;
   contextRuleNoSourceOutsideVault: string;
   contextRuleSeparateSuggestions: string;
   contextRuleNoEvidence: string;
   contextImplicitFolderDetail: string;
   contextImplicitFolderNoMatch: string;
   contextImplicitFolderReason: string;
-  contextRejectedCandidatesExcluded: string;
-  contextNoRelevantDocs: string;
   contextRagLoadFailed: string;
   contextAutoRagTitle: string;
   contextAutoRagReasonNoMentions: string;
@@ -1592,17 +1171,6 @@ export interface I18nKeys {
   contextAutoRagReasonVaultMention: string;
   contextAutoRagReasonImplicit: string;
   contextAutoRagReasonDisabled: string;
-  contextDiagnosticProviderSummary: string;
-  contextDiagnosticRerankerSummary: string;
-  contextRerankStatusApplied: string;
-  contextRerankStatusEmpty: string;
-  contextRerankStatusInvalidJson: string;
-  contextRerankStatusError: string;
-  contextSearchDiagnostic: string;
-  contextFileMissing: string;
-  contextFileModified: string;
-  contextHashChanged: string;
-  contextLineMismatch: string;
   contextPartialBudget: string;
   contextFolderNotFound: string;
   contextFolderAttachedLimited: string;
@@ -1617,7 +1185,6 @@ export interface I18nKeys {
   contextModelSourceFallback: string;
   contextFolderSearchScopeDetail: string;
   contextFolderScopePrompt: string;
-  vaultResearchScope: string;
   contextFolderPartialBudget: string;
   contextFolderPartialReadError: string;
   contextMcpDisconnected: string;
@@ -1637,14 +1204,7 @@ export interface I18nKeys {
   promptSavedNotice: string;
   promptAppliedToSessionNotice: string;
   promptSetGlobalDefaultNotice: string;
-  promptRagStoreMissing: string;
   generating: string;
-  promptNoEmbeddedVaultInfo: string;
-  promptEmptyModelResponse: string;
-  vaultBasedPromptTitle: string;
-  customLabel: string;
-  vaultBasedPromptGeneratedNotice: string;
-  vaultBasedGeneration: string;
   newPromptButton: string;
   promptEmptyState: string;
   titleLabel: string;
@@ -1653,7 +1213,6 @@ export interface I18nKeys {
   globalDefault: string;
   setGlobalDefault: string;
   deleteLabel: string;
-  promptDirectionPlaceholder: string;
   promptSourceDefault: string;
   promptSourceGenerated: string;
   promptSourceUser: string;
@@ -1706,7 +1265,6 @@ export interface I18nKeys {
   searchFilterModifiedMonth: string;
   searchFilterModifiedYear: string;
   searchFilterReset: string;
-  searchIndexProgress: string;
   searchIndexMissing: string;
   searchIndexStale: string;
   searchStatusIdle: string;
@@ -1734,20 +1292,7 @@ export interface I18nKeys {
 }
 
 const ko: I18nKeys = {
-  answerDiagnosticsSearchFailed: '검색을 완료하지 못했습니다. 이미 수집된 결과만 표시합니다.',
-  answerDiagnosticsProviderSkipped: '이 검색 단계는 실행하지 않았습니다.',
-  answerDiagnosticsProviderFailed: '이 검색 단계에서 결과를 확보하지 못했습니다.',
   answerDiagnosticsTitle: '검색 및 토큰 사용량',
-  answerDiagnosticsEmbedding: '질문 임베딩',
-  answerDiagnosticsBm25: 'BM25 키워드 검색',
-  answerDiagnosticsVector: '벡터 의미 검색',
-  answerDiagnosticsAnn: '근사 벡터 검색',
-  answerDiagnosticsStructural: '문서 구조 검색',
-  answerDiagnosticsReranker: '검색 결과 재정렬',
-  answerDiagnosticsSuccess: '완료',
-  answerDiagnosticsTimeout: '시간 초과',
-  answerDiagnosticsError: '실패',
-  answerDiagnosticsSkipped: '건너뜀',
   answerDiagnosticsInput: '입력 {count}',
   answerDiagnosticsOutput: '출력 {count}',
   answerDiagnosticsTotal: '합계 {count}',
@@ -1759,22 +1304,6 @@ const ko: I18nKeys = {
   answerDiagnosticsUsageReported: '요청 {requests}회 중 {reported}회의 제공자 보고 사용량입니다.',
   answerDiagnosticsCached: '캐시 읽기 {count} 토큰 · 입력에 포함',
   answerDiagnosticsReasoning: '추론 {count} 토큰 · 출력에 포함',
-  answerDiagnosticsEmbeddingUsageMissing: '임베딩 토큰 사용량은 집계하지 않습니다.',
-  answerDiagnosticsSearch: '질문 임베딩과 검색 후보',
-  answerDiagnosticsSearchHelp:
-    'BM25는 키워드로, 임베딩은 질문과의 의미 유사도로 후보를 찾습니다. 아래는 실제 기록된 검색 결과입니다.',
-  answerDiagnosticsSearchMissing:
-    '이 답변의 검색 기록이 없습니다. 검색을 실행하지 않았는지는 확인할 수 없습니다.',
-  answerDiagnosticsSearchNotRun: '이번 응답에서는 BM25·임베딩 검색을 실행하지 않았습니다.',
-  answerDiagnosticsQuery: '검색 질의: {query}',
-  answerDiagnosticsCandidates: '후보 {count}개',
-  answerDiagnosticsDuration: '{count}ms',
-  answerDiagnosticsReturned: '이 검색에서 반환된 구간 {count}개',
-  answerDiagnosticsCandidate: '검색 후보',
-  answerDiagnosticsVectorScore: '벡터 {score}',
-  answerDiagnosticsBm25Score: 'BM25 {score}',
-  answerDiagnosticsScoreHelp:
-    'BM25와 벡터 점수는 서로 다른 척도이며 답변의 정확도 확률이 아닙니다. 검색 후보는 원문 확인이나 답변 인용을 뜻하지 않습니다.',
   answerDiagnosticsSources: '원문 확인 상태',
   answerDiagnosticsSourcesMissing: '기록된 출처가 없습니다.',
   answerDiagnosticsAnswer: '답변 근거 확인',
@@ -1859,9 +1388,6 @@ const ko: I18nKeys = {
   settingsServerNameExists: '같은 이름의 서버가 있습니다. 다른 이름을 사용하세요.',
   settingsKeepDraft: '초안에 반영',
   settingsDiscardChanges: '변경 취소',
-  settingsAutoMergeLabel: '자동 병합 기준',
-  settingsPendingMergeLabel: '검토 대기 기준',
-  settingsSearchTuningTitle: '고급 검색 설정',
   settingsExcludePathMissing: '현재 볼트에 없음 · 해당 경로가 생기면 제외됩니다.',
   settingsChatAdvancedTitle: '고급 응답 설정',
   settingsResetPromptConfirm:
@@ -1880,20 +1406,16 @@ const ko: I18nKeys = {
   settingsPresetPreview: '프롬프트 미리보기',
   chatDebugTraceToggle: '채팅 파일에 추적 기록 저장',
   chatDebugTraceToggleDesc:
-    '각 답변을 저장할 때 입력, 검색 후보와 순위, 회수 진단, 도구 호출, 임베딩 설정, 사용량과 인용 근거를 JSON 트레이스로 함께 기록합니다. 배포 빌드에서는 이 항목이 나타나지 않습니다.',
+    '각 답변을 저장할 때 입력, 검색 후보와 순위, 회수 진단, 도구 호출, 사용량과 인용 근거를 JSON 트레이스로 함께 기록합니다. 배포 빌드에서는 이 항목이 나타나지 않습니다.',
   // General
-  autoSaveSettings: '설정 자동 저장',
-  autoSaveSettingsDesc: '변경 사항 후 자동으로 설정 저장 (디스크 I/O 감소)',
   autoSaveDelay: '설정 변경 자동 저장 딜레이',
   autoSaveDelayDesc: '설정 값을 변경한 후 자동으로 저장되기까지 대기 시간 (0–5000 ms)',
   autoSaveSuccessNotice: '설정이 자동 저장되었습니다.',
-  autoSaveMcpFailedNotice: '설정은 저장되었지만 MCP 서버 {count}개 재연결에 실패했습니다.',
   autoSaveFailedNotice: '설정 자동 저장 실패: {message}',
   autoSaveUnknownError: '알 수 없는 오류',
   delayMs: 'ms',
   defaultModel: '기본 모델',
   defaultModelDesc: '채팅 및 명령어에 사용할 기본 모델',
-  refreshModelList: '모델 목록 새로고침',
   refreshing: '새로고침 중...',
   refreshComplete: '새로고침 완료',
   actionCompletedNotice: '완료되었습니다.',
@@ -1985,47 +1507,14 @@ const ko: I18nKeys = {
   advancedPluginAwareOnDetail:
     '플러그인 질문은 문서 조회 후 답변합니다. Context7 연결이 필요합니다.',
   advancedPluginAwareOffDetail: '새 요청에 활성 플러그인 정보를 추가하지 않습니다.',
-  loggingMinLevel: '최소 로그 레벨',
-  loggingMirrorConsole: '콘솔에도 출력',
-  loggingMaxEntries: '로그 보존 개수',
-  loggingViewerTitle: '진단 로그',
-  loggingViewerDesc: '플러그인 런타임, RAG, MCP, 임베딩 오류를 에이전트 진단 화면에서 확인합니다.',
-  loggingCopyVisible: '보이는 로그 복사',
-  loggingClear: '로그 비우기',
-  loggingFilterLevel: '레벨',
-  loggingFilterAllLevels: '전체',
-  loggingFilterSource: '출처',
-  loggingFilterSourcePlaceholder: '예: embedding, rag, mcp',
-  loggingVisibleCount: '표시 {count}개',
-  loggingEmpty: '표시할 로그가 없습니다.',
-  loggingCopied: '로그를 복사했습니다.',
-  loggingCopyFailed: '로그 복사 실패: {message}',
 
   // Providers
   apiKey: 'API 키',
   baseUrl: '기본 URL',
-  validateApiKey: 'API 키 검증',
   valid: '유효함',
-  modelsFound: '개 모델 발견',
   invalid: '유효하지 않음',
   error: '오류',
-  noModelsFound: '모델을 찾을 수 없습니다.',
   enabled: '활성화',
-  providerCapabilityToolCalling: '툴 호출 지원',
-  providerCapabilityToolCallingDesc:
-    '이 custom OpenAI-compatible endpoint가 tool schema와 tool call delta를 안정적으로 지원할 때만 켭니다.',
-  providerCapabilityReasoning: 'reasoning/thinking 표시 지원',
-  providerCapabilityReasoningDesc:
-    'provider가 명시적으로 reasoning 또는 thinking 필드를 제공할 때만 켭니다.',
-  providerCapabilityLiveStreaming: '실시간 스트리밍 지원',
-  providerCapabilityLiveStreamingDesc:
-    '토큰이 실시간으로 도착하는 endpoint일 때만 켭니다. requestUrl 경로는 보통 buffered입니다.',
-  providerCapabilityNativeAbort: '네이티브 취소 지원',
-  providerCapabilityNativeAbortDesc:
-    'AbortSignal로 요청을 실제 중단할 수 있을 때 켭니다. requestUrl은 best-effort입니다.',
-  providerCapabilityMaxToolRounds: '최대 툴 라운드',
-  providerCapabilityMaxToolRoundsDesc:
-    '한 답변에서 허용할 tool loop 라운드 수입니다. 안전을 위해 최대 20회로 제한하며, 툴 호출 미지원이면 0으로 둡니다.',
   providerCapabilityBufferedNoTools: 'buffered · tools off',
   providerCapabilityBuffered: 'buffered',
   providerCapabilityNoTools: 'tools off',
@@ -2037,14 +1526,10 @@ const ko: I18nKeys = {
   providerWaitBufferedDetail:
     '실시간 토큰 없이 완료된 응답을 한 번에 표시합니다. 취소는 provider에 따라 이미 진행 중인 요청을 즉시 멈추지 못할 수 있습니다.',
   providerWaitElapsedSeconds: '{seconds}초',
-  reasoningProvidedLabel: '모델이 제공한 thinking',
   chatRecoveryRetrySameContext: '같은 맥락으로 다시 시도',
   chatRecoverySwitchProvider: '다른 연결로 계속',
   chatRecoveryReconnectMcp: 'MCP 다시 연결',
-  chatRecoveryEditToolArgs: '툴 인자 수정',
-  chatRecoverySkipFailedTool: '실패한 툴 건너뛰기',
   chatRecoverySendWithoutRag: 'RAG 없이 전송',
-  chatRecoverySendWithoutSourceValidation: '출처 검증 없이 전송',
   chatRecoveryCopyDebug: '디버그 복사',
   chatRecoveryNoAlternativeProvider: '계속 사용할 다른 연결이 없습니다. 모델 선택을 확인해 주세요.',
   chatRecoveryContinuingWithProvider: '{provider}(으)로 이어서 확인합니다.',
@@ -2067,26 +1552,14 @@ const ko: I18nKeys = {
   turnStageError: '오류',
 
   // RAG
-  embeddingProvider: '임베딩 프로바이더',
-  embeddingModel: '임베딩 모델',
   save: '저장',
   cancel: '취소',
   confirmLabel: '확인',
   testConnection: '연결 테스트',
   testing: '🔄 테스트 중...',
-  connectionSuccess: '연결 성공!',
-  connectionFailed: '연결 실패',
-  connectionError: '오류 발생',
 
   // RAG Stats
-  indexStats: '인덱스 통계',
   totalFiles: '전체 파일',
-  totalFilesDesc: '현재 설정 기준 RAG 대상 파일 수',
-  indexedFiles: '인덱싱 완료',
-  indexedFilesDesc: '임베딩 처리된 파일 수',
-  pendingFiles: '대기 중',
-  pendingFilesDesc: '아직 인덱싱되지 않은 파일 수',
-  totalVectors: '동기화된 벡터',
   targetFileTypes: '대상 파일 형식',
   targetFileTypesDesc:
     '제외 정책을 적용한 뒤 남은 후보 수이며, 추출 성공 수는 아닙니다. 확장자가 없거나 낯설어도 실제 바이트를 평문으로 읽을 수 있으면 포함합니다. 구조 문서 13종은 PDF(페이지 텍스트·OCR), EPUB(책 본문), DOCX·DOTX·ODT·HWPX(문서 본문), PPTX·POTX·PPSX·ODP(슬라이드), XLSX·XLTX·ODS(시트·셀)를 읽습니다. 일부 페이지만 읽거나 메타데이터만 얻은 경우 전체 본문을 검색할 수 없습니다.',
@@ -2096,36 +1569,12 @@ const ko: I18nKeys = {
   addExcludeExtension: '제외 확장자에 추가',
   addExcludeExtensionDone: '제외 확장자에 추가했습니다',
   refresh: '새로고침',
-  loadStatsFailed: '통계를 불러올 수 없습니다.',
-  enableProviderFirst: 'Providers 탭에서 "{provider}"의 Enabled 토글을 켜주세요.',
-  enterApiKeyFirst: 'Providers 탭에서 "{provider}"의 API Key를 입력하세요.',
-  selectAndSaveModel:
-    '임베딩 모델이 선택되지 않았습니다. Embedding Provider 섹션에서 모델을 선택하고 "저장" 버튼을 클릭하세요.',
-  enterModelId: '임베딩 모델 ID를 직접 입력하고 "저장" 버튼을 클릭하세요.',
-  connectionFailedGeneric:
-    '프로바이더 "{provider}"({model}) 연결에 실패했습니다. Base URL이나 API Key를 확인하세요.',
   validationUnknownProvider: '지원하지 않는 프로바이더입니다.',
 
   // RAG Controls
-  reindexAll: '전체 재인덱싱',
-  confirmClear: '모든 임베딩 데이터를 삭제하시겠습니까? 복구할 수 없습니다.',
-  clearSuccess: '모든 임베딩 데이터가 초기화되었습니다.',
-  clearFailed: '초기화 실패',
-  indexerNotInit: 'RAG 인덱서가 초기화되지 않았습니다.',
-  indexingStarted: '대기 중인 파일 인덱싱 시작...',
-  indexingFailed: '인덱싱 실패',
   reindexingStarted: '전체 재인덱싱 시작...',
-  autoUpdateIndexingStarted: '자동 인덱싱 시작...',
-  autoUpdateIndexingDone: '개 파일 자동 인덱싱 완료',
-  autoUpdateIndexingFailed: '자동 인덱싱 실패',
 
   // RAG Options
-  autoUpdate: '자동 업데이트',
-  autoUpdateDesc:
-    '주기적으로 누락되거나 변경된 파일을 확인해 인덱스를 보정합니다. 파일 변경 감지는 별도로 계속 작동합니다.',
-  autoUpdateInterval: '자동 업데이트 간격',
-  autoUpdateIntervalDesc: '자동 인덱싱 간격 (1~99분, 자연수)',
-  intervalMinutes: '분',
   excludePaths: '제외할 경로',
   frontmatterExclusions: 'YAML로 제외한 문서',
   cmdToggleDocumentExclusion: '현재 문서의 검색 제외 전환',
@@ -2138,14 +1587,14 @@ const ko: I18nKeys = {
   documentExclusionHotkeyUnset: '미설정',
   documentExclusionHotkeyUnavailable: '단축키 설정을 사용할 수 없습니다.',
   frontmatterExclusionsDesc:
-    '문서 맨 위 YAML에 superpower-inside-exclude 속성이 있으면 임베딩·BM25·RAG·내장 볼트 도구 모두에서 제외됩니다. 값이 false인 경우만 예외이며 따옴표 유무는 상관없습니다. 해제하려면 속성을 삭제하거나 아래 명령으로 전환하세요. 경로·확장자 등 다른 제외 규칙은 계속 적용됩니다.',
+    '문서 맨 위 YAML에 superpower-inside-exclude 속성이 있으면 검색 색인과 내장 볼트 도구에서 제외됩니다. 값이 false인 경우만 예외이며 따옴표 유무는 상관없습니다. 해제하려면 속성을 삭제하거나 아래 명령으로 전환하세요. 경로·확장자 등 다른 제외 규칙은 계속 적용됩니다.',
   frontmatterExclusionsEmpty: 'YAML로 제외한 문서가 없습니다.',
   frontmatterExclusionsLoading: '문서의 YAML을 확인하는 중입니다.',
   frontmatterExclusionsError: '제외 문서 목록을 불러오지 못했습니다.',
-  excludePathsDesc: '임베딩·BM25·내장 볼트 도구에서 함께 제외할 폴더나 경로 패턴을 관리합니다.',
+  excludePathsDesc: '검색 색인과 내장 볼트 도구에서 함께 제외할 폴더나 경로 패턴을 관리합니다.',
   excludeExts: '제외할 확장자',
   excludeExtsDesc:
-    '임베딩·BM25와 자동 검색·목록에서 제외할 파일 확장자를 관리합니다. 직접 지정한 파일은 그대로 읽습니다.',
+    '검색 색인과 자동 검색·목록에서 제외할 파일 확장자를 관리합니다. 직접 지정한 파일은 그대로 읽습니다.',
   excludeListAdd: '추가',
   excludeListRemove: '삭제',
   excludeListEmpty: '등록된 항목이 없습니다.',
@@ -2164,7 +1613,7 @@ const ko: I18nKeys = {
   excludePopoverStatDocuments: '제외 문서',
   excludePopoverStatSize: '전체 용량',
   excludePopoverStatModified: '최근 수정',
-  excludePopoverNote: '임베딩·BM25 기준 집계이며, 두 검색에서 이 경로를 제외합니다.',
+  excludePopoverNote: '검색 색인 기준 집계이며, 이 경로를 검색에서 제외합니다.',
   excludePathPlaceholder: '예: Code, ./Code/ 또는 **/drafts/**',
   excludeExtPlaceholder: '예: log 또는 .csv',
   excludeInputEmpty: '값을 입력하세요.',
@@ -2173,24 +1622,16 @@ const ko: I18nKeys = {
   excludeInputComma: '쉼표 대신 항목을 하나씩 추가하세요.',
   excludePathBackslash: '경로 구분자는 / 를 사용하세요.',
   excludePathLeadingSlash: '볼트 기준 상대 경로로 입력하세요. 앞의 / 는 제외합니다.',
-  excludePathMissingWarning:
-    'Obsidian이 읽은 파일·폴더 중 이 규칙과 일치하는 항목이 없습니다. 숨김 경로는 확인되지 않을 수 있으며, 규칙은 앞으로 생길 파일에도 적용됩니다.',
   excludeExtLeadingDot: '앞의 점은 저장 시 제거됩니다.',
   excludeExtInvalid: '확장자는 영문/숫자/하이픈/밑줄만 입력하세요.',
   excludeExtProtectedDocument:
     'Markdown 문서 확장자는 제외할 수 없습니다. 문제가 있는 파일은 경로나 폴더로 제외하세요.',
   excludeChatFolder: '채팅 저장 폴더 RAG 제외',
-  excludeChatFolderDesc: '채팅 저장 폴더를 검색 대상 파일 범위에서 제외합니다.',
-  chunkSize: '청크 크기',
   minScore: '최소 관련도 점수',
   searchQualityDefault: '기본값: {value}',
   searchQualityResetDesc: '최소 관련도 점수를 기본값으로 되돌립니다.',
   minScoreDesc:
     '통합 검색 결과 중 이 점수(0~1) 미만은 제외합니다. 낮을수록 더 많은 결과를 포함하지만 품질이 떨어질 수 있습니다.',
-  enableBM25: 'BM25 키워드 검색 활성화',
-  enableBM25Desc:
-    '임베딩이 준비되면 하이브리드 검색을 사용하고, 준비되지 않았으면 키워드 검색만으로 계속 작동합니다.',
-  bm25Weight: 'BM25 가중치',
 
   // RAG 상태 대시보드
   ragStatusTotalDocs: '전체 문서',
@@ -2199,32 +1640,16 @@ const ko: I18nKeys = {
   ragStatusSectionDescription: '검색 준비 상태와 지금 필요한 행동을 확인합니다.',
   ragFoundationTitle: '검색 기반 설정',
   ragFoundationDescription: '검색 대상 파일 형식과 제외할 폴더·확장자 범위를 정합니다.',
-  ragOverviewTitle: '일반 검색',
   ragOverviewReady: '최신',
-  ragOverviewFixEmbedding: '임베딩 모델 선택',
   ragOverviewCheckProvider: '프로바이더 확인',
 
   // RAG 버튼
-  btnUpdatePending: '필요 문서 업데이트',
-  btnCancelIndexing: '인덱싱 중단',
-  btnResumeIndexing: '지금 재개',
 
   // RAG 필터
-  filterAll: '전체',
-  filterMissing: '미인덱싱',
-  filterStale: '수정됨',
-  filterUnknown: '확인 필요',
-  loadMore: '10개 더 보기',
-  loadAll: '모두 펼치기',
 
   // RAG 배치
-  batchAddExclude: '선택 항목 제외 목록에 추가',
-  selectAll: '전체 선택',
-  deselectAll: '선택 해제',
 
   // 연결 배지
-  connectionConnected: '연결됨 ({count}개 모델)',
-  connectionTesting: '테스트 중...',
 
   // 진행률
 
@@ -2260,18 +1685,14 @@ const ko: I18nKeys = {
   mcpToolExecutionAlwaysManual: '항상 수동 승인',
   mcpToolExecutionAlwaysAuto: '항상 자동 실행',
   resetToDefault: '기본값으로 초기화',
-  chatClear: '대화 지우기',
   chatScrollToBottom: '최신 답변으로',
   chatTyping: 'AI가 생각 중...',
   copyCode: '복사',
   copied: '복사됨',
   toolResult: '툴 결과',
-  executeTool: '실행',
   toolArgs: '인자',
   selectTool: '툴 선택',
-  noToolsAvailable: '사용 가능한 MCP 툴이 없습니다.',
   messageUser: '사용자',
-  messageAssistant: 'AI',
   assistantDisplayName: 'Superpower Inside',
   messageSystem: '시스템',
   messageTool: '툴',
@@ -2279,12 +1700,7 @@ const ko: I18nKeys = {
   timestampMinutesAgo: '{count}분 전',
   timestampHoursAgo: '{count}시간 전',
   timestampDaysAgo: '{count}일 전',
-  sessionPromptModified: '수정됨',
   mcpToolRunning: '툴 실행 중...',
-  mcpToolSuccess: '툴 실행 성공',
-  mcpToolError: '툴 실행 실패',
-  mcpToolValidationError: '입력값이 잘못되었습니다.',
-  mcpToolInvalidField: '필드 "{field}"의 값이 올바르지 않습니다. {detail}',
   mcpMentionServers: '도구',
   mcpMentionFiles: '볼트 파일',
   mcpMentionFolders: '폴더',
@@ -2295,7 +1711,6 @@ const ko: I18nKeys = {
   assistantResponseWorkTab: '작업 기록',
   assistantResponseSourcesTab: '출처',
   assistantResponseSourcesTabCount: '출처 {count}',
-  assistantResponseEvidenceSummary: '자료 {count}개로 확인했어요',
   assistantResponseMoreActions: '더 보기',
   assistantResponseCollapse: '응답 접기',
   assistantResponseExpand: '응답 펼치기',
@@ -2304,21 +1719,11 @@ const ko: I18nKeys = {
   mcpMentionOnlyDesc:
     '멘션한 서버가 있으면 그 서버의 도구만 모델에 제공하고 사용을 요구합니다. 기본값은 꺼짐이며, 멘션은 특정 서버를 권하는 제안으로만 작동합니다.',
   modelSelector: '모델',
-  mcpRefresh: '새로고침',
   mcpReconnect: '재연결',
   mcpRefreshing: '재연결 중...',
-  mcpConnecting: 'MCP 연결 중...',
   mcpPartialError: '일부 MCP 서버 실패',
   mcpNoActiveServers: '활성 MCP 서버 없음',
-  mcpActiveServers: '활성 {count} / 전체 {total}',
-  quickPresetGeneral: '일반',
-  quickPresetCodeReview: '코드 리뷰',
-  quickPresetTranslate: '번역',
-  quickPresetSummarize: '요약',
-  chatMcpReconnectFailedNotice: 'MCP 재연결 중 {count}개 서버 실패',
-  chatMcpReconnectCompleteNotice: 'MCP 서버 재연결 완료',
   chatSearchButton: '검색',
-  chatMessageSearchAria: '메시지 검색',
   chatInputPlaceholder: '노트에서 알고 싶은 내용을 물어보세요',
   chatMessageSearchPrompt: '검색할 메시지 내용을 입력하세요.',
   chatFolderMentionChip: '폴더 {name}',
@@ -2362,7 +1767,6 @@ const ko: I18nKeys = {
   chatReadinessRagNotReady: '검색 준비 안 됨',
   chatReadinessRagNotReadyDetail:
     '검색 엔진 또는 키워드 색인이 준비되지 않아 일부 문서가 검색되지 않거나 답변이 느려질 수 있습니다.',
-  chatReadinessPrepareDocuments: '문서 준비',
   chatReadinessSelectModelAction: '모델 선택',
   chatReadinessConfigureProviderAction: 'AI 연결 설정',
   chatEmptyStateTitle: '노트에서 찾고, 이해한 내용을 이어 가세요.',
@@ -2370,20 +1774,10 @@ const ko: I18nKeys = {
     '궁금한 내용을 물어보세요. 필요한 자료는 기존 검색 설정과 권한 안에서 확인합니다.',
   chatEmptyStatePromptSummary: '이 볼트의 핵심 주제를 근거와 함께 요약해줘',
   chatEmptyStatePromptConnections: '최근 노트와 연결되는 관련 문서를 찾아줘',
-  chatReadinessMcpPartial: 'MCP 일부 연결 필요',
-  chatReadinessSaveFolderMissing: '저장 폴더 없음',
   chatReadinessReady: '채팅 준비 완료',
-  chatReadinessBlocked: 'Provider 설정 필요',
   chatReadinessDegraded: '일부 기능 준비 필요',
   composerDraftRestoredNotice: '전송이 끝나지 않아 초안을 복원했습니다.',
   chatToolMentionChip: '도구 {name}',
-  contextAttachmentAttached: '포함됨',
-  contextAttachmentPartial: '일부 포함',
-  contextAttachmentMissing: '누락',
-  contextAttachmentError: '오류',
-  contextAttachmentLowRelevance: '관련 낮음',
-  contextAttachmentExcluded: '제외됨',
-  contextAttachmentChars: '{count}자',
   contextNoteSingular: '노트',
   contextNotePlural: '노트',
   contextItemSingular: '항목',
@@ -2404,9 +1798,7 @@ const ko: I18nKeys = {
   contextChipDetailShortened: '들어가는 만큼만 포함했습니다.',
   contextBudgetItemsPrepared: '컨텍스트 {itemLabel} {count}개 준비됨',
   contextBudgetItemsLeftOut: '{itemLabel} {count}개 제외됨',
-  contextBudgetUsage: '컨텍스트 {used}/{max}자',
   contextBudgetTruncated: '일부 자료를 줄였습니다.',
-  contextBudgetIncludedExcluded: '포함 {included}개 · 제외 {excluded}개',
   dataBoundaryTitle: '이번 답변에 사용한 자료',
   dataBoundaryProvider: '전송됨',
   dataBoundaryMcp: '연결한 도구',
@@ -2423,7 +1815,6 @@ const ko: I18nKeys = {
   dataBoundaryResearchDocumentSingular: '로컬에서 선별한 {count}개 문서의 근거',
   dataBoundaryDraftStore: '초안과 출처 상태',
   dataBoundarySourceCardState: '출처 상태',
-  dataBoundaryExcludedAttachmentNote: '제외된 항목 {count}개는 전송하지 않았습니다.',
   dataBoundaryExcludedAttachmentNoteSingular: '제외된 항목 {count}개는 전송하지 않았습니다.',
   dataBoundaryExcludedAttachmentNotePlural: '제외된 항목 {count}개는 전송하지 않았습니다.',
   sourceStatusVerified: '확인됨',
@@ -2438,10 +1829,7 @@ const ko: I18nKeys = {
   sourcePreviewTruncated: '미리보기 줄임',
   sourceReasonStrongStructural: '강한 관계 일치',
   sourceReasonStructural: '관계 일치',
-  sourceReasonKeywordVector: '강한 본문 일치',
   sourceReasonKeyword: '키워드 일치',
-  sourceReasonVector: '의미 일치',
-  sourceReasonHybrid: '복합 일치',
   citationMarkerAria: '{id} 출처로 이동',
   variantCompareTitle: '답변 variant 비교',
   variantCompareActive: '선택됨',
@@ -2523,31 +1911,12 @@ const ko: I18nKeys = {
   nativeVaultListFailed: '볼트 문서 목록을 계산할 수 없습니다.',
   nativeVaultStatsFailed: '볼트 통계를 계산할 수 없습니다.',
   nativeVaultSearchScopeFailed: '볼트 검색 범위를 계산할 수 없습니다.',
-  vaultResearchListStalled: '볼트 목록 페이지가 앞으로 진행되지 않았습니다.',
-  vaultResearchBatchPlanFailed: '선별한 근거의 분석 배치를 계산할 수 없습니다.',
-  vaultResearchEmptySummary: 'Research Agent가 빈 요약을 반환했습니다.',
-  vaultResearchInvalidListResult: '볼트 목록 결과 형식이 올바르지 않습니다.',
-  vaultResearchInvalidListItem: '볼트 목록에 잘못된 문서 항목이 있습니다.',
-  vaultResearchInvalidListPage: '볼트 목록 페이지 정보가 올바르지 않습니다.',
-  vaultResearchInvalidReadResult: '볼트 읽기 결과 형식이 올바르지 않습니다.',
-  vaultResearchCancelled: 'Research Agent 실행이 취소되었습니다.',
-  vaultResearchCoverageWarning:
-    '⚠️ 전체 {total}개 문서 중 {processed}개를 읽었습니다. {failed}개 문서는 읽지 못해 아래 답변에서 제외되었습니다.',
-  vaultResearchCoverageComplete:
-    '볼트 문서 {total}개를 로컬에서 확인했고, 선별한 {selected}개 문서의 근거를 분석했습니다.',
-  vaultResearchCoverageLimited:
-    '볼트 문서 {screened}/{total}개를 로컬에서 확인했고, 선별한 {selected}개 문서의 근거를 분석했습니다. 확인 범위나 전송 한계가 있어 전수 결론은 내리지 않았습니다.',
-  vaultResearchNoMatchingEvidence:
-    '현재 질문과 직접 일치하는 볼트 근거를 찾지 못했습니다. 확인한 검색어: {terms}',
-  vaultResearchEvidenceInconclusive:
-    '확인 범위나 전송 한계 때문에 관련 근거 조사를 완료하지 못했습니다.',
   vaultResearchAnswerClaimsRemoved: '확인 범위를 넘는 단정은 제외했습니다.',
   vaultResearchAnswerContractFallback:
     '분석 결과에 확인 범위를 넘는 단정이 남아 있어 안전하게 표시하지 않았습니다.',
   vaultReviewScopeChanged:
     '조사 중 검색 상태 또는 설정이 바뀌어 이전 결과를 사용하지 않았습니다. 현재 범위로 다시 시도하세요.',
   vaultResearchContractUnavailable: '볼트 조사 범위 계약을 계산할 수 없습니다.',
-  vaultResearchFailurePlanFailed: 'Research Agent의 재시도 정책을 계산할 수 없습니다.',
   toolLoopPolicyUnavailable: '도구 반복 실행 정책을 계산할 수 없습니다.',
   repeatedToolCallBlocked: '같은 도구와 인자가 반복되어 이 호출을 중단했습니다.',
   nativeVaultSearchLimitReached:
@@ -2586,7 +1955,6 @@ const ko: I18nKeys = {
   sourceInsertBlock: '\n> 출처: {link}\n> {preview}\n',
   messageCopyAction: '복사',
   messageRetryAction: '재생성',
-  messageInsertIntoNoteAction: '노트에 삽입',
   messageNewNoteAction: '노트로 저장',
   messageBranchAction: '브랜치',
   messageEditAndSendAction: '수정 후 전송',
@@ -2615,30 +1983,20 @@ const ko: I18nKeys = {
   providerPathRequiredSuffix: ' 경로를 먼저 설정하세요.',
   defaultModelMissingNotice: '기본 모델이 설정되지 않았습니다. 설정 탭에서 모델을 선택하세요.',
   chatProviderInitializationFailed: '선택한 채팅 모델을 시작할 수 없습니다: {message}',
-  modelSettingInvalid: '모델 설정 형식이 잘못되었습니다.',
-  customModelSettingInvalid: '커스텀 모델 설정 형식이 잘못되었습니다.',
-  customProviderDisabled: '커스텀 Provider가 활성화되지 않았습니다.',
   noActiveProviderNotice: '활성화된 LLM Provider가 없습니다. 설정에서 Provider를 활성화하세요.',
   mcpRetryToolUseNotice: '🔄 @{servers} 도구를 호출하지 않아 재시도합니다...',
   mcpRetryNoToolUseNotice: '⚠️ @{servers} — 재시도했지만 도구를 호출하지 않았습니다.',
   agentRequiredToolMissing:
     '필요한 근거 도구를 두 차례 호출하지 않아 확인되지 않은 답변을 표시하지 않았습니다. 다시 시도해 주세요.',
   mcpApprovalRequiredNotice: '일부 MCP 툴은 메시지의 “실행 승인” 버튼을 눌러 진행하세요.',
-  llmApiError: 'LLM API 오류: {detail}',
   stopButton: '중단',
   stopAllButton: '전체 중단',
   chatRunActive: '답변 작업 중',
-  assistantQuestionProviderContent: '질문: {prompt}\n{choices}',
   mcpToolFinalAnswerMissing:
     'MCP 도구 결과는 받았지만, 모델이 최종 답변을 생성하지 못했습니다. 아래 툴 결과를 확인한 뒤 다시 시도해 주세요.',
   cancelledLabel: '취소됨',
   tooManyToolCalls: '툴 호출이 너무 많이 반복되었습니다.',
   mcpResultMessageMissing: 'MCP 결과를 반영할 채팅 메시지를 찾을 수 없습니다: {messageId}',
-  customProviderNotFound: '커스텀 Provider를 찾을 수 없습니다.',
-  validationNeedsNumber: '숫자 값이 필요합니다.',
-  validationMinValue: '최소값 {minimum} 이상이어야 합니다.',
-  validationMaxValue: '최대값 {maximum} 이하여야 합니다.',
-  validationRequiredValue: '필수 입력값입니다.',
   mcpValidationSchemaFailed:
     '입력값이 스키마 검증을 통과하지 못했습니다. 필수 필드와 값의 형식을 확인해주세요.',
   mcpValidationRequiredMissing: '필수 입력값이 누락되었습니다. 모든 필수 필드를 채워주세요.',
@@ -2663,13 +2021,11 @@ const ko: I18nKeys = {
   chatRenameSession: '대화 이름 변경',
   chatDeleteSession: '대화 삭제',
   chatDeleteConfirm: '이 대화를 정말 삭제하시겠습니까?',
-  chatLoadSession: '대화 불러오기',
   chatAutoSave: '대화를 노트로 자동 저장',
   chatAutoSaveDesc: '대화 내용을 자동으로 저장합니다',
   chatAutoSaveDelay: '자동 저장 지연(ms)',
   chatAutoSaveDelayDesc: '마지막 메시지 후 저장까지의 지연 시간',
   chatNoSavedSessions: '저장된 대화가 없습니다',
-  chatUnsavedChanges: '저장되지 않은 변경사항이 있습니다',
   chatGroupToday: '오늘',
   chatGroupYesterday: '어제',
   chatGroupThisWeek: '이번 주',
@@ -2680,7 +2036,6 @@ const ko: I18nKeys = {
   chatCurrentSession: '현재',
   chatSessionCount: '{count}개 대화',
   chatMessageUnit: '개 메시지',
-  chatDaysAgo: '{count}일 전',
   chatSessionRenamedNotice: '대화 이름을 변경했습니다.',
   chatSessionRenameFailedNotice: '대화 이름 변경 실패: {message}',
   chatSessionRenameNoChangeNotice: '대화 이름이 변경되지 않았습니다.',
@@ -2688,171 +2043,27 @@ const ko: I18nKeys = {
   chatSessionDeletedNotice: '대화를 삭제했습니다.',
   chatSessionDeleteFailedNotice: '대화 삭제 실패: {message}',
 
-  settingsAuto001: '가장 널리 쓰이는 기본 모델. 성능과 비용의 균형이 뛰어납니다.',
-  settingsAuto002: '최고 성능 모델. 다국어와 복잡한 문맥에 강점이 있습니다.',
-  settingsAuto003: 'OpenRouter 경유. 동일 품질, OpenRouter API 키 사용.',
-  settingsAuto004: '다국어(한국어 포함) 최적화. 8K 컨텍스트.',
-  settingsAuto005: '32K 컨텍스트 지원. 긴 문서에 적합.',
-  settingsAuto006:
-    '플러그인에 함께 포함된 온디바이스 WASM 임베딩 모델입니다. API 키나 로컬 서버 없이 CPU에서 실행됩니다.',
-  settingsAuto007:
-    '임베딩 설정 변경이 취소되었습니다. (설정 탭을 닫으면서 저장되지 않은 변경사항은 버려집니다)',
   settingsAuto008: '모델 선택 안 함',
   settingsAuto022: '{v0}개',
-  settingsAuto024:
-    '채팅과 명령어 실행에 사용할 LLM provider를 관리합니다. 활성화, 모델 선택, 연결 검증을 provider별로 확인합니다.',
-  settingsAuto025: '{v0}개 구성',
-  settingsAuto026: '고급 진단과 세부 튜닝',
   settingsAuto027: '노트 검색 상태',
   settingsAuto028: '상태 계산 중...',
-  settingsAuto033: 'RAG 인덱싱 대상 파일이 없습니다.',
   settingsAuto075: '파일 형식을 계산하는 중...',
   settingsAuto076: '파일 형식을 불러오지 못했습니다: {v0}',
   settingsAuto077: '인덱싱 중',
   settingsAuto078: '대기 중',
-  settingsAuto079: '인덱싱 중: {v0}, 대기 {v1}개',
-  settingsAuto080: '{v0}개 문서, {v1}개 벡터',
-  settingsAuto081: '검색 모델',
-  settingsAuto082:
-    'API 키는 Providers 탭에서 설정한 값을 사용합니다. 여기서는 임베딩 전용 모델만 선택하세요.',
-  settingsAuto083:
-    '모델 변경은 적용 버튼을 눌러야 저장됩니다. 기존 검색 데이터는 유지되며, 전체 데이터에 새 모델을 쓰려면 재인덱싱이 필요합니다.',
-  settingsAuto084: '임베딩에 사용할 프로바이더를 선택하세요',
-  settingsAuto085: '임베딩 모델 ID를 직접 입력하세요',
-  settingsAuto086: '예: my-custom-model',
-  settingsAuto087: '사용할 임베딩 모델을 선택하세요',
-  settingsAuto088: '적용',
-  settingsAuto089: '저장 중...',
-  settingsAuto090: '임베딩 설정이 저장되었습니다.',
-  settingsAuto091: '임베딩 설정 저장 실패: {v0}',
-  settingsAuto092: '취소',
-  settingsAuto093: '임베딩 설정 변경이 취소되었습니다.',
-  settingsAuto094: '연결 테스트',
-  settingsAuto095: '모델/태그 목록만 조회합니다. 임베딩 생성 요청을 보내지 않습니다.',
-  settingsAuto096: '✅ 연결 성공! {v0}개 모델 확인됨',
-  settingsAuto097: '❌ 연결 실패: {v0}',
   settingsAuto098: '❌ 오류: {v0}',
-  settingsAuto099: '임베딩 생성 테스트',
-  settingsAuto100:
-    '선택된 임베딩 모델로 실제 최소 요청을 보냅니다. 프로바이더에 따라 과금될 수 있습니다.',
-  settingsAuto101: '✅ 임베딩 생성 성공: {v0}',
-  settingsAuto102: '❌ 임베딩 생성 실패: {v0}',
-  settingsAuto103: '인덱스 통계',
-  settingsAuto104: '통계를 불러올 수 없습니다.',
-  settingsAuto105: 'RAG 인덱서가 초기화되지 않았습니다.',
-  settingsAuto106: '전체 문서',
-  settingsAuto107: 'RAG 대상 파일',
-  settingsAuto108: '정상',
-  settingsAuto109: '현재 벡터가 최신인 문서',
-  settingsAuto110: '업데이트 필요',
-  settingsAuto111: '미인덱싱/수정됨/확인 필요',
-  settingsAuto112: '동기화된 벡터',
-  settingsAuto113: '파일 수정 시각·크기 기준으로 현재 문서와 동기화된 임베딩 벡터 개수',
   settingsAuto114: '{v0} · {v1}개',
   settingsAuto115: '현재 상태: {v0}',
-  settingsAuto116: '현재 상태: {v0} · 마지막 상태 계산: {v1}',
-  settingsAuto117: '마지막 상태 계산: {v0}',
-  settingsAuto118: '현재 상태',
-  settingsAuto119: '필요 작업',
-  settingsAuto120: '정기 검색 데이터 점검',
-  settingsAuto121: '임베딩: {v0} / {v1}',
-  settingsAuto122: '미설정',
-  settingsAuto123: '저장소: {v0}',
-  settingsAuto124: '성능 보호: {v0}',
-  settingsAuto125: '진행 중인 인덱싱 확인',
-  settingsAuto126: '약 {v0}초 후 재개',
-  settingsAuto127: '업데이트 시작',
-  settingsAuto128: '필요 시 전체 재인덱싱',
-  settingsAuto129: 'RAG 대상 문서 없음',
-  settingsAuto130: '인덱싱이 실행 중입니다. 오래 걸리거나 Obsidian이 느려지면 중단할 수 있습니다.',
-  settingsAuto131: '성능 보호 때문에 잠시 대기 중입니다. 원인: {v0}',
-  settingsAuto132: '느린 인덱싱 감지',
-  settingsAuto133:
-    '{v0}개 문서가 검색 품질에 반영되지 않았습니다. 필요 문서 업데이트를 실행하세요.',
-  settingsAuto134:
-    '현재 인덱스는 최신입니다. 모델이나 저장소를 바꾼 경우에만 전체 재인덱싱이 필요합니다.',
-  settingsAuto135:
-    '현재 설정 기준으로 RAG 대상 문서가 없습니다. 제외 경로나 파일 형식을 확인하세요.',
-  settingsAuto136: '꺼짐',
-  settingsAuto137: '켜짐 · {v0}',
-  settingsAuto138: '켜짐',
-  settingsAuto139: '다음 자동 업데이트: {v0}',
-  settingsAuto140: '마지막 자동 업데이트: {v0}개 문서, {v1}개 벡터',
-  settingsAuto141: '최근 건너뜀: {v0}',
-  settingsAuto142: '상태 없음',
-  settingsAuto143: '대기 중 · 약 {v0}초 남음',
-  settingsAuto144: '속도 조절 중 · 배치 {v0}, 대기 {v1}ms',
-  settingsAuto145: '정상 · 배치 {v0}, 대기 {v1}ms',
-  settingsAuto146: '문서 상태를 확인하는 중...',
-  settingsAuto147: 'RAG 인덱서가 초기화되지 않아 문서 목록을 계산할 수 없습니다.',
-  settingsAuto148: '업데이트가 필요한 문서가 없습니다.',
-  settingsAuto149: '업데이트가 필요한 문서',
-  settingsAuto150: '문서 상태를 불러오지 못했습니다: {v0}',
-  settingsAuto151:
-    '{v0}개 문서에 업데이트가 필요합니다. 미인덱싱 {v1}개, 수정됨 {v2}개, 확인 필요 {v3}개. 아래에는 최대 10개만 표시됩니다.',
-  settingsAuto152: '미인덱싱',
-  settingsAuto153: '수정됨',
-  settingsAuto154: '확인 필요',
-  settingsAuto155: 'Providers 탭에서 "{v0}"을 먼저 활성화하세요.',
-  settingsAuto156: 'Providers 탭에서 "{v0}" API Key를 입력하세요.',
-  settingsAuto157: '임베딩 모델을 선택하고 저장하세요.',
-  settingsAuto158: 'Providers 탭에서 "{v0}"의 Enabled 토글을 켜주세요.',
-  settingsAuto159: 'Providers 탭에서 "{v0}"의 API Key를 입력하세요.',
-  settingsAuto160:
-    '임베딩 모델이 선택되지 않았습니다. Embedding Provider 섹션에서 모델을 선택하고 "저장" 버튼을 클릭하세요.',
-  settingsAuto161: '임베딩 모델 ID를 직접 입력하고 "저장" 버튼을 클릭하세요.',
-  settingsAuto162:
-    '프로바이더 "{v0}"({v1}) 연결에 실패했습니다. Base URL이나 API Key를 확인하세요.',
-  settingsAuto163: '필요한 작업 실행',
   settingsAuto164: 'RAG 인덱서가 초기화되지 않았습니다. ',
-  settingsAuto165: '{v0}개 문서 업데이트 시작...',
-  settingsAuto166: '{v0}개 문서 업데이트 완료, {v1}개 문서 스킵됨',
-  settingsAuto167: '인덱싱이 중단되었습니다.',
-  settingsAuto168: '인덱싱 실패: {v0}',
   settingsAuto169: '전체 재인덱싱',
   settingsAuto170: '전체 재인덱싱 시작...',
   settingsAuto171: '{v0}개 파일 재인덱싱 완료',
   settingsAuto172: '재인덱싱 실패: {v0}',
-  settingsAuto173: '인덱싱 중단',
-  settingsAuto175: '버튼 상태를 확인하는 중...',
-  settingsAuto176: '임베딩 데이터 초기화',
-  settingsAuto177: '모든 임베딩 데이터를 삭제하시겠습니까? 복구할 수 없습니다.',
-  settingsAuto178: '모든 임베딩 데이터가 초기화되었습니다.',
-  settingsAuto179: '초기화 실패: {v0}',
-  settingsAuto180: '실행할 작업을 선택하세요.',
   settingsAuto181: '핵심 인덱싱 제외 대상',
-  settingsAuto182: '자동 업데이트와 성능 튜닝',
-  settingsAuto183:
-    '노트 변경은 자동 감지합니다. 정기 점검은 놓친 변경을 추가로 찾아 검색 데이터를 보완합니다.',
-  settingsAuto184: '성능 튜닝',
-  settingsAuto185:
-    '기본값은 임베딩 프로바이더에 맞춰 자동으로 적용하고, 필요할 때만 직접 조정합니다.',
-  settingsAuto186: '자동',
-  settingsAuto187: '수동',
-  settingsAuto188: '백그라운드에서 요청 속도와 처리량을 자동으로 조정합니다.',
-  settingsAuto189: '성능 보호',
-  settingsAuto190: '인덱싱 중 Obsidian이 느려지면 배치 크기와 대기 시간을 자동으로 조절합니다.',
-  settingsAuto191: '임베딩 배치 크기',
-  settingsAuto192: '한 번에 임베딩 요청으로 보낼 청크 수입니다. Ollama 로컬 모델은 1을 권장합니다.',
-  settingsAuto193: '배치 사이 대기 시간(ms)',
-  settingsAuto194: '연속 인덱싱 배치 사이에 메인 스레드가 쉴 시간을 둡니다.',
-  settingsAuto195: '느림 감지 임계값',
-  settingsAuto196: '이벤트 루프 지연(ms)과 배치 처리 시간(ms)을 기준으로 자동 완화를 시작합니다.',
-  settingsAuto197: '벡터 저장소 유형',
   settingsAuto198: '검색 품질 튜닝',
-  settingsAuto199: '채팅 세션 저장 위치와 자동 저장 방식을 관리합니다.',
-  settingsAuto200: '시스템 프롬프트',
-  settingsAuto201: '전역 기본 프롬프트와 빠른 프리셋을 관리합니다.',
-  settingsAuto202: 'MCP 도구 실행',
-  settingsAuto203: '멘션한 MCP 서버와 도구 호출 재시도 정책을 조정합니다.',
   settingsAuto219: '{v0} 프리셋이 보관함에 저장되고 전역 기본값으로 적용되었습니다.',
   settingsAuto220: '시스템 프롬프트가 초기화되었습니다.',
-  settingsAuto221: '연결 상태',
-  settingsAuto222: '활성 MCP 서버의 연결 상태를 확인하고 재연결합니다.',
-  settingsAuto223: '표준 mcpServers JSON으로 서버를 편집합니다. 유효한 JSON은 자동 저장됩니다.',
   settingsAuto224: 'MCP PATH 자동 조회는 Obsidian 데스크톱 앱에서만 사용할 수 있습니다.',
-  settingsAuto225: '⚠️ 저장됨, {v0}개 서버 연결 실패',
-  settingsAuto226: '⚠️ 설정은 저장되었으나 {v0}개 서버 연결 실패',
   settingsAuto227: 'MCP 연결 오류:\n{v0}',
   settingsAuto228: 'JSON 형식 오류',
   settingsAuto229:
@@ -2873,36 +2084,12 @@ const ko: I18nKeys = {
   settingsAuto240: 'JSON 문법 오류',
   settingsAuto241:
     '❌ JSON 문법 오류: {v0}\n\n확인 항목:\n• 마지막 속성 뒤에 쉼표(,)가 없는지\n• 따옴표(")가 짝을 이루는지\n• 중괄호({})와 대괄호([])가 짝을 이루는지',
-  settingsAuto242: '플러그인 인식 생성',
-  settingsAuto243: '활성 플러그인 정보를 LLM 프롬프트에 포함해 Obsidian 문법 호환성을 높입니다.',
   settingsAuto244: '표시 이름',
   settingsAuto245: '예: LM Studio',
-  settingsAuto246: '예: http://localhost:1234/v1',
-  settingsAuto247: 'CORS 우회 (requestUrl)',
-  settingsAuto248: 'Obsidian 내부 API로 요청을 보내 CORS 문제를 우회합니다. ',
-  settingsAuto249: '스트리밍이 비활성화되므로, 서버가 CORS를 지원하면 해제하는 것을 권장합니다.',
-  settingsAuto250: '모델 가져오기...',
-  settingsAuto251: '선택됨만 보기',
-  settingsAuto252: '{v0}개 선택됨',
-  settingsAuto253: '{v0}/{v1}개 모델 표시',
-  settingsAuto254: '검색 조건에 맞는 모델이 없습니다.',
-  settingsAuto255: '모델 가져오기',
-  settingsAuto256: '모델/태그 목록만 조회합니다. 토큰 생성 요청을 보내지 않습니다.',
-  settingsAuto257: '모델 가져오기',
-  settingsAuto258: '✅ 모델 {v0}개를 가져왔습니다.',
-  settingsAuto259: '❌ 모델 가져오기 실패: {v0}',
-  settingsAuto260: '✅ 연결 성공: 모델 {v0}개 확인됨',
-  settingsAuto261: '최소 생성 테스트',
-  settingsAuto262:
-    '선택된 첫 모델로 실제 최소 생성 요청을 보냅니다. 프로바이더에 따라 과금될 수 있습니다.',
-  settingsAuto263: '❌ 최소 생성 테스트 전에 모델을 하나 이상 선택하세요.',
   settingsAuto264: '✅ 최소 생성 성공: {v0}',
   settingsAuto265: '❌ 최소 생성 실패: {v0}',
-  settingsAuto266:
-    'LM Studio, vLLM, LiteLLM처럼 OpenAI v1 인터페이스를 제공하는 서버를 등록합니다.',
   settingsAuto267: '프로바이더 삭제',
   settingsAuto268: '프로바이더 추가',
-  settingsAuto269: 'MCP 재연결',
   settingsAuto270: '{v0}개 서버 실패',
   settingsAuto271: 'reconnectMCP 는 함수가 없습니다.',
   settingsAuto272: '재연결 중...',
@@ -2910,14 +2097,8 @@ const ko: I18nKeys = {
   settingsAuto274: '{v0} (현재 선택됨)',
 
   // MCP PATH
-  mcpPathTitle: 'MCP PATH 환경변수',
-  mcpPathDesc: 'MCP 서버 실행 시 사용할 PATH 값을 설정합니다. 비워두면 기본 PATH를 사용합니다.',
   mcpPathFetch: '터미널에서 PATH 불러오기',
   mcpPathFetching: '불러오는 중...',
-  mcpPathFetchSuccess: '터미널 PATH 불러오기 완료',
-  mcpPathFetchError: '터미널 PATH 불러오기 실패',
-  mcpPathFetchErrorHelp:
-    '자동 조회가 실패하면 터미널의 printenv PATH 값을 직접 입력하거나 MCP command를 절대경로로 설정하세요.',
   mcpPathPlaceholder: '예: /opt/homebrew/bin:/usr/local/bin:/usr/bin',
   mcpPathCommandNotFoundHint:
     'MCP PATH에 터미널 PATH를 저장하거나 "{command}"를 절대경로로 설정하세요. macOS에서 Obsidian을 GUI로 실행하면 npx/uvx 같은 명령을 찾지 못할 수 있습니다.',
@@ -2926,27 +2107,13 @@ const ko: I18nKeys = {
     'Windows에서 PATH를 불러올 때 WSL의 PATH도 추가로 조회합니다. WSL 내부 Linux 실행 파일은 Windows에서 직접 실행되지 않으므로 WSL 기반 MCP 서버는 command를 wsl.exe로 설정하세요.',
 
   // MCP
-  mcpCommand: '명령어',
-  mcpCommandDesc: 'stdio 실행 명령어',
-  mcpArgs: '인자',
-  mcpArgsDesc: 'stdio 실행 인자 (공백으로 구분)',
-  addMcpServer: 'MCP 서버 추가',
-  deleteMcpServer: '삭제',
-  mcpStatus: 'MCP 상태',
-  mcpTotalActive: '활성 {count} / 전체 {total}',
-  mcpConnected: '연결됨',
-  mcpDisconnected: '연결 안 됨',
   mcpConnectionFailed: '연결 실패',
   mcpConnectionHealth: '연결 상태',
-  mcpNoServers: '등록된 MCP 서버가 없습니다.',
-  mcpInitFailed: 'MCP 서버 "{name}" 연결 실패: {error}',
   mcpStatusConnected: '연결됨',
   mcpStatusConnecting: '연결 중',
   mcpStatusDisconnected: '연결 안 됨',
   mcpStatusError: '오류',
-  mcpJsonEditor: 'JSON 편집기',
   mcpJsonSaved: '설정이 저장되었습니다.',
-  mcpJsonInvalid: 'JSON 파싱 오류',
   mcpJsonInvalidObject: 'JSON은 객체({})여야 합니다.',
   mcpJsonMissingMcpServers: '"mcpServers" 키가 누락되었습니다.',
   mcpJsonInvalidMcpServers: '"mcpServers"는 객체여야 합니다.',
@@ -2954,15 +2121,8 @@ const ko: I18nKeys = {
   mcpJsonServerNeedsCommand: '비어 있지 않은 실행 명령 문자열이 필요합니다.',
   mcpJsonInvalidArgs: '"args"의 각 인수는 문자열이어야 합니다. 예: ["-y", "패키지명"]',
   mcpJsonInvalidEnv: '"env"는 값이 모두 문자열인 객체여야 합니다. 예: {"KEY":"값"}',
-  mcpJsonInvalidArray: 'mcpServers는 반드시 배열(JSON Array)이어야 합니다.',
   mcpJsonLinting: 'JSON 검사 중...',
-  mcpJsonLintOk: 'JSON 문법 OK',
   mcpJsonLintError: '서버 설정 오류: {error}',
-  mcpJsonSchemaError: '스키마 오류: {field} 필드가 누락되었습니다',
-  mcpJsonLine: '줄',
-  mcpJsonAutoSave: '자동 저장',
-  mcpJsonAutoSaveDesc: 'JSON 편집 후 1초 후 자동 저장 (JSON이 유효할 때만)',
-  totalLabel: '전체',
 
   // Settings Header
   settingsTitle: 'Superpower Inside — 설정',
@@ -2978,21 +2138,11 @@ const ko: I18nKeys = {
   tabGeneral: '일반',
   tabProviders: 'AI 연결',
   // Providers tab common actions
-  collapseAll: '모두 접기',
-  expandAll: '모두 펼치기',
-  modelCountBadge: '개 모델',
   providerConnectionSection: '연결 설정',
   providerDetailContextLabel: '연결 세부 설정',
-  providerModelsSection: '모델 선택',
-  providerActionsSection: '테스트 및 동작',
-  selectedOnly: '선택됨만 보기',
   fetchModels: '모델 가져오기',
   testGeneration: '최소 생성 테스트',
-  providerCommandCenterTitle: 'LLM 연결 관제판',
-  providerCommandCenterDesc: '채팅과 RAG가 사용할 provider 준비 상태를 한 화면에서 정리합니다.',
   providerConnectionTitle: '프로바이더 연결',
-  providerSummaryLine:
-    '{ready}개 사용 가능 · {attention}개 확인 필요 · 채팅 {general} · 임베딩 {embedding}',
   providerSummaryNoProfiles: '연결된 프로바이더가 없습니다.',
   providerStatusSectionTitle: '현재 상태',
   providerStatusSectionDesc: '채팅과 검색에 사용할 프로바이더의 준비 상태를 확인합니다.',
@@ -3041,7 +2191,7 @@ const ko: I18nKeys = {
   providerRemoveWarning: '{provider} 연결과 모델 목록이 설정에서 제거됩니다.',
   providerRemoveConfirm: '“{provider}” 연결을 제거할까요?',
   providerRemoved: '“{provider}” 연결을 제거했습니다.',
-  providerModelCountLine: '{provider} · 채팅 {general} · 임베딩 {embedding}',
+  providerModelCountLine: '{provider} · 채팅 {general}',
   providerApiKeyShow: 'API 키 보기',
   providerApiKeyHide: 'API 키 숨기기',
   providerStatusReady: '준비됨',
@@ -3051,30 +2201,16 @@ const ko: I18nKeys = {
   providerStatusNeedsModels: '모델 필요',
   providerStatusValidationFailed: '확인 실패',
   providerStatusOff: '꺼짐',
-  providerSummaryReady: '{v0}개 모델로 사용 가능',
   providerSummaryNeedsKey: 'API Key를 입력하면 사용 가능',
   providerSummaryNeedsBaseUrl: '연결할 Endpoint URL을 입력하세요',
   providerSummaryNeedsModels: '모델을 하나 이상 선택하세요',
   providerSummaryValidationFailed: '마지막 모델 연결 확인에 실패했습니다. 세부 오류를 확인하세요',
-  providerSummaryOff: '필요할 때 켜서 사용',
-  providerKeyReady: '키 준비됨',
-  providerKeyMissing: '키 필요',
-  providerKeyNotRequired: '키 불필요',
   providerModelChatVerified: 'Chat 확인됨',
   providerModelChatUnknown: 'Chat 미검증',
   providerModelChatFailed: 'Chat 실패',
   providerTestChatModel: '이 모델 채팅 생성 테스트',
-  providerModelsSelected: '{v0}개 선택',
-  providerNoModelsShort: '모델 없음',
-  providerTypeBuiltIn: '기본 제공',
-  providerTypeCustom: '커스텀',
-  providerQuickKey: '인증',
-  providerQuickModels: '모델',
-  providerQuickType: '유형',
   providerCustomDockTitle: '사용자 지정 OpenAI 호환',
-  providerCustomDockDesc: '로컬 서버나 사내 OpenAI 호환 서버를 연결합니다.',
   providerStrategyLabel: '프로바이더 종류',
-  providerStrategyDesc: '이 프로필이 어떤 API 방식으로 연결할지 선택합니다.',
   providerOpenAIApiLegacy: 'OpenAI API (레거시)',
   providerOllamaCloudLegacy: 'Ollama Cloud (레거시)',
   providerCustomEndpointLabel: '사용자 지정 엔드포인트',
@@ -3158,7 +2294,7 @@ const ko: I18nKeys = {
     'ChatGPT 브라우저 로그인 전용 백엔드로 연결합니다. endpoint를 직접 바꾸지 않습니다.',
   providerChatGPTLabel: 'ChatGPT — 브라우저 OAuth',
   providerChatGPTSetup:
-    '브라우저에서 ChatGPT로 로그인하세요. 외부 중계 서버나 API 키 없이 구독으로 GPT 모델을 사용합니다. 구독 사용 한도가 적용되며 임베딩은 별도 연결이 필요합니다.',
+    '브라우저에서 ChatGPT로 로그인하세요. 외부 중계 서버나 API 키 없이 구독으로 GPT 모델을 사용합니다. 구독 사용 한도가 적용됩니다.',
   chatGPTOAuthSignIn: 'ChatGPT로 로그인',
   chatGPTOAuthDisconnect: '연결 해제',
   chatGPTOAuthDisconnected: '브라우저에서 로그인하면 자동으로 연결됩니다.',
@@ -3180,7 +2316,6 @@ const ko: I18nKeys = {
     'ChatGPT 응답을 확인할 수 없습니다. 모델 지원 여부를 확인하고 다시 시도하세요.',
   providerBaseUrl: '엔드포인트 URL',
   providerGeneralModels: '채팅 모델',
-  providerGeneralModelsDesc: '채팅 생성',
   providerAddGeneralModel: '채팅 모델 추가',
   providerImportModelsTitle: '가져올 모델 선택',
   providerImportModelsDesc: '{v0}에서 가져온 모델 중 사용할 모델만 선택합니다.',
@@ -3190,14 +2325,11 @@ const ko: I18nKeys = {
   providerImportNoNewModels: '새로 추가할 모델이 없습니다.',
   providerImportNoMatches: '검색 결과가 없습니다.',
   providerImportContext: '컨텍스트 창: {v0} 토큰',
-  providerImportMoreResults: '{v0}개 더 있습니다. 검색어를 입력해 좁혀 보세요.',
   providerImportAdded: '{v0}개 모델을 추가했습니다.',
   providerImportFound: '사용 가능한 모델 {count}개를 찾았습니다.',
-  overviewCustomOpenAIProvider: '사용자 지정 OpenAI 호환',
   tabRag: '노트 검색',
   tabChat: '채팅',
   tabMcp: '외부 도구',
-  tabAdvanced: '고급',
 
   // Commands
   mcpAutoConnectFailedCount: 'MCP 자동 연결 실패: {count}개 서버를 확인하세요.',
@@ -3250,8 +2382,6 @@ const ko: I18nKeys = {
   ragWorkPlanning: '검색 대상 조사',
   ragWorkPrepareSource: '원문 준비',
   ragWorkLexical: '키워드 색인 저장',
-  ragWorkEmbedding: '임베딩 계산',
-  ragWorkSaveVectors: '벡터 저장',
   ragWorkVerify: '전체 원문 검증',
   ragWorkPublish: '검색 세대 게시·전환',
   ragWorkWaiting: '작업 정착 대기',
@@ -3276,7 +2406,6 @@ const ko: I18nKeys = {
   ragSharedStageLabel: '업데이트 단계',
   ragSharedStagePreparing: '원문 준비',
   ragSharedStageLexical: '단어 색인 저장',
-  ragSharedStageEmbedding: '의미 색인',
   ragSharedStageCommitting: '저장·확인',
   ragSharedStageSettled: '최종 확인',
   ragSharedCompletedLabel: '저장 확인 문서',
@@ -3292,21 +2421,16 @@ const ko: I18nKeys = {
   ragSharedFailedValue: '작업 실패',
   ragSharedPartialValue: '일부 완료',
   ragAutoUpdateAlreadyRunning: '인덱싱이 이미 실행 중입니다.',
-  ragAutoUpdatePausedRetry: '성능 보호 대기 중입니다. 약 {seconds}초 후 다시 시도할 수 있습니다.',
   unsetLabel: '미설정',
   chatFolderExcludeCurrentDesc:
-    '채팅 저장 폴더를 임베딩·BM25·내장 볼트 도구의 공통 파일 범위에서 제외합니다. 현재 제외 대상: {folder}',
-  ragNoUpdates: '업데이트가 필요한 문서가 없습니다.',
-  ragNoDocuments: 'RAG 대상 문서가 없습니다.',
-  ragIndexCancelRequestedNotice: '인덱싱 취소를 요청했습니다.',
-  ragNoRunningIndexing: '실행 중인 인덱싱이 없습니다.',
+    '채팅 저장 폴더를 검색 색인과 내장 볼트 도구의 공통 파일 범위에서 제외합니다. 현재 제외 대상: {folder}',
   overviewProviderOff: '꺼짐',
   overviewProviderKeyNeeded: '키 필요',
   overviewProviderNoModels: '모델 없음',
   overviewReady: '준비됨',
   overviewModelsCount: '{count}개 모델',
   overviewDisabled: '비활성',
-  overviewProviderMissingKeyDetail: 'API Key를 입력해야 채팅과 임베딩에서 사용할 수 있습니다.',
+  overviewProviderMissingKeyDetail: 'API Key를 입력해야 채팅에서 사용할 수 있습니다.',
   overviewProviderNoModelsDetail: '모델을 하나 이상 선택해야 기본 모델로 사용할 수 있습니다.',
   overviewProviderModelsSelected: '모델 선택됨',
   overviewProviderDisabledDetail: '필요할 때 Providers 탭에서 켤 수 있습니다.',
@@ -3347,10 +2471,8 @@ const ko: I18nKeys = {
   overviewOpenRag: '검색 설정',
   overviewOpenMcp: 'MCP 설정',
   pluginDataResetTitle: '전체 플러그인 데이터 초기화',
-  pluginDataResetDesc:
-    '업데이트 이후 설정, 인덱스, 캐시 상태가 꼬였을 때 Superpower Inside 내부 데이터를 기본 상태로 되돌립니다.',
   pluginDataResetWarning:
-    '설정, Provider/API Key, MCP 서버, 프롬프트 라이브러리, RAG 인덱스, 임베딩 캐시가 삭제됩니다. 복구할 수 없습니다.',
+    '설정, Provider/API Key, MCP 서버, 프롬프트 라이브러리, 검색 색인이 삭제됩니다. 복구할 수 없습니다.',
   pluginDataResetScope:
     '볼트의 일반 노트와 채팅 세션 Markdown 파일은 삭제하지 않습니다. 내부 data.json, 로컬 설정, IndexedDB, .superpower-inside 데이터만 초기화합니다.',
   pluginDataResetButton: '전체 데이터 초기화',
@@ -3362,8 +2484,6 @@ const ko: I18nKeys = {
   pluginDataResetFailed: '전체 플러그인 데이터 초기화 실패: {message}',
   mcpToolNotFoundInConnectedServers: '연결된 MCP 서버에서 `{tool}` 도구를 찾을 수 없습니다.',
   mcpServerNotConnected: 'MCP 서버 `{server}`에 연결되어 있지 않습니다.',
-  mcpRegistryUnavailableNotice: 'MCP 레지스트리가 초기화되지 않았습니다.',
-  mcpClientUnavailableNotice: 'MCP 서버 `{server}` 클라이언트를 찾을 수 없습니다.',
   mcpMentionedServerUnavailable:
     '요청한 도구 서버 `{server}`를 사용할 수 없습니다. 연결을 확인한 뒤 다시 시도해 주세요.',
   mcpToolErrorPrefix: '[MCP 도구 오류] {message}',
@@ -3385,11 +2505,6 @@ const ko: I18nKeys = {
   customProviderBaseUrlHint:
     '{error}. Custom provider base URL 또는 /models 지원 여부를 확인하세요.',
   customProviderBaseUrlRequired: 'Custom provider base URL을 입력하세요.',
-  perfGuardResumed: '성능 보호 대기 후 최소 배치로 재개됨',
-  perfEventLoopLag: '이벤트 루프 지연 {ms}ms',
-  perfIndexingBatch: '인덱싱 배치 {ms}ms',
-  perfSlowDetected: '느림 감지: {reason}',
-  perfPausedWithReason: '성능 보호 대기 중: {reason}',
   ragExcludeUnreadableReason: '텍스트로 안전하게 읽을 수 없어 RAG 대상에서 제외됩니다.',
   ragExcludeTooLargeReason:
     '일부 파일이 안전한 읽기 크기를 초과합니다. 필요하지 않은 형식이라면 제외할 수 있습니다.',
@@ -3431,10 +2546,6 @@ const ko: I18nKeys = {
   llmEvidenceAnswerRepair:
     '현재 답변은 확보한 원문 근거를 충분히 연결하지 않았습니다. 같은 질문에 대한 최종 답변을 한 번만 다시 작성하세요. 비교 대상 양쪽과 핵심 주장에 해당하는 검증된 원문 구간 및 제공된 정확한 출처 ID나 경로를 인접하게 인용하세요. 근거가 지지하지 않는 주장은 줄이거나 미확인으로 명시하고, 인용 수를 채우려고 관련 없는 출처를 붙이지 마세요. 원문의 예외·조건·반대 근거를 반영하고 일반 지식과 구분하세요. 도구 호출이나 진행 설명 없이 답변만 반환하세요.',
   evidenceAnswerReviewWarning: '답변의 주장과 원문 출처 연결을 추가로 확인해야 합니다.',
-  indexedReviewEmpty:
-    '현재 범위에 검토할 색인 문서가 없습니다. 문서 근거 없이 답변을 생성하지 않았습니다. 색인 상태와 검색 범위를 확인하세요.',
-  indexedReviewIncomplete:
-    '문서 전체 검토를 완료하지 못해 최종 답변을 생성하지 않았습니다. 누락된 판정·원문 인용·문맥 예산 또는 읽기 상태를 확인한 뒤 다시 시도하세요.',
   indexedReviewEnumerationComplete:
     '현재 허용 범위에서 원문을 확인한 일치 문서 {verified}개를 아래에 모두 나열합니다. 같은 경로는 한 번만 표시합니다.',
   indexedReviewEnumerationIncomplete:
@@ -3449,10 +2560,6 @@ const ko: I18nKeys = {
     '확인된 원문 근거를 먼저 보여 드립니다. 선택 모델이 서술형 답변을 끝까지 만들지 못한 경우에도 아래 내용은 검색 엔진이 원문을 확인한 근거입니다.',
   indexedReviewIndexing:
     '볼트 검색 색인을 준비하는 중입니다. 색인이 끝난 뒤 다시 질문해 주세요. 준비되지 않은 색인을 근거 없음으로 판단하지 않았습니다.',
-  indexedReviewSearchUnavailable:
-    '검색 엔진을 사용할 수 없습니다. 모델의 사전지식으로 답하지 않았습니다. 색인 상태와 검색 설정을 확인한 뒤 다시 시도해 주세요.',
-  indexedReviewAnswerUnavailable:
-    '검토한 근거로 최종 답변을 생성하지 못했습니다. 잠시 뒤 다시 시도하거나 모델 출력 설정을 확인하세요.',
   indexedReviewNoEvidence:
     '이번 검색에서는 질문과 직접 일치하는 원문 근거를 찾지 못했습니다. 볼트 전체에 관련 내용이 없다는 뜻은 아니며, 색인 범위 밖 문서나 이번 검색이 닿지 못한 문서가 있을 수 있습니다. 검색 범위·색인 상태를 확인하거나 질문을 더 구체화해 주세요.',
   indexedReviewComparisonMissing:
@@ -3541,15 +2648,6 @@ const ko: I18nKeys = {
   promptNewSystemPromptTitle: '새 시스템 프롬프트',
   promptLegacyTitle: '이전 사용자 시스템 프롬프트',
   promptLegacyDescription: '기존 설정의 systemPrompt에서 가져온 프롬프트',
-  promptDirectionPresetLine: '방향성 프리셋: {label}\n{instruction}',
-  promptAdditionalDirectionLine: '추가 방향성: {text}',
-  promptNoEmbeddedVaultEntries: '임베딩된 볼트 항목이 없습니다.',
-  promptSummaryTotalChunks: '총 청크: {count}',
-  promptSummaryTopFolders: '[상위 폴더]',
-  promptSummaryTopFiles: '[상위 파일]',
-  promptSummaryTopHeadings: '[주요 헤딩]',
-  promptSummaryRepresentativeSamples: '[대표 청크 샘플]',
-  promptSummaryNone: '- 없음',
   contextRuleNoSourceOutsideVault:
     'Vault Context와 성공한 도구 결과에서 확인한 출처 ID나 실제 경로만 출처로 쓰세요.',
   contextRuleSeparateSuggestions: '새 노트 제안은 출처와 분리해 "제안"으로 표시하세요.',
@@ -3558,8 +2656,6 @@ const ko: I18nKeys = {
   contextImplicitFolderDetail: '{name}에서 자동 참조 {count}개',
   contextImplicitFolderNoMatch: '{name}에서 질문과 직접 맞닿는 문서를 찾지 못했습니다.',
   contextImplicitFolderReason: '질문에 언급된 {name} 폴더에서 관련 원문을 직접 확인했습니다.',
-  contextRejectedCandidatesExcluded: '검증 실패 후보 {count}개는 컨텍스트에서 제외했습니다.',
-  contextNoRelevantDocs: '유사도 임계치를 충족하는 관련 문서가 없습니다.',
   contextRagLoadFailed: 'RAG 컨텍스트를 불러오지 못했습니다: {error}',
   contextAutoRagTitle: '관련 노트',
   contextAutoRagReasonNoMentions: '질문과 가까운 vault 문서를 자동으로 검색했습니다.',
@@ -3571,17 +2667,6 @@ const ko: I18nKeys = {
     '명시한 vault 파일/폴더를 기준으로 관련 문서를 함께 검색했습니다.',
   contextAutoRagReasonImplicit: '질문 흐름상 vault 문서를 자동으로 검색했습니다.',
   contextAutoRagReasonDisabled: '자동 RAG가 이 턴에서 비활성화되었습니다.',
-  contextDiagnosticProviderSummary: '{provider} {status}/{readiness} {count}개',
-  contextDiagnosticRerankerSummary: '재정렬 {status} {count}개',
-  contextRerankStatusApplied: '적용됨',
-  contextRerankStatusEmpty: '응답 순서 없음',
-  contextRerankStatusInvalidJson: '응답 형식 불일치',
-  contextRerankStatusError: '실패',
-  contextSearchDiagnostic: '검색 진단: {summary}',
-  contextFileMissing: '파일이 vault에 존재하지 않습니다.',
-  contextFileModified: '파일이 마지막 인덱싱 이후 변경되었습니다.',
-  contextHashChanged: '파일 내용 해시가 마지막 인덱싱 이후 변경되었습니다.',
-  contextLineMismatch: '청크 라인 범위가 현재 파일과 맞지 않습니다.',
   contextPartialBudget: '컨텍스트 예산 때문에 일부만 첨부했습니다.',
   contextFolderNotFound: '폴더를 찾을 수 없습니다.',
   contextFolderAttachedLimited: '최대 {count}개 파일 및 컨텍스트 예산 안에서 첨부했습니다.',
@@ -3597,7 +2682,6 @@ const ko: I18nKeys = {
   contextFolderSearchScopeDetail: '{count}개 문서에서 질문에 필요한 원문 구간을 검색합니다.',
   contextFolderScopePrompt:
     '사용자가 지정한 폴더 검색 범위: {paths}. 볼트 도구의 path에 이 범위를 적용하세요. 범위의 모든 파일을 첨부한 것은 아닙니다. 인용문은 mode=word, match=phrase, field=content로 대소문자를 구분하지 않고 먼저 찾고, 부정 표현을 포함한 질의 변형을 각각 검색하세요. 범위를 확장하려면 사용자 요청에 근거해야 합니다.',
-  vaultResearchScope: '조사 범위: {path}. 아래의 문서 수와 범위 확인은 이 폴더에만 해당합니다.',
   contextFolderPartialBudget: '컨텍스트 예산에 맞춰 폴더 내용 일부만 첨부했습니다.',
   contextFolderPartialReadError: '폴더 파일 {count}개를 읽지 못해 일부만 첨부했습니다.',
   contextMcpDisconnected: '연결되지 않은 MCP 서버입니다.',
@@ -3618,15 +2702,7 @@ const ko: I18nKeys = {
   promptSavedNotice: '프롬프트가 저장되었습니다.',
   promptAppliedToSessionNotice: '"{title}" 프롬프트를 현재 세션에 적용했습니다.',
   promptSetGlobalDefaultNotice: '"{title}" 프롬프트를 전역 기본값으로 지정했습니다.',
-  promptRagStoreMissing:
-    'RAG 벡터 저장소가 초기화되지 않았습니다. RAG 설정과 인덱싱 상태를 확인하세요.',
   generating: '생성 중...',
-  promptNoEmbeddedVaultInfo: '임베딩된 볼트 정보가 없습니다. 먼저 RAG 인덱싱을 실행하세요.',
-  promptEmptyModelResponse: '모델이 빈 프롬프트를 반환했습니다.',
-  vaultBasedPromptTitle: '볼트 기반 프롬프트 - {preset}',
-  customLabel: '사용자 지정',
-  vaultBasedPromptGeneratedNotice: '볼트 기반 시스템 프롬프트를 생성해 보관함에 저장했습니다.',
-  vaultBasedGeneration: '볼트 기반 생성',
   newPromptButton: '새 프롬프트',
   promptEmptyState: '프롬프트가 없습니다.',
   titleLabel: '제목',
@@ -3635,7 +2711,6 @@ const ko: I18nKeys = {
   globalDefault: '전역 기본값',
   setGlobalDefault: '전역 기본으로 지정',
   deleteLabel: '삭제',
-  promptDirectionPlaceholder: '원하는 결과, 독자, 문체, 기간이나 자료 범위 등을 적으세요.',
   promptSourceDefault: '기본',
   promptSourceGenerated: '볼트 생성',
   promptSourceUser: '사용자',
@@ -3697,7 +2772,6 @@ const ko: I18nKeys = {
   searchFilterModifiedMonth: '최근 1개월',
   searchFilterModifiedYear: '최근 1년',
   searchFilterReset: '필터 초기화',
-  searchIndexProgress: '색인 중 · 문서 {completed}/{total}',
   searchIndexEmpty: '색인된 문서가 아직 없습니다.',
   searchStatusReadinessLabel: '검색 준비 상태',
   searchIndexMissing: '색인된 문서가 없어 검색할 수 없습니다. 노트 검색 색인을 먼저 실행하세요.',
@@ -3731,20 +2805,7 @@ const ko: I18nKeys = {
 };
 
 const en: I18nKeys = {
-  answerDiagnosticsSearchFailed: 'Search did not finish. Only recorded results are shown.',
-  answerDiagnosticsProviderSkipped: 'This search step did not run.',
-  answerDiagnosticsProviderFailed: 'This search step did not return a result.',
   answerDiagnosticsTitle: 'Search and token usage',
-  answerDiagnosticsEmbedding: 'Query embedding',
-  answerDiagnosticsBm25: 'BM25 keyword search',
-  answerDiagnosticsVector: 'Vector semantic search',
-  answerDiagnosticsAnn: 'Approximate vector search',
-  answerDiagnosticsStructural: 'Document structure search',
-  answerDiagnosticsReranker: 'Result reranking',
-  answerDiagnosticsSuccess: 'Complete',
-  answerDiagnosticsTimeout: 'Timed out',
-  answerDiagnosticsError: 'Failed',
-  answerDiagnosticsSkipped: 'Skipped',
   answerDiagnosticsInput: 'Input {count}',
   answerDiagnosticsOutput: 'Output {count}',
   answerDiagnosticsTotal: 'Total {count}',
@@ -3757,22 +2818,6 @@ const en: I18nKeys = {
   answerDiagnosticsUsageReported: 'Provider-reported usage for {reported} of {requests} requests.',
   answerDiagnosticsCached: 'Cache read {count} tokens · included in input',
   answerDiagnosticsReasoning: 'Reasoning {count} tokens · included in output',
-  answerDiagnosticsEmbeddingUsageMissing: 'Embedding token usage is not tracked.',
-  answerDiagnosticsSearch: 'Query embedding and search candidates',
-  answerDiagnosticsSearchHelp:
-    'BM25 finds keyword matches; embeddings find semantic matches to the query. The results below are recorded search operations.',
-  answerDiagnosticsSearchMissing:
-    'No search record is available for this answer. This does not establish that no search ran.',
-  answerDiagnosticsSearchNotRun: 'BM25 and embedding search were not run for this response.',
-  answerDiagnosticsQuery: 'Search query: {query}',
-  answerDiagnosticsCandidates: '{count} candidates',
-  answerDiagnosticsDuration: '{count}ms',
-  answerDiagnosticsReturned: '{count} passages returned by this search',
-  answerDiagnosticsCandidate: 'Search candidate',
-  answerDiagnosticsVectorScore: 'Vector {score}',
-  answerDiagnosticsBm25Score: 'BM25 {score}',
-  answerDiagnosticsScoreHelp:
-    'BM25 and vector scores use different scales and are not answer accuracy probabilities. A search candidate does not establish source verification or citation in the answer.',
   answerDiagnosticsSources: 'Source verification',
   answerDiagnosticsSourcesMissing: 'No sources were recorded.',
   answerDiagnosticsAnswer: 'Check answer sources',
@@ -3858,9 +2903,6 @@ const en: I18nKeys = {
   settingsServerNameExists: 'A server with this name already exists. Choose another name.',
   settingsKeepDraft: 'Update draft',
   settingsDiscardChanges: 'Discard changes',
-  settingsAutoMergeLabel: 'Automatic merge threshold',
-  settingsPendingMergeLabel: 'Review threshold',
-  settingsSearchTuningTitle: 'Advanced search settings',
   settingsExcludePathMissing: 'Not in this vault yet · excluded when the path exists.',
   settingsChatAdvancedTitle: 'Advanced response settings',
   settingsResetPromptConfirm:
@@ -3877,19 +2919,15 @@ const en: I18nKeys = {
   settingsChatFolderError: 'Enter a vault folder path. A note file path cannot be used.',
   settingsPresetPreview: 'Preview prompt',
   // General
-  autoSaveSettings: 'Auto-save settings',
-  autoSaveSettingsDesc: 'Automatically save settings after changes (reduces disk I/O)',
   autoSaveDelay: 'Settings auto-save delay',
   autoSaveDelayDesc:
     'Milliseconds to wait after changing a setting value before auto-saving (0–5000 ms)',
   autoSaveSuccessNotice: 'Settings auto-saved.',
-  autoSaveMcpFailedNotice: 'Settings were saved, but {count} MCP server reconnects failed.',
   autoSaveFailedNotice: 'Settings auto-save failed: {message}',
   autoSaveUnknownError: 'Unknown error',
   delayMs: 'ms',
   defaultModel: 'Default Model',
   defaultModelDesc: 'Default model for chat and commands',
-  refreshModelList: 'Refresh model list',
   refreshing: 'Refreshing...',
   refreshComplete: 'Refresh complete',
   actionCompletedNotice: 'Completed.',
@@ -3985,51 +3023,17 @@ const en: I18nKeys = {
   advancedPluginAwareOnDetail:
     'Plugin questions retrieve documentation before answering. A Context7 connection is required.',
   advancedPluginAwareOffDetail: 'New requests do not include active plugin information.',
-  loggingMinLevel: 'Minimum log level',
-  loggingMirrorConsole: 'Mirror to console',
-  loggingMaxEntries: 'Retained log entries',
-  loggingViewerTitle: 'Diagnostic logs',
-  loggingViewerDesc:
-    'Inspect plugin runtime, RAG, MCP, and embedding errors inside Agent Diagnostics.',
-  loggingCopyVisible: 'Copy visible logs',
-  loggingClear: 'Clear logs',
-  loggingFilterLevel: 'Level',
-  loggingFilterAllLevels: 'All',
-  loggingFilterSource: 'Source',
-  loggingFilterSourcePlaceholder: 'e.g. embedding, rag, mcp',
-  loggingVisibleCount: 'Showing {count}',
-  loggingEmpty: 'No logs to show.',
-  loggingCopied: 'Logs copied.',
-  loggingCopyFailed: 'Failed to copy logs: {message}',
   chatDebugTraceToggle: 'Write debug trace into chat files',
   chatDebugTraceToggleDesc:
-    'Saves a JSON trace of the input, retrieval candidates and ranks, provider diagnostics, tool calls, embedding config, usage, and citations with each answer. Release builds hide this option.',
+    'Saves a JSON trace of the input, retrieval candidates and ranks, provider diagnostics, tool calls, usage, and citations with each answer. Release builds hide this option.',
 
   // Providers
   apiKey: 'API Key',
   baseUrl: 'Base URL',
-  validateApiKey: 'Validate API Key',
   valid: 'Valid!',
-  modelsFound: 'models found.',
   invalid: 'Invalid:',
   error: 'Error:',
-  noModelsFound: 'No models found.',
   enabled: 'Enabled',
-  providerCapabilityToolCalling: 'Tool calling support',
-  providerCapabilityToolCallingDesc:
-    'Enable only when this custom OpenAI-compatible endpoint reliably supports tool schemas and tool call deltas.',
-  providerCapabilityReasoning: 'Reasoning/thinking display support',
-  providerCapabilityReasoningDesc:
-    'Enable only when the provider explicitly emits reasoning or thinking fields.',
-  providerCapabilityLiveStreaming: 'Live streaming support',
-  providerCapabilityLiveStreamingDesc:
-    'Enable only for endpoints that deliver tokens live. requestUrl paths are usually buffered.',
-  providerCapabilityNativeAbort: 'Native abort support',
-  providerCapabilityNativeAbortDesc:
-    'Enable when AbortSignal can actually cancel the request. requestUrl is best-effort.',
-  providerCapabilityMaxToolRounds: 'Max tool rounds',
-  providerCapabilityMaxToolRoundsDesc:
-    'Maximum tool-loop rounds allowed for one answer. It is capped at 20 for safety; keep 0 when tool calling is disabled.',
   providerCapabilityBufferedNoTools: 'buffered · tools off',
   providerCapabilityBuffered: 'buffered',
   providerCapabilityNoTools: 'tools off',
@@ -4041,14 +3045,10 @@ const en: I18nKeys = {
   providerWaitBufferedDetail:
     'The completed response will appear at once without live tokens. Cancel may not immediately stop a request that is already in progress at the provider.',
   providerWaitElapsedSeconds: '{seconds}s',
-  reasoningProvidedLabel: 'Provider-emitted thinking',
   chatRecoveryRetrySameContext: 'Retry with same context',
   chatRecoverySwitchProvider: 'Continue with another connection',
   chatRecoveryReconnectMcp: 'Reconnect MCP',
-  chatRecoveryEditToolArgs: 'Edit tool args',
-  chatRecoverySkipFailedTool: 'Skip failed tool',
   chatRecoverySendWithoutRag: 'Send without RAG',
-  chatRecoverySendWithoutSourceValidation: 'Send without source validation',
   chatRecoveryCopyDebug: 'Copy debug',
   chatRecoveryNoAlternativeProvider: 'No other connection is available. Check the model selector.',
   chatRecoveryContinuingWithProvider: 'Continuing with {provider}.',
@@ -4072,26 +3072,14 @@ const en: I18nKeys = {
   turnStageError: 'Error',
 
   // RAG
-  embeddingProvider: 'Embedding Provider',
-  embeddingModel: 'Embedding Model',
   save: 'Save',
   cancel: 'Cancel',
   confirmLabel: 'Confirm',
   testConnection: 'Test Connection',
   testing: '🔄 Testing...',
-  connectionSuccess: 'Connection successful!',
-  connectionFailed: 'Connection failed',
-  connectionError: 'Error occurred',
 
   // RAG Stats
-  indexStats: 'Index Statistics',
   totalFiles: 'Total Files',
-  totalFilesDesc: 'Files currently eligible for RAG',
-  indexedFiles: 'Indexed',
-  indexedFilesDesc: 'Files with embeddings',
-  pendingFiles: 'Pending',
-  pendingFilesDesc: 'Files not yet indexed',
-  totalVectors: 'Synchronized Vectors',
   targetFileTypes: 'Target File Types',
   targetFileTypesDesc:
     'Counts show candidates after exclusions, not successful extractions. Files with unknown or no extensions qualify if their bytes decode as plain text. The 13 structured formats are PDF (page text and OCR), EPUB (book text), DOCX, DOTX, ODT and HWPX (document text), PPTX, POTX, PPSX and ODP (slides), and XLSX, XLTX and ODS (sheets and cells). If only some pages or metadata are available, the full text is not searchable.',
@@ -4101,36 +3089,12 @@ const en: I18nKeys = {
   addExcludeExtension: 'Add to excluded extensions',
   addExcludeExtensionDone: 'Added to excluded extensions',
   refresh: 'Refresh',
-  loadStatsFailed: 'Unable to load statistics.',
-  enableProviderFirst: 'Please enable "{provider}" in the Providers tab.',
-  enterApiKeyFirst: 'Please enter the API Key for "{provider}" in the Providers tab.',
-  selectAndSaveModel:
-    'Embedding model not selected. Please select a model in the Embedding Provider section and click "Save".',
-  enterModelId: 'Please enter the embedding model ID and click "Save".',
-  connectionFailedGeneric:
-    'Failed to connect to provider "{provider}" ({model}). Please check Base URL or API Key.',
   validationUnknownProvider: 'This provider is not supported.',
 
   // RAG Controls
-  reindexAll: 'Reindex All',
-  confirmClear: 'Delete all embedding data? This cannot be undone.',
-  clearSuccess: 'All embedding data has been cleared.',
-  clearFailed: 'Clear failed',
-  indexerNotInit: 'RAG indexer is not initialized.',
-  indexingStarted: 'Indexing pending files...',
-  indexingFailed: 'Indexing failed',
   reindexingStarted: 'Reindexing all...',
-  autoUpdateIndexingStarted: 'Auto-indexing started...',
-  autoUpdateIndexingDone: 'files auto-indexed',
-  autoUpdateIndexingFailed: 'Auto-indexing failed',
 
   // RAG Options
-  autoUpdate: 'Auto Update',
-  autoUpdateDesc:
-    'Periodically reconcile missing or changed files. Live file-change detection continues independently.',
-  autoUpdateInterval: 'Auto-update Interval',
-  autoUpdateIntervalDesc: 'Automatic indexing interval (1–99 minutes, integer)',
-  intervalMinutes: 'minutes',
   excludePaths: 'Exclude Paths',
   frontmatterExclusions: 'Documents excluded by YAML',
   cmdToggleDocumentExclusion: 'Toggle search exclusion for current document',
@@ -4143,15 +3107,15 @@ const en: I18nKeys = {
   documentExclusionHotkeyUnset: 'Not assigned',
   documentExclusionHotkeyUnavailable: 'Hotkey settings are unavailable.',
   frontmatterExclusionsDesc:
-    'A superpower-inside-exclude property in the YAML at the top of a document excludes it from embeddings, BM25, RAG, and built-in vault tools. Only false is exempt, with or without quotes. Remove the property or use the command below to clear YAML exclusion. Other exclusions, such as paths and extensions, still apply.',
+    'A superpower-inside-exclude property in the YAML at the top of a document excludes it from the search index and built-in vault tools. Only false is exempt, with or without quotes. Remove the property or use the command below to clear YAML exclusion. Other exclusions, such as paths and extensions, still apply.',
   frontmatterExclusionsEmpty: 'No documents excluded by YAML.',
   frontmatterExclusionsLoading: 'Checking document YAML.',
   frontmatterExclusionsError: 'Could not load the excluded document list.',
   excludePathsDesc:
-    'Manage folders or path patterns shared by the embedding, BM25, and built-in vault tool exclusions.',
+    'Manage folders or path patterns shared by the search index and built-in vault tool exclusions.',
   excludeExts: 'Exclude Extensions',
   excludeExtsDesc:
-    'Manage file extensions excluded from embedding, BM25, automatic search, and listing. Files you reference directly are still read.',
+    'Manage file extensions excluded from the search index, automatic search, and listing. Files you reference directly are still read.',
   excludeListAdd: 'Add',
   excludeListRemove: 'Remove',
   excludeListEmpty: 'No items registered.',
@@ -4170,7 +3134,7 @@ const en: I18nKeys = {
   excludePopoverStatDocuments: 'Excluded documents',
   excludePopoverStatSize: 'Total size',
   excludePopoverStatModified: 'Last modified',
-  excludePopoverNote: 'Counted for embeddings and BM25; this path is excluded from both.',
+  excludePopoverNote: 'Counted for the search index; this path is excluded from search.',
   excludePathPlaceholder: 'e.g. Archive or **/drafts',
   excludeExtPlaceholder: 'e.g. log or .csv',
   excludeInputEmpty: 'Enter a value.',
@@ -4179,24 +3143,16 @@ const en: I18nKeys = {
   excludeInputComma: 'Add one item at a time instead of using commas.',
   excludePathBackslash: 'Use / as the path separator.',
   excludePathLeadingSlash: 'Enter a vault-relative path without a leading /.',
-  excludePathMissingWarning:
-    'No files or folders loaded by Obsidian match this rule. Hidden paths may not be visible. The rule also applies to future files.',
   excludeExtLeadingDot: 'The leading dot will be removed.',
   excludeExtInvalid: 'Use only letters, numbers, hyphens, or underscores.',
   excludeExtProtectedDocument:
     'Markdown document extensions cannot be excluded. Exclude the problematic file or folder by path instead.',
   excludeChatFolder: 'Exclude Chat Folder from RAG',
-  excludeChatFolderDesc: 'Exclude the chat save folder from the searchable file scope.',
-  chunkSize: 'Chunk Size',
   minScore: 'Minimum Relevance Score',
   searchQualityDefault: 'Default: {value}',
   searchQualityResetDesc: 'Restore the minimum relevance score to its default.',
   minScoreDesc:
     'Filter out combined search results below this threshold (0–1). Lower values include more results but may reduce quality.',
-  enableBM25: 'Enable BM25 Keyword Search',
-  enableBM25Desc:
-    'Use hybrid search when embeddings are ready, or continue with keyword-only search when they are unavailable.',
-  bm25Weight: 'BM25 Weight',
 
   // RAG Dashboard
   ragStatusTotalDocs: 'Total Documents',
@@ -4205,32 +3161,16 @@ const en: I18nKeys = {
   ragStatusSectionDescription: 'See search readiness and the one action that matters now.',
   ragFoundationTitle: 'Search foundation',
   ragFoundationDescription: 'Review eligible file types and excluded folders and extensions.',
-  ragOverviewTitle: 'Standard search',
   ragOverviewReady: 'Up to date',
-  ragOverviewFixEmbedding: 'Choose embedding model',
   ragOverviewCheckProvider: 'Review provider',
 
   // RAG Buttons
-  btnUpdatePending: 'Update Pending',
-  btnCancelIndexing: 'Cancel Indexing',
-  btnResumeIndexing: 'Resume Now',
 
   // RAG Filter
-  filterAll: 'All',
-  filterMissing: 'Missing',
-  filterStale: 'Stale',
-  filterUnknown: 'Unknown',
-  loadMore: 'Load 10 More',
-  loadAll: 'Load All',
 
   // RAG Batch
-  batchAddExclude: 'Add Selected to Exclusions',
-  selectAll: 'Select All',
-  deselectAll: 'Deselect All',
 
   // Connection Badge
-  connectionConnected: 'Connected ({count} models)',
-  connectionTesting: 'Testing...',
 
   // Progress
 
@@ -4267,18 +3207,14 @@ const en: I18nKeys = {
   mcpToolExecutionAlwaysManual: 'Always require approval',
   mcpToolExecutionAlwaysAuto: 'Always auto-run',
   resetToDefault: 'Reset to Default',
-  chatClear: 'Clear Chat',
   chatScrollToBottom: 'Latest answer',
   chatTyping: 'AI is thinking...',
   copyCode: 'Copy',
   copied: 'Copied',
   toolResult: 'Tool Result',
-  executeTool: 'Execute',
   toolArgs: 'Arguments',
   selectTool: 'Select Tool',
-  noToolsAvailable: 'No MCP tools available.',
   messageUser: 'You',
-  messageAssistant: 'AI',
   assistantDisplayName: 'Superpower Inside',
   messageSystem: 'System',
   messageTool: 'Tool',
@@ -4286,12 +3222,7 @@ const en: I18nKeys = {
   timestampMinutesAgo: '{count}m ago',
   timestampHoursAgo: '{count}h ago',
   timestampDaysAgo: '{count}d ago',
-  sessionPromptModified: 'modified',
   mcpToolRunning: 'Running tool...',
-  mcpToolSuccess: 'Tool executed successfully',
-  mcpToolError: 'Tool execution failed',
-  mcpToolValidationError: 'Invalid input value.',
-  mcpToolInvalidField: 'Field "{field}" has an invalid value. {detail}',
   mcpMentionServers: 'Tools',
   mcpMentionFiles: 'Vault Files',
   mcpMentionFolders: 'Folders',
@@ -4302,7 +3233,6 @@ const en: I18nKeys = {
   assistantResponseWorkTab: 'Work log',
   assistantResponseSourcesTab: 'Sources',
   assistantResponseSourcesTabCount: 'Sources {count}',
-  assistantResponseEvidenceSummary: 'Checked against {count} sources',
   assistantResponseMoreActions: 'More actions',
   assistantResponseCollapse: 'Collapse response',
   assistantResponseExpand: 'Expand response',
@@ -4311,21 +3241,11 @@ const en: I18nKeys = {
   mcpMentionOnlyDesc:
     'When you mention servers, only those servers are offered to the model and their use is required. Off by default: a mention suggests a server, while every connected server stays available.',
   modelSelector: 'Model',
-  mcpRefresh: 'Refresh',
   mcpReconnect: 'Reconnect',
   mcpRefreshing: 'Reconnecting...',
-  mcpConnecting: 'Connecting MCP...',
   mcpPartialError: 'Some MCP servers failed',
   mcpNoActiveServers: 'No active MCP servers',
-  mcpActiveServers: 'Active {count} / Total {total}',
-  quickPresetGeneral: 'General',
-  quickPresetCodeReview: 'Code Review',
-  quickPresetTranslate: 'Translate',
-  quickPresetSummarize: 'Summarize',
-  chatMcpReconnectFailedNotice: 'MCP reconnect failed for {count} servers',
-  chatMcpReconnectCompleteNotice: 'MCP servers reconnected.',
   chatSearchButton: 'Search',
-  chatMessageSearchAria: 'Search messages',
   chatInputPlaceholder: 'Ask what you want to know from your notes',
   chatMessageSearchPrompt: 'Enter message text to search for.',
   chatFolderMentionChip: 'Folder {name}',
@@ -4369,7 +3289,6 @@ const en: I18nKeys = {
   chatReadinessRagNotReady: 'Search not ready',
   chatReadinessRagNotReadyDetail:
     'The search engine or keyword index is not ready, so some documents may not be searched and answers may take longer.',
-  chatReadinessPrepareDocuments: 'Prepare documents',
   chatReadinessSelectModelAction: 'Select model',
   chatReadinessConfigureProviderAction: 'Set up AI connection',
   chatEmptyStateTitle: 'Find it in your notes. Take your understanding further.',
@@ -4377,20 +3296,10 @@ const en: I18nKeys = {
     'Ask what you want to understand. Relevant material is checked within your search settings and permissions.',
   chatEmptyStatePromptSummary: 'Summarize the main themes in this vault with evidence',
   chatEmptyStatePromptConnections: 'Find documents related to my recent notes',
-  chatReadinessMcpPartial: 'Some MCP connections need attention',
-  chatReadinessSaveFolderMissing: 'No save folder',
   chatReadinessReady: 'Chat is ready',
-  chatReadinessBlocked: 'Provider setup required',
   chatReadinessDegraded: 'Some features need attention',
   composerDraftRestoredNotice: 'The send did not finish, so the draft was restored.',
   chatToolMentionChip: 'Tool {name}',
-  contextAttachmentAttached: 'Included',
-  contextAttachmentPartial: 'Partially included',
-  contextAttachmentMissing: 'Missing',
-  contextAttachmentError: 'Error',
-  contextAttachmentLowRelevance: 'Low relevance',
-  contextAttachmentExcluded: 'Excluded',
-  contextAttachmentChars: '{count} chars',
   contextNoteSingular: 'note',
   contextNotePlural: 'notes',
   contextItemSingular: 'item',
@@ -4411,9 +3320,7 @@ const en: I18nKeys = {
   contextChipDetailShortened: 'Only the part that fit was included.',
   contextBudgetItemsPrepared: '{count} context {itemLabel} prepared',
   contextBudgetItemsLeftOut: '{count} {itemLabel} left out',
-  contextBudgetUsage: 'Context {used}/{max} chars',
   contextBudgetTruncated: 'Some material was shortened.',
-  contextBudgetIncludedExcluded: 'Included {included} · excluded {excluded}',
   dataBoundaryTitle: 'What this answer used',
   dataBoundaryProvider: 'Sent to',
   dataBoundaryMcp: 'Tools contacted',
@@ -4430,7 +3337,6 @@ const en: I18nKeys = {
   dataBoundaryResearchDocumentSingular: 'Evidence from {count} locally selected document',
   dataBoundaryDraftStore: 'Draft and source state',
   dataBoundarySourceCardState: 'Source state',
-  dataBoundaryExcludedAttachmentNote: '{count} items were left out and were not sent.',
   dataBoundaryExcludedAttachmentNoteSingular: '{count} item was left out and was not sent.',
   dataBoundaryExcludedAttachmentNotePlural: '{count} items were left out and were not sent.',
   sourceStatusVerified: 'Checked',
@@ -4445,10 +3351,7 @@ const en: I18nKeys = {
   sourcePreviewTruncated: 'preview shortened',
   sourceReasonStrongStructural: 'strong relationship match',
   sourceReasonStructural: 'relationship match',
-  sourceReasonKeywordVector: 'strong text match',
   sourceReasonKeyword: 'keyword match',
-  sourceReasonVector: 'semantic match',
-  sourceReasonHybrid: 'combined match',
   citationMarkerAria: 'Jump to source {id}',
   variantCompareTitle: 'Compare answer variants',
   variantCompareActive: 'Selected',
@@ -4531,31 +3434,12 @@ const en: I18nKeys = {
   nativeVaultListFailed: 'The vault document list could not be calculated.',
   nativeVaultStatsFailed: 'Vault statistics could not be calculated.',
   nativeVaultSearchScopeFailed: 'The vault search scope could not be calculated.',
-  vaultResearchListStalled: 'Vault list pagination did not advance.',
-  vaultResearchBatchPlanFailed: 'The selected-evidence analysis batches could not be calculated.',
-  vaultResearchEmptySummary: 'The Research Agent returned an empty summary.',
-  vaultResearchInvalidListResult: 'The vault list result has an invalid format.',
-  vaultResearchInvalidListItem: 'The vault list contains an invalid document item.',
-  vaultResearchInvalidListPage: 'The vault list pagination data is invalid.',
-  vaultResearchInvalidReadResult: 'The vault read result has an invalid format.',
-  vaultResearchCancelled: 'The Research Agent run was cancelled.',
-  vaultResearchCoverageWarning:
-    '⚠️ Read {processed} of {total} documents. {failed} documents could not be read and were omitted from the answer below.',
-  vaultResearchCoverageComplete:
-    'Locally screened {total} vault documents and analyzed evidence from {selected} selected documents.',
-  vaultResearchCoverageLimited:
-    'Locally screened {screened} of {total} vault documents and analyzed evidence from {selected} selected documents. Coverage or transfer limits prevent an exhaustive conclusion.',
-  vaultResearchNoMatchingEvidence:
-    'No vault evidence directly matching the current question was found. Checked terms: {terms}',
-  vaultResearchEvidenceInconclusive:
-    'Coverage or transfer limits prevented the evidence review from completing.',
   vaultResearchAnswerClaimsRemoved: 'Claims beyond the verified scope were omitted.',
   vaultResearchAnswerContractFallback:
     'The analysis still exceeded the verified coverage, so the unsupported conclusion was not shown.',
   vaultReviewScopeChanged:
     'The search state or settings changed during review. The previous results were not used. Retry with the current scope.',
   vaultResearchContractUnavailable: 'The vault research coverage contract could not be calculated.',
-  vaultResearchFailurePlanFailed: 'The Research Agent retry policy could not be calculated.',
   toolLoopPolicyUnavailable: 'The repeated tool-call policy could not be calculated.',
   repeatedToolCallBlocked: 'This call was stopped because the same tool and arguments repeated.',
   nativeVaultSearchLimitReached:
@@ -4594,7 +3478,6 @@ const en: I18nKeys = {
   sourceInsertBlock: '\n> Source: {link}\n> {preview}\n',
   messageCopyAction: 'Copy',
   messageRetryAction: 'Regenerate',
-  messageInsertIntoNoteAction: 'Insert into note',
   messageNewNoteAction: 'Save as note',
   messageBranchAction: 'Branch',
   messageEditAndSendAction: 'Edit and send',
@@ -4623,30 +3506,20 @@ const en: I18nKeys = {
   providerPathRequiredSuffix: ' path must be set first.',
   defaultModelMissingNotice: 'No default model is configured. Select a model in the settings tab.',
   chatProviderInitializationFailed: 'Could not start the selected chat model: {message}',
-  modelSettingInvalid: 'The model setting format is invalid.',
-  customModelSettingInvalid: 'The custom model setting format is invalid.',
-  customProviderDisabled: 'The custom provider is not enabled.',
   noActiveProviderNotice: 'No LLM provider is enabled. Enable a provider in settings.',
   mcpRetryToolUseNotice: '🔄 @{servers} did not call tools, retrying...',
   mcpRetryNoToolUseNotice: '⚠️ @{servers} — retried, but no tool was called.',
   agentRequiredToolMissing:
     'The required evidence tool was not called after two attempts, so an unverified answer was not shown. Please try again.',
   mcpApprovalRequiredNotice: 'Some MCP tools require the “Approve run” button in the message.',
-  llmApiError: 'LLM API error: {detail}',
   stopButton: 'Stop',
   stopAllButton: 'Stop all',
   chatRunActive: 'Working on your answer',
-  assistantQuestionProviderContent: 'Question: {prompt}\n{choices}',
   mcpToolFinalAnswerMissing:
     'MCP tool results were received, but the model did not produce a final answer. Review the tool results below and try again.',
   cancelledLabel: 'Cancelled',
   tooManyToolCalls: 'Tool calls repeated too many times.',
   mcpResultMessageMissing: 'Could not find the chat message to apply MCP results to: {messageId}',
-  customProviderNotFound: 'Custom provider not found.',
-  validationNeedsNumber: 'A numeric value is required.',
-  validationMinValue: 'Must be at least {minimum}.',
-  validationMaxValue: 'Must be at most {maximum}.',
-  validationRequiredValue: 'This field is required.',
   mcpValidationSchemaFailed:
     'Input did not pass schema validation. Check required fields and value formats.',
   mcpValidationRequiredMissing: 'Required input is missing. Fill in all required fields.',
@@ -4671,13 +3544,11 @@ const en: I18nKeys = {
   chatRenameSession: 'Rename Session',
   chatDeleteSession: 'Delete Session',
   chatDeleteConfirm: 'Are you sure you want to delete this session?',
-  chatLoadSession: 'Load Session',
   chatAutoSave: 'Automatically save conversations as notes',
   chatAutoSaveDesc: 'Automatically save conversation content',
   chatAutoSaveDelay: 'Auto-save delay (ms)',
   chatAutoSaveDelayDesc: 'Delay before saving after last message',
   chatNoSavedSessions: 'No saved sessions',
-  chatUnsavedChanges: 'Unsaved changes',
   chatGroupToday: 'Today',
   chatGroupYesterday: 'Yesterday',
   chatGroupThisWeek: 'This Week',
@@ -4688,7 +3559,6 @@ const en: I18nKeys = {
   chatCurrentSession: 'Current',
   chatSessionCount: '{count} sessions',
   chatMessageUnit: ' messages',
-  chatDaysAgo: '{count}d ago',
   chatSessionRenamedNotice: 'Renamed the session.',
   chatSessionRenameFailedNotice: 'Failed to rename session: {message}',
   chatSessionRenameNoChangeNotice: 'The session name was not changed.',
@@ -4696,175 +3566,27 @@ const en: I18nKeys = {
   chatSessionDeletedNotice: 'Deleted the session.',
   chatSessionDeleteFailedNotice: 'Failed to delete session: {message}',
 
-  settingsAuto001: 'Most widely used default model. Strong balance between performance and cost.',
-  settingsAuto002: 'Highest performance model. Strong for multilingual and complex context.',
-  settingsAuto003: 'Via OpenRouter. Same quality, uses an OpenRouter API key.',
-  settingsAuto004: 'Optimized for multilingual use including Korean. 8K context.',
-  settingsAuto005: 'Supports 32K context. Suitable for long documents.',
-  settingsAuto006:
-    'Bundled on-device WASM embedding model. Runs on CPU without an API key or local server.',
-  settingsAuto007:
-    'Embedding setting changes were cancelled. Unsaved changes are discarded when closing the settings tab.',
   settingsAuto008: 'No model selected',
   settingsAuto022: '{v0} items',
-  settingsAuto024:
-    'Manage LLM providers for chat and command execution. Check enablement, model selection, and connection validation per provider.',
-  settingsAuto025: '{v0} configured',
-  settingsAuto026: 'Advanced diagnostics and tuning',
   settingsAuto027: 'Note search status',
   settingsAuto028: 'Calculating status...',
-  settingsAuto033: 'No files are eligible for RAG indexing.',
   settingsAuto075: 'Calculating file types...',
   settingsAuto076: 'Failed to load file types: {v0}',
   settingsAuto077: 'Indexing',
   settingsAuto078: 'Idle',
-  settingsAuto079: 'Indexing: {v0}, queued {v1}',
-  settingsAuto080: '{v0} documents, {v1} vectors',
-  settingsAuto081: 'Search model',
-  settingsAuto082:
-    'API keys use values configured in the Providers tab. Select only the embedding-specific model here.',
-  settingsAuto083:
-    'Click Apply to save the model change. Existing search data is retained; reindex to use the new model for all data.',
-  settingsAuto084: 'Select the provider to use for embeddings',
-  settingsAuto085: 'Enter the embedding model ID directly',
-  settingsAuto086: 'Example: my-custom-model',
-  settingsAuto087: 'Select the embedding model to use',
-  settingsAuto088: 'Apply',
-  settingsAuto089: 'Saving...',
-  settingsAuto090: 'Embedding settings saved.',
-  settingsAuto091: 'Failed to save embedding settings: {v0}',
-  settingsAuto092: 'Cancel',
-  settingsAuto093: 'Embedding setting changes were cancelled.',
-  settingsAuto094: 'Test connection',
-  settingsAuto095:
-    'Only fetches the model/tag list. It does not send an embedding generation request.',
-  settingsAuto096: 'Connection successful. Found {v0} models.',
-  settingsAuto097: 'Connection failed: {v0}',
   settingsAuto098: 'Error: {v0}',
-  settingsAuto099: 'Test embedding generation',
-  settingsAuto100:
-    'Sends a real minimal request with the selected embedding model. Charges may apply depending on provider.',
-  settingsAuto101: 'Embedding generation successful: {v0}',
-  settingsAuto102: 'Embedding generation failed: {v0}',
-  settingsAuto103: 'Index statistics',
-  settingsAuto104: 'Unable to load statistics.',
-  settingsAuto105: 'RAG indexer is not initialized.',
-  settingsAuto106: 'Total documents',
-  settingsAuto107: 'RAG target files',
-  settingsAuto108: 'Healthy',
-  settingsAuto109: 'Documents whose vectors are currently up to date',
-  settingsAuto110: 'Update required',
-  settingsAuto111: 'Not indexed/modified/needs checking',
-  settingsAuto112: 'Synchronized vectors',
-  settingsAuto113: 'Embedding vectors synchronized with documents by file mtime and size',
   settingsAuto114: '{v0} · {v1} items',
   settingsAuto115: 'Current status: {v0}',
-  settingsAuto116: 'Current status: {v0} · last calculated: {v1}',
-  settingsAuto117: 'Last calculated: {v0}',
-  settingsAuto118: 'Current status',
-  settingsAuto119: 'Required work',
-  settingsAuto120: 'Periodic search data checks',
-  settingsAuto121: 'Embedding: {v0} / {v1}',
-  settingsAuto122: 'Not set',
-  settingsAuto123: 'Storage: {v0}',
-  settingsAuto124: 'Performance guard: {v0}',
-  settingsAuto125: 'Check running indexing',
-  settingsAuto126: 'Resume in about {v0} seconds',
-  settingsAuto127: 'Start update',
-  settingsAuto128: 'Full reindex if needed',
-  settingsAuto129: 'No RAG target documents',
-  settingsAuto130:
-    'Indexing is running. You can stop it if it takes too long or Obsidian becomes slow.',
-  settingsAuto131: 'Paused briefly by the performance guard. Reason: {v0}',
-  settingsAuto132: 'Slow indexing detected',
-  settingsAuto133:
-    '{v0} documents are not reflected in search quality. Run update required documents.',
-  settingsAuto134:
-    'The current index is up to date. Full reindex is only needed if the model or storage changed.',
-  settingsAuto135:
-    'There are no RAG target documents with the current settings. Check exclusion paths or file types.',
-  settingsAuto136: 'Off',
-  settingsAuto137: 'On · {v0}',
-  settingsAuto138: 'On',
-  settingsAuto139: 'Next auto update: {v0}',
-  settingsAuto140: 'Last auto update: {v0} documents, {v1} vectors',
-  settingsAuto141: 'Recently skipped: {v0}',
-  settingsAuto142: 'No status',
-  settingsAuto143: 'Idle · about {v0} seconds remaining',
-  settingsAuto144: 'Throttling · batch {v0}, wait {v1}ms',
-  settingsAuto145: 'Normal · batch {v0}, wait {v1}ms',
-  settingsAuto146: 'Checking document status...',
-  settingsAuto147: 'Cannot calculate the document list because the RAG indexer is not initialized.',
-  settingsAuto148: 'No documents need updating.',
-  settingsAuto149: 'Documents needing update',
-  settingsAuto150: 'Failed to load document status: {v0}',
-  settingsAuto151:
-    '{v0} documents need updating. Missing {v1}, stale {v2}, unknown {v3}. Showing at most 10 below.',
-  settingsAuto152: 'Missing',
-  settingsAuto153: 'Modified',
-  settingsAuto154: 'Needs checking',
-  settingsAuto155: 'Enable "{v0}" in the Providers tab first.',
-  settingsAuto156: 'Enter the "{v0}" API Key in the Providers tab.',
-  settingsAuto157: 'Select and save an embedding model.',
-  settingsAuto158: 'Turn on the Enabled toggle for "{v0}" in the Providers tab.',
-  settingsAuto159: 'Enter the API Key for "{v0}" in the Providers tab.',
-  settingsAuto160:
-    'No embedding model is selected. Select a model in the Embedding Provider section and click "Save".',
-  settingsAuto161: 'Enter the embedding model ID directly and click "Save".',
-  settingsAuto162: 'Failed to connect provider "{v0}" ({v1}). Check Base URL or API Key.',
-  settingsAuto163: 'Run required actions',
   settingsAuto164: 'RAG indexer is not initialized. ',
-  settingsAuto165: 'Starting update for {v0} documents...',
-  settingsAuto166: 'Updated {v0} documents, skipped {v1}.',
-  settingsAuto167: 'Indexing was stopped.',
-  settingsAuto168: 'Indexing failed: {v0}',
   settingsAuto169: 'Reindex all',
   settingsAuto170: 'Starting full reindex...',
   settingsAuto171: 'Reindexed {v0} files',
   settingsAuto172: 'Reindexing failed: {v0}',
-  settingsAuto173: 'Stop indexing',
-  settingsAuto175: 'Checking button state...',
-  settingsAuto176: 'Reset embedding data',
-  settingsAuto177: 'Delete all embedding data? This cannot be undone.',
-  settingsAuto178: 'All embedding data has been reset.',
-  settingsAuto179: 'Reset failed: {v0}',
-  settingsAuto180: 'Select an action to run.',
   settingsAuto181: 'Core indexing exclusions',
-  settingsAuto182: 'Auto-update and performance tuning',
-  settingsAuto183:
-    'Note changes are detected automatically. Periodic checks find any missed changes.',
-  settingsAuto184: 'Performance tuning',
-  settingsAuto185:
-    'Defaults are applied automatically for the embedding provider; adjust manually only when needed.',
-  settingsAuto186: 'Automatic',
-  settingsAuto187: 'Manual',
-  settingsAuto188: 'Request pacing and throughput are adjusted automatically in the background.',
-  settingsAuto189: 'Performance guard',
-  settingsAuto190:
-    'Automatically adjusts batch size and wait time if Obsidian becomes slow during indexing.',
-  settingsAuto191: 'Embedding batch size',
-  settingsAuto192:
-    'Number of chunks to send in one embedding request. 1 is recommended for local Ollama models.',
-  settingsAuto193: 'Wait between batches (ms)',
-  settingsAuto194: 'Gives the main thread time to rest between consecutive indexing batches.',
-  settingsAuto195: 'Slowdown detection thresholds',
-  settingsAuto196:
-    'Starts automatic mitigation based on event loop delay (ms) and batch processing time (ms).',
-  settingsAuto197: 'Vector store type',
   settingsAuto198: 'Search quality tuning',
-  settingsAuto199: 'Manage chat session save location and auto-save behavior.',
-  settingsAuto200: 'System prompt',
-  settingsAuto201: 'Manage the global default prompt and quick presets.',
-  settingsAuto202: 'MCP tool execution',
-  settingsAuto203: 'Adjust retry policy for mentioned MCP servers and tool calls.',
   settingsAuto219: 'The {v0} preset was saved to the library and applied as the global default.',
   settingsAuto220: 'System prompt was reset.',
-  settingsAuto221: 'Connection status',
-  settingsAuto222: 'Check and reconnect active MCP server connection status.',
-  settingsAuto223: 'Edit servers as standard mcpServers JSON. Valid JSON is saved automatically.',
   settingsAuto224: 'Automatic MCP PATH lookup is available only in the Obsidian desktop app.',
-  settingsAuto225: 'Saved, but {v0} server connections failed',
-  settingsAuto226: 'Settings were saved, but {v0} server connections failed',
   settingsAuto227: 'MCP connection error:\n{v0}',
   settingsAuto228: 'JSON format error',
   settingsAuto229:
@@ -4885,37 +3607,12 @@ const en: I18nKeys = {
   settingsAuto240: 'JSON syntax error',
   settingsAuto241:
     'JSON syntax error: {v0}\n\nCheck:\n• no comma after the last property\n• quotation marks are paired\n• braces ({}) and brackets ([]) are paired',
-  settingsAuto242: 'Plugin-aware generation',
-  settingsAuto243:
-    'Includes active plugin information in LLM prompts to improve Obsidian syntax compatibility.',
   settingsAuto244: 'Display name',
   settingsAuto245: 'Example: LM Studio',
-  settingsAuto246: 'Example: http://localhost:1234/v1',
-  settingsAuto247: 'Bypass CORS (requestUrl)',
-  settingsAuto248: 'Send requests through the Obsidian internal API to bypass CORS issues. ',
-  settingsAuto249: 'Streaming is disabled, so turn this off if the server supports CORS.',
-  settingsAuto250: 'Import models...',
-  settingsAuto251: 'Show selected only',
-  settingsAuto252: '{v0} selected',
-  settingsAuto253: 'Showing {v0}/{v1} models',
-  settingsAuto254: 'No models match the search.',
-  settingsAuto255: 'Import models',
-  settingsAuto256: 'Only fetches the model/tag list. It does not send a token generation request.',
-  settingsAuto257: 'Fetch models',
-  settingsAuto258: 'Fetched {v0} models.',
-  settingsAuto259: 'Model import failed: {v0}',
-  settingsAuto260: 'Connection successful: found {v0} models.',
-  settingsAuto261: 'Minimal generation test',
-  settingsAuto262:
-    'Sends a real minimal generation request with the first selected model. Charges may apply depending on provider.',
-  settingsAuto263: 'Select at least one model before running the minimal generation test.',
   settingsAuto264: 'Minimal generation successful: {v0}',
   settingsAuto265: 'Minimal generation failed: {v0}',
-  settingsAuto266:
-    'Register a server that provides an OpenAI v1 interface, such as LM Studio, vLLM, or LiteLLM.',
   settingsAuto267: 'Delete provider',
   settingsAuto268: 'Add provider',
-  settingsAuto269: 'Reconnect MCP',
   settingsAuto270: '{v0} servers failed',
   settingsAuto271: 'reconnectMCP is not a function.',
   settingsAuto272: 'Reconnecting...',
@@ -4923,15 +3620,8 @@ const en: I18nKeys = {
   settingsAuto274: '{v0} (currently selected)',
 
   // MCP PATH
-  mcpPathTitle: 'MCP PATH Environment Variable',
-  mcpPathDesc:
-    'Set the PATH value used when running MCP servers. Leave empty to use the default PATH.',
   mcpPathFetch: 'Fetch PATH from Terminal',
   mcpPathFetching: 'Fetching...',
-  mcpPathFetchSuccess: 'Terminal PATH fetched successfully',
-  mcpPathFetchError: 'Failed to fetch terminal PATH',
-  mcpPathFetchErrorHelp:
-    'If automatic detection fails, paste the output of printenv PATH manually or use an absolute path for the MCP command.',
   mcpPathPlaceholder: 'e.g., /usr/local/bin:/usr/bin:/bin',
   mcpPathCommandNotFoundHint:
     'Save your terminal PATH in MCP PATH or set "{command}" to an absolute path. When Obsidian is launched from the macOS GUI, commands such as npx/uvx may not be visible.',
@@ -4940,27 +3630,13 @@ const en: I18nKeys = {
     'On Windows, also query PATH from WSL when fetching PATH. Linux executables inside WSL cannot be run directly from Windows, so WSL-based MCP servers should use wsl.exe as the command.',
 
   // MCP
-  mcpCommand: 'Command',
-  mcpCommandDesc: 'stdio execution command',
-  mcpArgs: 'Arguments',
-  mcpArgsDesc: 'stdio execution arguments (space-separated)',
-  addMcpServer: 'Add MCP Server',
-  deleteMcpServer: 'Delete',
-  mcpStatus: 'MCP Status',
-  mcpTotalActive: 'Active {count} / Total {total}',
-  mcpConnected: 'Connected',
-  mcpDisconnected: 'Disconnected',
   mcpConnectionFailed: 'Connection failed',
   mcpConnectionHealth: 'Connection Health',
-  mcpNoServers: 'No MCP servers registered.',
-  mcpInitFailed: 'Failed to connect MCP server "{name}": {error}',
   mcpStatusConnected: 'Connected',
   mcpStatusConnecting: 'Connecting',
   mcpStatusDisconnected: 'Disconnected',
   mcpStatusError: 'Error',
-  mcpJsonEditor: 'JSON Editor',
   mcpJsonSaved: 'Settings saved.',
-  mcpJsonInvalid: 'JSON parse error',
   mcpJsonInvalidObject: 'JSON must be an object({}).',
   mcpJsonMissingMcpServers: '"mcpServers" key is missing.',
   mcpJsonInvalidMcpServers: '"mcpServers" must be an object.',
@@ -4968,15 +3644,8 @@ const en: I18nKeys = {
   mcpJsonServerNeedsCommand: 'A non-empty command string is required.',
   mcpJsonInvalidArgs: '"args" must be an array of strings. Example: ["-y", "package-name"]',
   mcpJsonInvalidEnv: '"env" must be an object with string values. Example: {"KEY":"value"}',
-  mcpJsonInvalidArray: 'mcpServers must be a JSON Array.',
   mcpJsonLinting: 'Linting JSON...',
-  mcpJsonLintOk: 'JSON syntax OK',
   mcpJsonLintError: 'Server configuration error: {error}',
-  mcpJsonSchemaError: 'Schema error: {field} field is missing',
-  mcpJsonLine: 'Line',
-  mcpJsonAutoSave: 'Auto Save',
-  mcpJsonAutoSaveDesc: 'Auto-save 1 second after editing (only if JSON is valid)',
-  totalLabel: 'Total',
 
   // Settings Header
   settingsTitle: 'Superpower Inside — Settings',
@@ -4993,21 +3662,11 @@ const en: I18nKeys = {
   tabGeneral: 'General',
   tabProviders: 'AI connections',
   // Providers tab common actions
-  collapseAll: 'Collapse All',
-  expandAll: 'Expand All',
-  modelCountBadge: ' models',
   providerConnectionSection: 'Connection',
   providerDetailContextLabel: 'Connection details',
-  providerModelsSection: 'Model Selection',
-  providerActionsSection: 'Test & Actions',
-  selectedOnly: 'Selected only',
   fetchModels: 'Import models',
   testGeneration: 'Test Generation',
-  providerCommandCenterTitle: 'LLM Connection Console',
-  providerCommandCenterDesc: 'Review the provider readiness used by chat and RAG in one place.',
   providerConnectionTitle: 'Provider connections',
-  providerSummaryLine:
-    '{ready} ready · {attention} need attention · {general} chat · {embedding} embedding',
   providerSummaryNoProfiles: 'No providers are connected.',
   providerStatusSectionTitle: 'Current status',
   providerStatusSectionDesc: 'Check whether providers for chat and search are ready.',
@@ -5056,7 +3715,7 @@ const en: I18nKeys = {
   providerRemoveWarning: '{provider} and its model list will be removed from settings.',
   providerRemoveConfirm: 'Remove “{provider}”?',
   providerRemoved: 'Removed “{provider}”.',
-  providerModelCountLine: '{provider} · {general} chat · {embedding} embedding',
+  providerModelCountLine: '{provider} · {general} chat',
   providerApiKeyShow: 'Show API key',
   providerApiKeyHide: 'Hide API key',
   providerStatusReady: 'Ready',
@@ -5066,31 +3725,17 @@ const en: I18nKeys = {
   providerStatusNeedsModels: 'Models needed',
   providerStatusValidationFailed: 'Verification failed',
   providerStatusOff: 'Off',
-  providerSummaryReady: '{v0} models ready',
   providerSummaryNeedsKey: 'Enter an API Key to use this provider',
   providerSummaryNeedsBaseUrl: 'Enter the endpoint URL for this provider',
   providerSummaryNeedsModels: 'Select at least one model',
   providerSummaryValidationFailed:
     'The last model verification failed. Expand the provider to review the error.',
-  providerSummaryOff: 'Enable when needed',
-  providerKeyReady: 'Key ready',
-  providerKeyMissing: 'Key needed',
-  providerKeyNotRequired: 'No key required',
   providerModelChatVerified: 'Chat verified',
   providerModelChatUnknown: 'Chat untested',
   providerModelChatFailed: 'Chat failed',
   providerTestChatModel: 'Test chat generation for this model',
-  providerModelsSelected: '{v0} selected',
-  providerNoModelsShort: 'No models',
-  providerTypeBuiltIn: 'Built-in',
-  providerTypeCustom: 'Custom',
-  providerQuickKey: 'Auth',
-  providerQuickModels: 'Models',
-  providerQuickType: 'Type',
   providerCustomDockTitle: 'Custom OpenAI-compatible',
-  providerCustomDockDesc: 'Connect local servers or internal OpenAI-compatible endpoints.',
   providerStrategyLabel: 'Provider type',
-  providerStrategyDesc: 'Choose how this profile connects to the model API.',
   providerOpenAIApiLegacy: 'OpenAI API (legacy)',
   providerOllamaCloudLegacy: 'Ollama Cloud (legacy)',
   providerCustomEndpointLabel: 'Custom endpoint',
@@ -5175,7 +3820,7 @@ const en: I18nKeys = {
     'Connects to the ChatGPT browser sign-in backend. The endpoint is not edited directly.',
   providerChatGPTLabel: 'ChatGPT — browser OAuth',
   providerChatGPTSetup:
-    'Sign in with ChatGPT in your browser to use GPT models with your subscription. No relay server or API key is needed. Subscription usage limits apply; use a separate connection for embeddings.',
+    'Sign in with ChatGPT in your browser to use GPT models with your subscription. No relay server or API key is needed. Subscription usage limits apply.',
   chatGPTOAuthSignIn: 'Sign in with ChatGPT',
   chatGPTOAuthDisconnect: 'Disconnect',
   chatGPTOAuthDisconnected: 'Sign in in your browser to connect automatically.',
@@ -5198,7 +3843,6 @@ const en: I18nKeys = {
     'Could not validate the ChatGPT response. Check model availability and retry.',
   providerBaseUrl: 'Endpoint URL',
   providerGeneralModels: 'Chat models',
-  providerGeneralModelsDesc: 'Chat generation',
   providerAddGeneralModel: 'Add chat model',
   providerImportModelsTitle: 'Choose models to import',
   providerImportModelsDesc: 'Select only the models you want to use from {v0}.',
@@ -5208,14 +3852,11 @@ const en: I18nKeys = {
   providerImportNoNewModels: 'There are no new models to add.',
   providerImportNoMatches: 'No matching models.',
   providerImportContext: 'Context window: {v0} tokens',
-  providerImportMoreResults: '{v0} more models. Search to narrow the list.',
   providerImportAdded: 'Added {v0} models.',
   providerImportFound: 'Found {count} available models.',
-  overviewCustomOpenAIProvider: 'Custom OpenAI-compatible',
   tabRag: 'Note search',
   tabChat: 'Chat',
   tabMcp: 'External tools',
-  tabAdvanced: 'Advanced',
 
   // Commands
   mcpAutoConnectFailedCount: 'MCP auto-connect failed: check {count} servers.',
@@ -5270,8 +3911,6 @@ const en: I18nKeys = {
   ragWorkPlanning: 'Surveying search sources',
   ragWorkPrepareSource: 'Preparing sources',
   ragWorkLexical: 'Saving keyword index',
-  ragWorkEmbedding: 'Computing embeddings',
-  ragWorkSaveVectors: 'Saving vectors',
   ragWorkVerify: 'Verifying all sources',
   ragWorkPublish: 'Publishing and switching search generation',
   ragWorkWaiting: 'Waiting for work to settle',
@@ -5296,7 +3935,6 @@ const en: I18nKeys = {
   ragSharedStageLabel: 'Update stage',
   ragSharedStagePreparing: 'Preparing sources',
   ragSharedStageLexical: 'Saving the keyword index',
-  ragSharedStageEmbedding: 'Preparing semantic search',
   ragSharedStageCommitting: 'Saving and checking',
   ragSharedStageSettled: 'Final checks',
   ragSharedCompletedLabel: 'Verified stored files',
@@ -5313,15 +3951,9 @@ const en: I18nKeys = {
   ragSharedFailedValue: 'Failed',
   ragSharedPartialValue: 'Partial',
   ragAutoUpdateAlreadyRunning: 'Indexing is already running.',
-  ragAutoUpdatePausedRetry:
-    'Performance guard paused. You can try again in about {seconds} seconds.',
   unsetLabel: 'Not set',
   chatFolderExcludeCurrentDesc:
-    'Exclude the chat save folder from the file scope shared by embeddings, BM25, and the built-in vault tools. Current exclusion target: {folder}',
-  ragNoUpdates: 'No documents need updating.',
-  ragNoDocuments: 'No RAG target documents.',
-  ragIndexCancelRequestedNotice: 'Indexing cancellation was requested.',
-  ragNoRunningIndexing: 'No indexing job is running.',
+    'Exclude the chat save folder from the file scope shared by the search index and the built-in vault tools. Current exclusion target: {folder}',
   overviewProviderOff: 'Off',
   overviewProviderKeyNeeded: 'Key needed',
   overviewProviderNoModels: 'No models',
@@ -5329,7 +3961,7 @@ const en: I18nKeys = {
   overviewModelsCount: '{count} models',
   overviewDisabled: 'Disabled',
   overviewProviderMissingKeyDetail:
-    'Enter an API Key before using this provider for chat or embeddings.',
+    'Enter an API Key before using this provider for chat.',
   overviewProviderNoModelsDetail: 'Select at least one model before using this as a default model.',
   overviewProviderModelsSelected: 'Models selected',
   overviewProviderDisabledDetail: 'You can enable this in the Providers tab when needed.',
@@ -5370,10 +4002,8 @@ const en: I18nKeys = {
   overviewOpenRag: 'Open search settings',
   overviewOpenMcp: 'Open MCP settings',
   pluginDataResetTitle: 'Reset all plugin data',
-  pluginDataResetDesc:
-    'Return Superpower Inside internal data to defaults when frequent updates leave settings, indexes, or caches in a tangled state.',
   pluginDataResetWarning:
-    'Settings, Provider/API keys, MCP servers, prompt library, RAG indexes, and embedding cache will be deleted. This cannot be undone.',
+    'Settings, Provider/API keys, MCP servers, prompt library, and search index will be deleted. This cannot be undone.',
   pluginDataResetScope:
     'Regular vault notes and chat session Markdown files are not deleted. Only internal data.json, local settings, IndexedDB, and .superpower-inside data are reset.',
   pluginDataResetButton: 'Reset all data',
@@ -5386,8 +4016,6 @@ const en: I18nKeys = {
   pluginDataResetFailed: 'Failed to reset all plugin data: {message}',
   mcpToolNotFoundInConnectedServers: 'Tool `{tool}` was not found on connected MCP servers.',
   mcpServerNotConnected: 'MCP server `{server}` is not connected.',
-  mcpRegistryUnavailableNotice: 'MCP registry is not initialized.',
-  mcpClientUnavailableNotice: 'Could not find the MCP client for `{server}`.',
   mcpMentionedServerUnavailable:
     'The requested tool server `{server}` is unavailable. Check its connection and try again.',
   mcpToolErrorPrefix: '[MCP tool error] {message}',
@@ -5409,11 +4037,6 @@ const en: I18nKeys = {
   customProviderBaseUrlHint:
     '{error}. Check the custom provider base URL or whether /models is supported.',
   customProviderBaseUrlRequired: 'Enter the custom provider base URL.',
-  perfGuardResumed: 'Resumed with the minimum batch after performance guard pause',
-  perfEventLoopLag: 'Event loop lag {ms}ms',
-  perfIndexingBatch: 'Indexing batch {ms}ms',
-  perfSlowDetected: 'Slowdown detected: {reason}',
-  perfPausedWithReason: 'Performance guard paused: {reason}',
   ragExcludeUnreadableReason: 'Excluded from RAG targets because it cannot be safely read as text.',
   ragExcludeTooLargeReason:
     'Some files exceed the safe read size. Exclude this file type if those files are not needed.',
@@ -5456,10 +4079,6 @@ const en: I18nKeys = {
     'The answer has not sufficiently connected the available original evidence. Rewrite the final answer to the same question once. Cite the supplied exact source IDs or paths beside the supported core claims and both comparison subjects. Narrow unsupported claims or mark them unverified; never add unrelated citations to meet a count. Include relevant exceptions, conditions, and counterevidence, distinguishing prior knowledge. Return only the answer, with no tool calls or progress report.',
   evidenceAnswerReviewWarning:
     'The connection between answer claims and original sources needs further review.',
-  indexedReviewEmpty:
-    'There are no indexed documents to review in this scope. No answer was generated without document evidence. Check indexing and scope.',
-  indexedReviewIncomplete:
-    'The complete document review could not finish, so no final answer was generated. Check missing decisions, original quotations, context budget, or read failures before retrying.',
   indexedReviewEnumerationComplete:
     'All {verified} matching documents verified against current sources in the allowed scope are listed below. Each path appears once.',
   indexedReviewEnumerationIncomplete:
@@ -5474,10 +4093,6 @@ const en: I18nKeys = {
     'Verified original evidence is shown below. If the selected model did not complete a prose answer, the material below still reflects evidence confirmed against the original documents.',
   indexedReviewIndexing:
     'The vault search index is still being prepared. Ask again after indexing finishes. The incomplete index was not treated as evidence of absence.',
-  indexedReviewSearchUnavailable:
-    "The search engine is unavailable. The answer was not filled in from the model's prior knowledge. Check indexing and search settings, then try again.",
-  indexedReviewAnswerUnavailable:
-    'The reviewed evidence could not be turned into a final answer. Retry later or check the model output settings.',
   indexedReviewNoEvidence:
     'This search did not find an original passage that directly supports the question. This does not mean the vault contains nothing relevant: documents outside the indexed scope or documents this search did not reach may still be relevant. Check the search scope and indexing status, or make the question more specific.',
   indexedReviewComparisonMissing:
@@ -5566,15 +4181,6 @@ const en: I18nKeys = {
   promptNewSystemPromptTitle: 'New system prompt',
   promptLegacyTitle: 'Previous user system prompt',
   promptLegacyDescription: 'Prompt imported from the existing systemPrompt setting',
-  promptDirectionPresetLine: 'Direction preset: {label}\n{instruction}',
-  promptAdditionalDirectionLine: 'Additional direction: {text}',
-  promptNoEmbeddedVaultEntries: 'No embedded vault entries.',
-  promptSummaryTotalChunks: 'Total chunks: {count}',
-  promptSummaryTopFolders: '[Top folders]',
-  promptSummaryTopFiles: '[Top files]',
-  promptSummaryTopHeadings: '[Top headings]',
-  promptSummaryRepresentativeSamples: '[Representative chunk samples]',
-  promptSummaryNone: '- None',
   contextRuleNoSourceOutsideVault:
     'Cite only source IDs or real paths verified in Vault Context or successful tool results.',
   contextRuleSeparateSuggestions:
@@ -5584,8 +4190,6 @@ const en: I18nKeys = {
   contextImplicitFolderDetail: '{count} automatically referenced from {name}',
   contextImplicitFolderNoMatch: 'No document in {name} directly matched this question.',
   contextImplicitFolderReason: 'Checked relevant source files in the mentioned {name} folder.',
-  contextRejectedCandidatesExcluded: 'Excluded {count} validation-failed candidates from context.',
-  contextNoRelevantDocs: 'No relevant documents met the similarity threshold.',
   contextRagLoadFailed: 'Unable to load RAG context: {error}',
   contextAutoRagTitle: 'Related notes',
   contextAutoRagReasonNoMentions: 'Automatically searched nearby vault notes for this question.',
@@ -5597,17 +4201,6 @@ const en: I18nKeys = {
     'Searched related notes around the mentioned vault file or folder.',
   contextAutoRagReasonImplicit: 'Automatically searched vault notes for this turn.',
   contextAutoRagReasonDisabled: 'Auto RAG is disabled for this turn.',
-  contextDiagnosticProviderSummary: '{provider} {status}/{readiness} {count}',
-  contextDiagnosticRerankerSummary: 'reranker {status} {count}',
-  contextRerankStatusApplied: 'applied',
-  contextRerankStatusEmpty: 'no returned order',
-  contextRerankStatusInvalidJson: 'response format mismatch',
-  contextRerankStatusError: 'failed',
-  contextSearchDiagnostic: 'Search diagnostics: {summary}',
-  contextFileMissing: 'File does not exist in the vault.',
-  contextFileModified: 'The file changed since the last indexing run.',
-  contextHashChanged: 'The file content hash changed since the last indexing run.',
-  contextLineMismatch: 'The chunk line range does not match the current file.',
   contextPartialBudget: 'Only part of this was attached because of the context budget.',
   contextFolderNotFound: 'Folder not found.',
   contextFolderAttachedLimited: 'Attached up to {count} files within the context budget.',
@@ -5624,8 +4217,6 @@ const en: I18nKeys = {
     'Search {count} documents for source passages relevant to the question.',
   contextFolderScopePrompt:
     'User-selected folder search scope: {paths}. Apply these paths to vault tools. The entire folder is not attached. For quotations, first use mode=word, match=phrase, field=content for case-insensitive phrases; search negation-preserving variants separately. Scope expansion must follow the user request.',
-  vaultResearchScope:
-    'Research scope: {path}. Document counts and coverage below refer only to this folder.',
   contextFolderPartialBudget: 'Only part of the folder was attached to fit the context budget.',
   contextFolderPartialReadError:
     'Only part of the folder was attached because {count} files could not be read.',
@@ -5648,16 +4239,7 @@ const en: I18nKeys = {
   promptSavedNotice: 'Prompt saved.',
   promptAppliedToSessionNotice: 'Applied "{title}" to the current session.',
   promptSetGlobalDefaultNotice: 'Set "{title}" as the global default.',
-  promptRagStoreMissing:
-    'RAG vector store is not initialized. Check RAG settings and indexing status.',
   generating: 'Generating...',
-  promptNoEmbeddedVaultInfo: 'No embedded vault information. Run RAG indexing first.',
-  promptEmptyModelResponse: 'The model returned an empty prompt.',
-  vaultBasedPromptTitle: 'Vault-based prompt - {preset}',
-  customLabel: 'Custom',
-  vaultBasedPromptGeneratedNotice:
-    'Generated a vault-based system prompt and saved it to the library.',
-  vaultBasedGeneration: 'Vault-based generation',
   newPromptButton: 'New prompt',
   promptEmptyState: 'No prompts.',
   titleLabel: 'Title',
@@ -5666,8 +4248,6 @@ const en: I18nKeys = {
   globalDefault: 'Global default',
   setGlobalDefault: 'Set as global default',
   deleteLabel: 'Delete',
-  promptDirectionPlaceholder:
-    'Describe the desired result, audience, voice, date range, or source scope.',
   promptSourceDefault: 'Default',
   promptSourceGenerated: 'Vault generated',
   promptSourceUser: 'User',
@@ -5738,7 +4318,6 @@ const en: I18nKeys = {
   searchFilterModifiedMonth: 'Past month',
   searchFilterModifiedYear: 'Past year',
   searchFilterReset: 'Reset filters',
-  searchIndexProgress: 'Indexing · {completed}/{total} documents',
   searchIndexEmpty: 'No documents are indexed yet.',
   searchStatusReadinessLabel: 'Search readiness',
   searchIndexMissing:

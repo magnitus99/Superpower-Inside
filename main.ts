@@ -477,7 +477,6 @@ export default class SuperpowerInsidePlugin extends Plugin {
             0,
             lexicalStatus.totalCandidates - lexicalStatus.indexedDocuments - lexicalStatus.failedDocuments,
           ),
-          totalVectors: 0,
           lastCalculatedAt: this.lexicalStatusUpdatedAt,
           updateRequiredDocuments: [],
         }
@@ -514,8 +513,6 @@ export default class SuperpowerInsidePlugin extends Plugin {
           pluginId,
           vaultIdentity: this.getVaultStorageIdentity(),
           legacyVaultName: this.getVaultName(),
-          embeddingNamespace: 'artifact-inspection',
-          indexNamespace: 'artifact-inspection',
         });
         return Promise.resolve({
           pluginId,

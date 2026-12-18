@@ -1,26 +1,9 @@
 import { setIcon } from 'obsidian';
-import { t, type I18nKeys } from '../i18n';
+import { t } from '../i18n';
 import { isDomInstance } from '../utils/dom';
-import type { RetrievalProviderDiagnostic } from '../rag/retrieval-diagnostics';
 import { createCitationCardView } from './source-panel';
 import type { ChatMessageWithMeta } from './types';
 import { planResearchCitationIndicesRust } from '../rag/rust-core';
-
-const sourceLabels: Record<RetrievalProviderDiagnostic['source'], keyof I18nKeys> = {
-  embedding: 'answerDiagnosticsEmbedding',
-  bm25: 'answerDiagnosticsBm25',
-  vector: 'answerDiagnosticsVector',
-  ann: 'answerDiagnosticsAnn',
-  structural: 'answerDiagnosticsStructural',
-  reranker: 'answerDiagnosticsReranker',
-};
-
-const statusLabels: Record<RetrievalProviderDiagnostic['status'], keyof I18nKeys> = {
-  ok: 'answerDiagnosticsSuccess',
-  timeout: 'answerDiagnosticsTimeout',
-  error: 'answerDiagnosticsError',
-  skipped: 'answerDiagnosticsSkipped',
-};
 
 let diagnosticsSequence = 0;
 
@@ -126,101 +109,8 @@ export function renderAnswerDiagnostics(
       text: t('answerDiagnosticsReasoning', { count: usage.reasoningTokens }),
     });
   }
-  content.createDiv({
-    cls: 'superpower-inside-answer-diagnostics-note',
-    text: t('answerDiagnosticsEmbeddingUsageMissing'),
-  });
 
   const flow = content.createEl('ol', { cls: 'superpower-inside-answer-diagnostics-flow' });
-  const search = flow.createEl('li', { cls: 'superpower-inside-answer-diagnostics-step' });
-  search.createDiv({
-    cls: 'superpower-inside-answer-diagnostics-heading',
-    text: t('answerDiagnosticsSearch'),
-  });
-  search.createDiv({
-    cls: 'superpower-inside-answer-diagnostics-note',
-    text: t('answerDiagnosticsSearchHelp'),
-  });
-  if (!message.retrievalTrace?.length) {
-    search.createDiv({
-      cls: 'superpower-inside-answer-diagnostics-note',
-      text: t(
-        message.retrievalTrace !== undefined
-          ? message.status === 'pending' || message.status === 'streaming'
-            ? 'answerDiagnosticsCollecting'
-            : 'answerDiagnosticsSearchNotRun'
-          : 'answerDiagnosticsSearchMissing',
-      ),
-    });
-  }
-  for (const record of message.retrievalTrace ?? []) {
-    const query = search.createDiv({ cls: 'superpower-inside-answer-diagnostics-query' });
-    query.createDiv({
-      cls: 'superpower-inside-answer-diagnostics-heading',
-      text: t('answerDiagnosticsQuery', { query: record.query }),
-    });
-    if (record.status === 'error') {
-      query.createDiv({
-        cls: 'superpower-inside-answer-diagnostics-note',
-        text: t('answerDiagnosticsSearchFailed'),
-      });
-    }
-    for (const diagnostic of record.diagnostics) {
-      const row = query.createDiv({
-        cls: `superpower-inside-answer-diagnostics-row is-${diagnostic.status}`,
-      });
-      row.createSpan({
-        cls: 'superpower-inside-answer-diagnostics-label',
-        text: t(sourceLabels[diagnostic.source]),
-      });
-      row.createSpan({
-        cls: 'superpower-inside-answer-diagnostics-value',
-        text: [
-          t(statusLabels[diagnostic.status]),
-          ...(diagnostic.source === 'embedding'
-            ? []
-            : [t('answerDiagnosticsCandidates', { count: diagnostic.candidateCount })]),
-          t('answerDiagnosticsDuration', { count: diagnostic.durationMs }),
-        ].join(' · '),
-      });
-      if (diagnostic.skippedReason || diagnostic.error) {
-        row.createDiv({
-          cls: 'superpower-inside-answer-diagnostics-note',
-          text: t(
-            diagnostic.status === 'skipped'
-              ? 'answerDiagnosticsProviderSkipped'
-              : 'answerDiagnosticsProviderFailed',
-          ),
-        });
-      }
-    }
-    query.createDiv({
-      cls: 'superpower-inside-answer-diagnostics-note',
-      text: t('answerDiagnosticsReturned', { count: record.results.length }),
-    });
-    for (const result of record.results) {
-      const row = query.createDiv({ cls: 'superpower-inside-answer-diagnostics-result' });
-      row.createDiv({ cls: 'superpower-inside-answer-diagnostics-path', text: result.filePath });
-      const values = [t('answerDiagnosticsCandidate')];
-      const sourceMeta = createCitationCardView({
-        ...result,
-        id: '',
-        preview: '',
-        status: 'candidate',
-      }).metaText;
-      if (sourceMeta) values.push(sourceMeta);
-      if (result.bm25Score !== undefined)
-        values.push(t('answerDiagnosticsBm25Score', { score: result.bm25Score }));
-      if (result.vectorScore !== undefined)
-        values.push(t('answerDiagnosticsVectorScore', { score: result.vectorScore }));
-      row.createDiv({ cls: 'superpower-inside-answer-diagnostics-note', text: values.join(' · ') });
-    }
-  }
-  search.createDiv({
-    cls: 'superpower-inside-answer-diagnostics-note',
-    text: t('answerDiagnosticsScoreHelp'),
-  });
-
   const sources = flow.createEl('li', { cls: 'superpower-inside-answer-diagnostics-step' });
   sources.createDiv({
     cls: 'superpower-inside-answer-diagnostics-heading',
@@ -236,15 +126,10 @@ export function renderAnswerDiagnostics(
     const row = sources.createDiv({ cls: 'superpower-inside-answer-diagnostics-row' });
     row.createSpan({ cls: 'superpower-inside-answer-diagnostics-path', text: citation.filePath });
     row.createSpan({ cls: 'superpower-inside-answer-diagnostics-value', text: view.statusText });
-    const scores = [view.metaText ?? ''];
-    if (citation.bm25Score !== undefined)
-      scores.push(t('answerDiagnosticsBm25Score', { score: citation.bm25Score }));
-    if (citation.vectorScore !== undefined)
-      scores.push(t('answerDiagnosticsVectorScore', { score: citation.vectorScore }));
-    if (scores.some(Boolean))
+    if (view.metaText)
       row.createDiv({
         cls: 'superpower-inside-answer-diagnostics-note',
-        text: scores.filter(Boolean).join(' · '),
+        text: view.metaText,
       });
   }
   const answer = flow.createEl('li', { cls: 'superpower-inside-answer-diagnostics-step' });

@@ -910,14 +910,8 @@ function getCitationSelectionReasonText(
       return t('sourceReasonStrongStructural');
     case 'structural-evidence':
       return t('sourceReasonStructural');
-    case 'keyword-vector':
-      return t('sourceReasonKeywordVector');
     case 'keyword':
       return t('sourceReasonKeyword');
-    case 'vector':
-      return t('sourceReasonVector');
-    case 'hybrid':
-      return t('sourceReasonHybrid');
   }
 }
 

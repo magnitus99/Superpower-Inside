@@ -221,7 +221,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       createFile('Synthetic/Tail.txt', 'The quartz relay requires two cooling cycles.'),
     ];
     const query = vi.fn(() =>
-      Promise.resolve([createQueryResult(files[0].path, 'overview', 0, ['vector'], 'vector')]),
+      Promise.resolve([createQueryResult(files[0].path, 'overview', 0, ['vector'], 'keyword')]),
     );
     const result = await createNativeVaultPort(createApp(files), undefined, () =>
       createReadyQueryEngineDouble(query),
@@ -347,7 +347,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       );
       const query = vi.fn(() =>
         Promise.resolve([
-          createQueryResult(hidden.path, 'stale', 0, ['vector', 'bm25'], 'keyword-vector'),
+          createQueryResult(hidden.path, 'stale', 0, ['vector', 'bm25'], 'keyword'),
         ]),
       );
       const runtime = new NativeVaultToolRuntime(
@@ -546,8 +546,8 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     app.metadataCache.getFileCache = () => ({ frontmatter: { status: 'active' } });
     const query = vi.fn(() =>
       Promise.resolve([
-        createQueryResult(inside.path, 'inside', 0, ['vector'], 'vector', inside),
-        createQueryResult(outside.path, 'outside', 0, ['vector'], 'vector', outside),
+        createQueryResult(inside.path, 'inside', 0, ['vector'], 'keyword', inside),
+        createQueryResult(outside.path, 'outside', 0, ['vector'], 'keyword', outside),
       ]),
     );
     const port = createNativeVaultPort(app, undefined, () => createReadyQueryEngineDouble(query));
@@ -966,11 +966,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const indexedResults = [
       {
         sourcePath: alpha.path,
-        score: 0.9,
-        vectorScore: 0.9,
-        bm25Score: 0,
-        combinedScore: 0.9,
-        keywordMatches: 2,
         chunkRange: { startLine: 4, endLine: 5 },
         entry: {
           id: 'alpha',
@@ -1031,7 +1026,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
             'alpha-current',
             1,
             ['vector', 'bm25'],
-            'keyword-vector',
+            'keyword',
             alpha,
           ),
           chunkRange: { startLine: 1, endLine: 2 },
@@ -1077,7 +1072,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
   it('인덱스 후보의 현재 본문을 읽지 못하면 검증되지 않은 locator로 보존한다', async () => {
     const alpha = createFile('Projects/Alpha.md', '현재 본문');
     const query = vi.fn(() =>
-      Promise.resolve([createQueryResult(alpha.path, 'alpha-unreadable', 0, ['vector'], 'vector')]),
+      Promise.resolve([createQueryResult(alpha.path, 'alpha-unreadable', 0, ['vector'], 'keyword')]),
     );
     const readBinary = vi.fn(() => Promise.reject(new Error('read failed')));
     const port = createNativeVaultPort(createApp([alpha], {}, readBinary), undefined, () =>
@@ -1109,7 +1104,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const query = vi.fn(() =>
       Promise.resolve(
         files.map((file, index) =>
-          createQueryResult(file.path, `evidence-${index}`, 0, ['vector'], 'vector', file),
+          createQueryResult(file.path, `evidence-${index}`, 0, ['vector'], 'keyword', file),
         ),
       ),
     );
@@ -1142,8 +1137,8 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const neighbor = createFile('Notes/Neighbor.md', '첫 세션 이탈 감소 실험');
     const query = vi.fn(() =>
       Promise.resolve([
-        createQueryResult(seed.path, 'seed-entry', 1, ['vector'], 'vector'),
-        createQueryResult(neighbor.path, 'neighbor-entry', 7, ['vector', 'bm25'], 'keyword-vector'),
+        createQueryResult(seed.path, 'seed-entry', 1, ['vector'], 'keyword'),
+        createQueryResult(neighbor.path, 'neighbor-entry', 7, ['vector', 'bm25'], 'keyword'),
       ]),
     );
     const port = createNativeVaultPort(createApp([seed, neighbor]), undefined, () =>
@@ -1183,11 +1178,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const indexedResults = [
       {
         sourcePath: alpha.path,
-        score: 0.9,
-        vectorScore: 0.9,
-        bm25Score: 0,
-        combinedScore: 0.9,
-        keywordMatches: 1,
         chunkRange: { startLine: 1, endLine: 1 },
         entry: {
           id: 'alpha',
@@ -1231,11 +1221,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const indexedResults = [
       {
         sourcePath: 'archive/Ledger.md',
-        score: 0.9,
-        vectorScore: 0.9,
-        bm25Score: 0,
-        combinedScore: 0.9,
-        keywordMatches: 1,
         chunkRange: { startLine: 0, endLine: 0 },
         entry: {
           id: 'genesis',
@@ -1318,7 +1303,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const gamma = createFile('Notes/Gamma.md', 'gamma');
     const byQuery: Record<string, QueryResult[]> = {
       'customer retention': [
-        createQueryResult(alpha.path, 'alpha-entry', 10, ['vector'], 'vector'),
+        createQueryResult(alpha.path, 'alpha-entry', 10, ['vector'], 'keyword'),
         createQueryResult(beta.path, 'beta-entry', 20, ['bm25'], 'keyword'),
       ],
       'onboarding churn': [
@@ -1329,7 +1314,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
           ['structural'],
           'strong-structural-evidence',
         ),
-        createQueryResult(beta.path, 'beta-entry', 20, ['vector', 'bm25'], 'keyword-vector'),
+        createQueryResult(beta.path, 'beta-entry', 20, ['vector', 'bm25'], 'keyword'),
       ],
     };
     const query = vi.fn((question: string) => Promise.resolve(byQuery[question] ?? []));
@@ -1369,7 +1354,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const controller = new AbortController();
     const port = createNativeVaultPort(createApp([file]), undefined, () => ({
       query,
-      getLastRetrievalDiagnostics: () => [createRetrievalDiagnostic('ready')],
     }));
 
     const execution = port.search(
@@ -1403,7 +1387,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const query = vi.fn(() => Promise.resolve([]));
     const port = createNativeVaultPort(createApp([alpha], {}, readBinary), undefined, () => ({
       query,
-      getLastRetrievalDiagnostics: () => [createRetrievalDiagnostic('stale')],
     }));
 
     const result = await port.search({
@@ -1423,24 +1406,14 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     expect(readBinary).toHaveBeenCalledOnce();
   });
 
-  it('여러 검색어 중 하나라도 core retrieval이 timeout이면 live lexical fallback을 실행한다', async () => {
+  it('여러 검색어 결과가 비어 있으면 live lexical fallback을 실행한다', async () => {
     const alpha = createFile('Projects/Alpha.md', '두 번째 질문 근거');
     const readBinary = vi.fn((file: TFile & { content: string }) =>
       Promise.resolve(sourceBytes(file.content)),
     );
-    let completedQueries = 0;
-    const query = vi.fn(() => {
-      completedQueries++;
-      return Promise.resolve([]);
-    });
+    const query = vi.fn(() => Promise.resolve([]));
     const port = createNativeVaultPort(createApp([alpha], {}, readBinary), undefined, () => ({
       query,
-      getLastRetrievalDiagnostics: () => [
-        {
-          ...createRetrievalDiagnostic('ready', 'vector'),
-          status: completedQueries === 1 ? ('ok' as const) : ('timeout' as const),
-        },
-      ],
     }));
 
     const result = await port.search({
@@ -1465,10 +1438,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const query = vi.fn(() => Promise.resolve([]));
     const port = createNativeVaultPort(createApp([alpha], {}, readBinary), undefined, () => ({
       query,
-      getLastRetrievalDiagnostics: () => [
-        createRetrievalDiagnostic('stale', 'vector'),
-        { ...createRetrievalDiagnostic('ready', 'bm25'), status: 'timeout' as const },
-      ],
     }));
 
     const result = await port.search({
@@ -1494,10 +1463,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const query = vi.fn(() => Promise.resolve([]));
     const port = createNativeVaultPort(createApp([alpha], {}, readBinary), undefined, () => ({
       query,
-      getLastRetrievalDiagnostics: () => [
-        createRetrievalDiagnostic('partial', 'structural'),
-        createRetrievalDiagnostic('ready', 'vector'),
-      ],
     }));
 
     const result = await port.search({
@@ -1521,7 +1486,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     );
     const query = vi.fn(() =>
       Promise.resolve([
-        createQueryResult(oldNote.path, 'old-entry', 7, ['vector'], 'vector'),
+        createQueryResult(oldNote.path, 'old-entry', 7, ['vector'], 'keyword'),
         createQueryResult(sharedNote.path, 'shared-entry', 20, ['bm25'], 'keyword'),
       ]),
     );
@@ -1530,7 +1495,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       undefined,
       () => ({
         query,
-        getLastRetrievalDiagnostics: () => [createRetrievalDiagnostic('stale', 'vector')],
       }),
     );
 
@@ -1575,7 +1539,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     );
     const listCandidateFiles = vi.fn(() => Promise.resolve([visible]));
     const query = vi.fn(() =>
-      Promise.resolve([createQueryResult(hidden.path, 'hidden-entry', 1, ['vector'], 'vector')]),
+      Promise.resolve([createQueryResult(hidden.path, 'hidden-entry', 1, ['vector'], 'keyword')]),
     );
     const port = new ObsidianNativeVaultToolPort(
       createApp([visible, hidden], {}, readBinary),
@@ -1617,7 +1581,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       listCandidateFiles,
       () => ({
         query,
-        getLastRetrievalDiagnostics: () => [createRetrievalDiagnostic('stale')],
       }),
     );
 
@@ -1689,11 +1652,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const indexedResults = [
       {
         sourcePath: 'Archive/Record.md',
-        score: 0.9,
-        vectorScore: 0.9,
-        bm25Score: 0,
-        combinedScore: 0.9,
-        keywordMatches: 2,
         chunkRange: { startLine: 40, endLine: 640 },
         entry: {
           id: 'record',
@@ -1739,7 +1697,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
   it('0-based 첫 chunk 행을 read와 citation의 1행으로 변환한다', async () => {
     const first = createFile('Archive/First.md', '첫 행 근거');
     const query = vi.fn(() =>
-      Promise.resolve([createQueryResult(first.path, 'first-entry', 0, ['vector'], 'vector')]),
+      Promise.resolve([createQueryResult(first.path, 'first-entry', 0, ['vector'], 'keyword')]),
     );
     const port = createNativeVaultPort(createApp([first]), undefined, () =>
       createReadyQueryEngineDouble(query),
@@ -1767,11 +1725,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const indexedResults = [
       {
         sourcePath: excluded.path,
-        score: 0.9,
-        vectorScore: 0.9,
-        bm25Score: 0,
-        combinedScore: 0.9,
-        keywordMatches: 2,
         chunkRange: { startLine: 1, endLine: 1 },
         entry: {
           id: 'stale-log',
@@ -1900,37 +1853,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     });
   });
 
-  it('stats에 같은 파일 목록의 처리 상태를 연결하며 진단 실패가 파일 통계를 막지 않는다', async () => {
-    const app = createApp([createFile('source.ts', '원문 근거')]);
-    const summary = {
-      totalFiles: 1,
-      chatReadyFiles: 1,
-      completeFiles: 1,
-      truncated: false,
-      files: [],
-    };
-    const readStatus = vi.fn(() => Promise.resolve(summary));
-    const scope = {
-      listCandidateFiles: () => Promise.resolve(app.vault.getFiles()),
-      isCandidateFile: () => Promise.resolve(true),
-      isExplicitReadAllowed: () => Promise.resolve(true),
-      isPathVisible: () => true,
-    };
-    const port = new ObsidianNativeVaultToolPort(app, scope, () => null, readStatus);
-    expect(await port.stats({ action: 'stats' })).toMatchObject({
-      fileCount: 1,
-      processing: summary,
-    });
-    expect(readStatus).toHaveBeenCalledWith(app.vault.getFiles());
-    const unavailable = new ObsidianNativeVaultToolPort(
-      app,
-      scope,
-      () => null,
-      () => Promise.reject(new Error('diagnostics unavailable')),
-    );
-    expect(await unavailable.stats({ action: 'stats' })).toMatchObject({ fileCount: 1 });
-  });
-
   it('모든 검색어가 일치하지 않으면 일부 단어만 맞는 문서를 반환하지 않는다', async () => {
     const app = createApp([
       createFile('archive/Ledger.md', '원장 본문'),
@@ -2038,22 +1960,6 @@ function createReadyQueryEngineDouble(
 ): NativeVaultQueryEngineLike {
   return {
     query,
-    getLastRetrievalDiagnostics: () => [createRetrievalDiagnostic('ready')],
-  };
-}
-
-function createRetrievalDiagnostic(
-  readiness: 'cold' | 'partial' | 'ready' | 'stale' | 'degraded',
-  source: 'vector' | 'ann' | 'bm25' | 'structural' = 'bm25',
-) {
-  return {
-    providerId: 'test-provider',
-    source,
-    status: 'ok' as const,
-    durationMs: 1,
-    candidateCount: 0,
-    readiness,
-    estimatedCost: 'free' as const,
   };
 }
 
@@ -2067,11 +1973,6 @@ function createQueryResult(
 ): QueryResult {
   return {
     sourcePath: path,
-    score: 0.9,
-    vectorScore: 0.9,
-    bm25Score: 0,
-    combinedScore: 0.9,
-    keywordMatches: 1,
     retrievalSources,
     selectionReason,
     chunkRange: { startLine, endLine: startLine },

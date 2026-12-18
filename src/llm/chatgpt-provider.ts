@@ -106,13 +106,7 @@ async function authenticatedRequest(
     return response;
   }
   throw new Error(t('chatGPTOAuthRequired'));
-}
-
-export async function fetchChatGPTModels(profileId: string): Promise<string[]> {
-  return (await fetchChatGPTModelDetails(profileId)).map((model) => model.id);
-}
-
-export async function fetchChatGPTModelDetails(profileId: string): Promise<ProviderModelInfo[]> {
+}export async function fetchChatGPTModelDetails(profileId: string): Promise<ProviderModelInfo[]> {
   const response = await authenticatedRequest(profileId, 'models');
   const models = planProviderModelDetailsRust('openAIChatGPT', response.json);
   if (!models?.length) throw new Error(t('chatGPTResponseInvalid'));

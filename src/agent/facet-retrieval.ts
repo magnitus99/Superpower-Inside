@@ -1,7 +1,7 @@
 /** Search-only descriptors. Neither a model's choice nor a path hit is evidence. */
 export interface RetrievalSubject { anchor: string; query: string; discoveryQuery: string; terms: string[]; identities: string[][] }
 export type RankFollowup = (queries: readonly string[], paths: readonly string[], signal: AbortSignal) => Promise<readonly (readonly string[])[] | null>;
-// research_contract::append_meaningful_tokens의 단어 경계만 사용한다. BM25의 부분 토큰은 근거가 아니다.
+// research_contract::append_meaningful_tokens의 단어 경계만 사용한다. 부분 토큰은 근거가 아니다.
 export function facetWords(text: string): string[] {
   return (text.normalize('NFKC').match(/[\p{Alphabetic}\p{N}_-]+/gu) ?? []).map(word => word.toLowerCase());
 }

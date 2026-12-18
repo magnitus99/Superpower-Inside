@@ -48,8 +48,6 @@ struct ProviderModelInput<'a> {
     value: &'a str,
     /// 모델 선택 UI에 표시할 이름.
     label: &'a str,
-    /// 채팅 또는 임베딩 모델 구분.
-    kind: &'a str,
     /// 마지막 연결 검증 상태.
     verification_status: &'a str,
 }
@@ -79,7 +77,7 @@ struct ProviderInput<'a> {
     models: Vec<ProviderModelInput<'a>>,
 }
 
-/// 프로바이더 한 개의 표시 상태와 기능별 사용 가능 여부를 계산한다.
+/// 프로바이더 한 개의 표시 상태와 채팅 모델 사용 가능 여부를 계산한다.
 ///
 /// 잘못된 입력은 빈 문자열을 반환해 호스트가 실패 닫힘으로 처리하도록 한다.
 #[must_use]
@@ -93,21 +91,14 @@ pub fn plan_provider_profile_state_json(provider_json: &str) -> String {
     };
     let tone = provider_tone(&provider);
     let connection_usable = is_connection_usable(&provider);
-    let chat_supported = provider.strategy != "ternlight";
-    let embedding_supported = supports_embedding(provider.strategy);
-    let chat_model_values = usable_model_values(&provider, "general", connection_usable);
-    let embedding_model_values = usable_model_values(&provider, "embedding", connection_usable);
-    let chat_usable = chat_supported && !chat_model_values.is_empty();
-    let embedding_usable = embedding_supported && !embedding_model_values.is_empty();
+    let chat_model_values = usable_model_values(&provider, connection_usable);
+    let chat_usable = !chat_model_values.is_empty();
 
     json!({
         "tone": tone.as_str(),
-        "chatSupported": chat_supported,
-        "embeddingSupported": embedding_supported,
+        "chatSupported": true,
         "chatUsable": chat_usable,
-        "embeddingUsable": embedding_usable,
-        "chatModelValues": if chat_supported { chat_model_values } else { Vec::new() },
-        "embeddingModelValues": if embedding_supported { embedding_model_values } else { Vec::new() },
+        "chatModelValues": chat_model_values,
     })
     .to_string()
 }
@@ -134,20 +125,16 @@ pub fn plan_chat_model_state_json(providers_json: &str, configured_default: &str
         let Some(provider) = parse_provider(provider_value) else {
             return String::new();
         };
-        if !is_connection_usable(&provider) || provider.strategy == "ternlight" {
+        if !is_connection_usable(&provider) {
             continue;
         }
-        let has_chat_model = provider
-            .models
-            .iter()
-            .any(|model| is_model_usable(model, "general"));
-        if has_chat_model {
+        if provider.models.iter().any(|model| is_model_usable(model)) {
             enabled_provider_count = enabled_provider_count.saturating_add(1);
         }
         for model in provider
             .models
             .iter()
-            .filter(|model| is_model_usable(model, "general"))
+            .filter(|model| is_model_usable(model))
         {
             if seen_values.insert(model.value.to_owned()) {
                 options.push((model.value.to_owned(), model.label.to_owned()));
@@ -194,17 +181,10 @@ pub fn plan_provider_verification_reset_json(models_json: &str) -> String {
         let Some(chat_status) = object.get("chatStatus").and_then(JsonValue::as_str) else {
             return String::new();
         };
-        let Some(embedding_status) = object.get("embeddingStatus").and_then(JsonValue::as_str)
-        else {
-            return String::new();
-        };
-        if !is_verification_status(chat_status) || !is_verification_status(embedding_status) {
+        if !is_verification_status(chat_status) {
             return String::new();
         }
-        reset.push(json!({
-            "chatStatus": "unknown",
-            "embeddingStatus": "unknown",
-        }));
+        reset.push(json!({ "chatStatus": "unknown" }));
     }
     JsonValue::Array(reset).to_string()
 }
@@ -236,11 +216,9 @@ fn parse_provider(value: &JsonValue) -> Option<ProviderInput<'_>> {
         let model = model_value.as_object()?;
         let value = model.get("value")?.as_str()?;
         let label = model.get("label")?.as_str()?;
-        let kind = model.get("kind")?.as_str()?;
         let verification_status = model.get("verificationStatus")?.as_str()?;
         if value.trim().is_empty()
             || label.trim().is_empty()
-            || !matches!(kind, "general" | "embedding")
             || !is_verification_status(verification_status)
         {
             return None;
@@ -248,7 +226,6 @@ fn parse_provider(value: &JsonValue) -> Option<ProviderInput<'_>> {
         models.push(ProviderModelInput {
             value,
             label,
-            kind,
             verification_status,
         });
     }
@@ -261,7 +238,7 @@ fn parse_provider(value: &JsonValue) -> Option<ProviderInput<'_>> {
     })
 }
 
-/// 연결 필수값과 지원 모델 검증 결과를 조합해 표시 상태를 계산한다.
+/// 연결 필수값과 모델 검증 결과를 조합해 표시 상태를 계산한다.
 fn provider_tone(provider: &ProviderInput<'_>) -> ProviderTone {
     if !provider.enabled {
         return ProviderTone::Disabled;
@@ -272,21 +249,18 @@ fn provider_tone(provider: &ProviderInput<'_>) -> ProviderTone {
     if requires_base_url(provider.strategy) && !provider.base_url_configured {
         return ProviderTone::NeedsUrl;
     }
-    let supported_models = provider
-        .models
-        .iter()
-        .filter(|model| is_model_supported(provider.strategy, model))
-        .collect::<Vec<_>>();
-    if supported_models.is_empty() {
+    if provider.models.is_empty() {
         return ProviderTone::NeedsModels;
     }
-    if supported_models
+    if provider
+        .models
         .iter()
         .any(|model| model.verification_status == "success")
     {
         return ProviderTone::Ready;
     }
-    if supported_models
+    if provider
+        .models
         .iter()
         .any(|model| model.verification_status == "unknown")
     {
@@ -302,24 +276,14 @@ fn is_connection_usable(provider: &ProviderInput<'_>) -> bool {
         && (!requires_base_url(provider.strategy) || provider.base_url_configured)
 }
 
-/// 요청한 종류와 일치하고 명시적 검증 실패가 아닌 모델인지 확인한다.
-fn is_model_usable(model: &ProviderModelInput<'_>, kind: &str) -> bool {
-    model.kind == kind && model.verification_status != "failed"
-}
-
-/// provider strategy가 해당 모델 종류를 지원하는지 확인한다.
-fn is_model_supported(strategy: &str, model: &ProviderModelInput<'_>) -> bool {
-    match model.kind {
-        "general" => strategy != "ternlight",
-        "embedding" => supports_embedding(strategy),
-        _ => false,
-    }
+/// 명시적 검증 실패가 아닌 모델인지 확인한다.
+fn is_model_usable(model: &ProviderModelInput<'_>) -> bool {
+    model.verification_status != "failed"
 }
 
 /// 연결과 모델 검증을 통과한 canonical 모델 참조만 반환한다.
 fn usable_model_values<'a>(
     provider: &'a ProviderInput<'a>,
-    kind: &str,
     connection_usable: bool,
 ) -> Vec<&'a str> {
     if !connection_usable {
@@ -328,27 +292,19 @@ fn usable_model_values<'a>(
     provider
         .models
         .iter()
-        .filter(|model| is_model_usable(model, kind))
+        .filter(|model| is_model_usable(model))
         .map(|model| model.value)
         .collect()
 }
 
 /// provider strategy의 기본 API 키 요구 여부. 호스트가 더 구체적인 값을 보내면 그 값을 쓴다.
 fn requires_api_key(strategy: &str) -> bool {
-    !matches!(strategy, "ollama" | "openAICompatible" | "ternlight")
+    !matches!(strategy, "ollama" | "openAICompatible")
 }
 
 /// provider strategy가 명시적 endpoint URL을 요구하는지 확인한다.
 fn requires_base_url(strategy: &str) -> bool {
     strategy == "openAICompatible"
-}
-
-/// provider strategy가 임베딩 transport를 제공하는지 확인한다.
-fn supports_embedding(strategy: &str) -> bool {
-    matches!(
-        strategy,
-        "openai" | "ollama" | "openRouter" | "openAICompatible" | "ternlight"
-    )
 }
 
 /// wire 입력의 모델 검증 상태가 허용된 값인지 확인한다.
@@ -366,21 +322,18 @@ mod tests {
     };
 
     #[test]
-    fn chatgpt_requires_oauth_connection_and_excludes_embeddings() {
+    fn chatgpt_requires_oauth_connection() {
         let mut provider = json!({
             "strategy": "openAIChatGPT", "enabled": true,
             "apiKeyConfigured": true, "baseUrlConfigured": false,
             "models": [
-                {"value": "profile:subscription:model", "label": "ChatGPT / model", "kind": "general", "verificationStatus": "success"},
-                {"value": "profile:subscription:embedding", "label": "ChatGPT / embedding", "kind": "embedding", "verificationStatus": "success"}
+                {"value": "profile:subscription:model", "label": "ChatGPT / model", "verificationStatus": "success"}
             ]
         });
         let output = plan_provider_profile_state_json(&provider.to_string());
         let parsed = serde_json::from_str::<JsonValue>(&output).unwrap_or_default();
         assert_eq!(parsed.get("tone"), Some(&json!("ready")));
         assert_eq!(parsed.get("chatUsable"), Some(&json!(true)));
-        assert_eq!(parsed.get("embeddingSupported"), Some(&json!(false)));
-        assert_eq!(parsed.get("embeddingModelValues"), Some(&json!([])));
         if let Some(configured) = provider.get_mut("apiKeyConfigured") {
             *configured = json!(false);
         }
@@ -393,7 +346,7 @@ mod tests {
     #[test]
     fn provider_state_requires_openai_compatible_url() {
         let output = plan_provider_profile_state_json(
-            r#"{"strategy":"openAICompatible","enabled":true,"apiKeyConfigured":false,"baseUrlConfigured":false,"models":[{"value":"profile:local:auto","label":"Local / auto","kind":"general","verificationStatus":"unknown"}]}"#,
+            r#"{"strategy":"openAICompatible","enabled":true,"apiKeyConfigured":false,"baseUrlConfigured":false,"models":[{"value":"profile:local:auto","label":"Local / auto","verificationStatus":"unknown"}]}"#,
         );
         let parsed = serde_json::from_str::<JsonValue>(&output).unwrap_or_default();
 
@@ -406,7 +359,7 @@ mod tests {
     #[test]
     fn provider_state_distinguishes_verified_connection() {
         let output = plan_provider_profile_state_json(
-            r#"{"strategy":"openRouter","enabled":true,"apiKeyConfigured":true,"baseUrlConfigured":true,"models":[{"value":"profile:remote:model","label":"Remote / model","kind":"general","verificationStatus":"success"}]}"#,
+            r#"{"strategy":"openRouter","enabled":true,"apiKeyConfigured":true,"baseUrlConfigured":true,"models":[{"value":"profile:remote:model","label":"Remote / model","verificationStatus":"success"}]}"#,
         );
         let parsed = serde_json::from_str::<JsonValue>(&output).unwrap_or_default();
 
@@ -419,7 +372,7 @@ mod tests {
     #[test]
     fn provider_state_keeps_partial_success_ready() {
         let output = plan_provider_profile_state_json(
-            r#"{"strategy":"openRouter","enabled":true,"apiKeyConfigured":true,"baseUrlConfigured":true,"models":[{"value":"profile:remote:working","label":"Remote / working","kind":"general","verificationStatus":"success"},{"value":"profile:remote:broken","label":"Remote / broken","kind":"general","verificationStatus":"failed"}]}"#,
+            r#"{"strategy":"openRouter","enabled":true,"apiKeyConfigured":true,"baseUrlConfigured":true,"models":[{"value":"profile:remote:working","label":"Remote / working","verificationStatus":"success"},{"value":"profile:remote:broken","label":"Remote / broken","verificationStatus":"failed"}]}"#,
         );
         let parsed = serde_json::from_str::<JsonValue>(&output).unwrap_or_default();
 
@@ -436,9 +389,8 @@ mod tests {
     #[test]
     fn chat_model_state_filters_unusable_without_switching_provider() {
         let providers = r#"[
-          {"strategy":"ternlight","enabled":true,"apiKeyConfigured":false,"baseUrlConfigured":false,"models":[{"value":"profile:ternlight:legacy","label":"Ternlight / legacy","kind":"general","verificationStatus":"success"}]},
-          {"strategy":"openAICompatible","enabled":true,"apiKeyConfigured":false,"baseUrlConfigured":false,"models":[{"value":"profile:missing:auto","label":"Missing / auto","kind":"general","verificationStatus":"unknown"}]},
-          {"strategy":"openAICompatible","enabled":true,"apiKeyConfigured":false,"baseUrlConfigured":true,"models":[{"value":"profile:free:auto","label":"Free / auto","kind":"general","verificationStatus":"unknown"}]}
+          {"strategy":"openAICompatible","enabled":true,"apiKeyConfigured":false,"baseUrlConfigured":false,"models":[{"value":"profile:missing:auto","label":"Missing / auto","verificationStatus":"unknown"}]},
+          {"strategy":"openAICompatible","enabled":true,"apiKeyConfigured":false,"baseUrlConfigured":true,"models":[{"value":"profile:free:auto","label":"Free / auto","verificationStatus":"unknown"}]}
         ]"#;
         let output = plan_chat_model_state_json(providers, "profile:missing:auto");
         let parsed = serde_json::from_str::<JsonValue>(&output).unwrap_or_default();
@@ -453,8 +405,8 @@ mod tests {
     fn chat_model_state_preserves_available_configured_default() {
         let providers = r#"[
           {"strategy":"openAICompatible","enabled":true,"apiKeyConfigured":false,"baseUrlConfigured":true,"models":[
-            {"value":"profile:free:b","label":"Free / B","kind":"general","verificationStatus":"unknown"},
-            {"value":"profile:free:a","label":"Free / A","kind":"general","verificationStatus":"unknown"}
+            {"value":"profile:free:b","label":"Free / B","verificationStatus":"unknown"},
+            {"value":"profile:free:a","label":"Free / A","verificationStatus":"unknown"}
           ]}
         ]"#;
         let output = plan_chat_model_state_json(providers, "profile:free:b");
@@ -470,10 +422,10 @@ mod tests {
     fn chat_model_state_excludes_failed_models_without_cross_provider_fallback() {
         let providers = r#"[
           {"strategy":"openRouter","enabled":true,"apiKeyConfigured":true,"baseUrlConfigured":true,"models":[
-            {"value":"profile:remote:broken","label":"Remote / broken","kind":"general","verificationStatus":"failed"}
+            {"value":"profile:remote:broken","label":"Remote / broken","verificationStatus":"failed"}
           ]},
           {"strategy":"openAICompatible","enabled":true,"apiKeyConfigured":false,"baseUrlConfigured":true,"models":[
-            {"value":"profile:free:auto","label":"Free / auto","kind":"general","verificationStatus":"unknown"}
+            {"value":"profile:free:auto","label":"Free / auto","verificationStatus":"unknown"}
           ]}
         ]"#;
         let output = plan_chat_model_state_json(providers, "profile:remote:broken");
@@ -501,7 +453,7 @@ mod tests {
     fn chat_model_state_requires_explicit_initial_selection() {
         let providers = r#"[
           {"strategy":"openAICompatible","enabled":true,"apiKeyConfigured":false,"baseUrlConfigured":true,"models":[
-            {"value":"profile:free:auto","label":"Free / auto","kind":"general","verificationStatus":"unknown"}
+            {"value":"profile:free:auto","label":"Free / auto","verificationStatus":"unknown"}
           ]}
         ]"#;
         let output = plan_chat_model_state_json(providers, "");
@@ -522,41 +474,23 @@ mod tests {
     #[test]
     fn provider_verification_reset_removes_stale_success_and_error_details() {
         let output = plan_provider_verification_reset_json(
-            r#"[{"chatStatus":"success","embeddingStatus":"failed"},{"chatStatus":"unknown","embeddingStatus":"success"}]"#,
+            r#"[{"chatStatus":"success"},{"chatStatus":"unknown"}]"#,
         );
         let parsed = serde_json::from_str::<JsonValue>(&output).unwrap_or_default();
 
         assert_eq!(
             parsed,
             json!([
-                {"chatStatus":"unknown","embeddingStatus":"unknown"},
-                {"chatStatus":"unknown","embeddingStatus":"unknown"}
+                {"chatStatus":"unknown"},
+                {"chatStatus":"unknown"}
             ])
         );
     }
 
     #[test]
-    fn provider_state_rejects_unsupported_embedding_strategy() {
-        let output = plan_provider_profile_state_json(
-            r#"{"strategy":"claude","enabled":true,"apiKeyConfigured":true,"baseUrlConfigured":true,"models":[{"value":"profile:claude:embed","label":"Claude / embed","kind":"embedding","verificationStatus":"success"}]}"#,
-        );
-        let parsed = serde_json::from_str::<JsonValue>(&output).unwrap_or_default();
-
-        assert_eq!(
-            parsed.get("embeddingUsable").and_then(JsonValue::as_bool),
-            Some(false)
-        );
-        assert_eq!(
-            parsed.get("tone").and_then(JsonValue::as_str),
-            Some("needs-models")
-        );
-        assert_eq!(parsed.get("embeddingModelValues"), Some(&json!([])));
-    }
-
-    #[test]
     fn provider_state_uses_host_api_key_requirement() {
         let output = plan_provider_profile_state_json(
-            r#"{"strategy":"ollama","enabled":true,"apiKeyConfigured":false,"apiKeyRequired":true,"baseUrlConfigured":true,"models":[{"value":"profile:ollama:cloud","label":"Ollama / cloud","kind":"general","verificationStatus":"unknown"}]}"#,
+            r#"{"strategy":"ollama","enabled":true,"apiKeyConfigured":false,"apiKeyRequired":true,"baseUrlConfigured":true,"models":[{"value":"profile:ollama:cloud","label":"Ollama / cloud","verificationStatus":"unknown"}]}"#,
         );
         let parsed = serde_json::from_str::<JsonValue>(&output).unwrap_or_default();
         assert_eq!(
@@ -565,7 +499,7 @@ mod tests {
         );
 
         let local = plan_provider_profile_state_json(
-            r#"{"strategy":"ollama","enabled":true,"apiKeyConfigured":false,"apiKeyRequired":false,"baseUrlConfigured":true,"models":[{"value":"profile:ollama:local","label":"Ollama / local","kind":"general","verificationStatus":"unknown"}]}"#,
+            r#"{"strategy":"ollama","enabled":true,"apiKeyConfigured":false,"apiKeyRequired":false,"baseUrlConfigured":true,"models":[{"value":"profile:ollama:local","label":"Ollama / local","verificationStatus":"unknown"}]}"#,
         );
         let parsed = serde_json::from_str::<JsonValue>(&local).unwrap_or_default();
         assert_eq!(

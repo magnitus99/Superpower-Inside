@@ -1,11 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const rustWireExports = vi.hoisted(() => ({
-  plan_rag_runtime_work_eta_json: vi.fn<(input: string) => string>(),
-  plan_local_rag_admission_json: vi.fn<(input: string) => string>(),
   plan_rag_file_indexability_json: vi.fn<(files: string, paths: string, extensions: string, probes: string) => string>(),
-  plan_rag_status_json: vi.fn<(input: string) => string>(),
-  plan_rag_automatic_recovery_batch_json: vi.fn<(input: string) => string>(),
   plan_source_segment_chunks_json: vi.fn<(path: string, extension: string, content: string, maxSize: number, overlap: number, segments: string) => string>(),
   decode_source_bytes_json:
     vi.fn<(bytes: Uint8Array, includeText: boolean, sourceSize: number) => string>(),
@@ -18,27 +14,14 @@ const rustWireExports = vi.hoisted(() => ({
 vi.mock('../../.local/generated/rag-wasm/rag_wasm.js', async (importOriginal) => {
   const actual =
     await importOriginal<typeof import('../../.local/generated/rag-wasm/rag_wasm.js')>();
-  rustWireExports.plan_rag_runtime_work_eta_json.mockImplementation((input) => {
-    const candidate: unknown = Reflect.get(actual, 'plan_rag_runtime_work_eta_json');
-    return typeof candidate === 'function' ? (candidate as (input: string) => string)(input) : '';
-  });
-  rustWireExports.plan_local_rag_admission_json.mockImplementation((input) => {
-    const candidate: unknown = Reflect.get(actual, 'plan_local_rag_admission_json');
-    return typeof candidate === 'function' ? (candidate as (input: string) => string)(input) : '';
-  });
   rustWireExports.plan_indexed_evidence_json.mockImplementation(actual.plan_indexed_evidence_json);
   rustWireExports.plan_rag_file_indexability_json.mockImplementation(actual.plan_rag_file_indexability_json);
-  rustWireExports.plan_rag_status_json.mockImplementation(actual.plan_rag_status_json);
-  rustWireExports.plan_rag_automatic_recovery_batch_json.mockImplementation(actual.plan_rag_automatic_recovery_batch_json);
   rustWireExports.decode_source_bytes_json.mockImplementation(actual.decode_source_bytes_json);
   rustWireExports.plan_source_segment_chunks_json.mockImplementation(actual.plan_source_segment_chunks_json);
   return { ...actual, ...rustWireExports };
 });
 
 import {
-  planLocalRagAdmissionRust,
-  type RustLocalRagAdmissionInput,
-  type RustLocalRagAdmissionPlan,
   isRustSourceReadResult,
   prepareSourceBytesRust,
   decodeSourceBytesRust,
@@ -48,7 +31,6 @@ import {
   chunkPlainTextRust,
   countFilesByExtensionsRust,
   deriveNativeToolCoverageReceiptRust,
-  countKeywordMatchesRust,
   extractVaultLinksRust,
   isExcludedPathRust,
   isExcludedExtRust,
@@ -59,14 +41,11 @@ import {
   planChatContextMentionsRust,
   planChatModelStateRust,
   planContextBudgetAppendRust,
-  planContextSourcesRust,
   planFolderMentionFilesRust,
   planFolderLexicalEvidenceIndicesRust,
   planNativeVaultLexicalHitRust,
   planToolResultSourceReferencesRust,
   planImplicitFolderQueryPathsRust,
-  planIndexPendingFilesRust,
-  createIndexedDbRecordKeyRust,
   planIndexedDbStorageLayoutRust,
   parseMentionCandidatesRust,
   isMcpToolAvailableRust,
@@ -74,11 +53,6 @@ import {
   planRagFileContentProbeIndicesRust,
   planRagFileIndexabilityRust,
   planRagFileTypeSummaryRust,
-  planRagStatusRust,
-  planRagIndexingEtaRust,
-  planRagRuntimeWorkEtaRust,
-  planRagAutomaticRecoveryBatchRust,
-  planRagAutomaticRecoveryRust,
   planProviderProfileStateRust,
   planProviderVerificationResetRust,
   planReferenceFileIndicesRust,
@@ -113,8 +87,6 @@ import {
 } from './rust-core';
 
 beforeEach(() => {
-  rustWireExports.plan_local_rag_admission_json.mockClear();
-  rustWireExports.plan_rag_automatic_recovery_batch_json.mockClear();
   rustWireExports.plan_indexed_search_queries_json.mockReset();
   rustWireExports.plan_indexed_review_answer_plan_json.mockReset();
   rustWireExports.validate_indexed_review_answer_json.mockReset();
@@ -245,7 +217,6 @@ describe('Rust WASM RAG core bridge', () => {
           {
             value: 'profile:local:auto',
             label: 'Local / auto',
-            kind: 'general',
             verificationStatus: 'unknown',
           },
         ],
@@ -262,13 +233,11 @@ describe('Rust WASM RAG core bridge', () => {
           {
             value: 'profile:remote:working',
             label: 'Remote / working',
-            kind: 'general',
             verificationStatus: 'success',
           },
           {
             value: 'profile:remote:broken',
             label: 'Remote / broken',
-            kind: 'general',
             verificationStatus: 'failed',
           },
         ],
@@ -276,11 +245,8 @@ describe('Rust WASM RAG core bridge', () => {
     ).toEqual({
       tone: 'ready',
       chatSupported: true,
-      embeddingSupported: true,
       chatUsable: true,
-      embeddingUsable: false,
       chatModelValues: ['profile:remote:working'],
-      embeddingModelValues: [],
     });
   });
 
@@ -288,20 +254,6 @@ describe('Rust WASM RAG core bridge', () => {
     expect(
       planChatModelStateRust(
         [
-          {
-            strategy: 'ternlight',
-            enabled: true,
-            apiKeyConfigured: false,
-            baseUrlConfigured: false,
-            models: [
-              {
-                value: 'profile:ternlight:legacy',
-                label: 'Ternlight / legacy',
-                kind: 'general',
-                verificationStatus: 'success',
-              },
-            ],
-          },
           {
             strategy: 'openRouter',
             enabled: true,
@@ -311,13 +263,11 @@ describe('Rust WASM RAG core bridge', () => {
               {
                 value: 'profile:openrouter:b',
                 label: 'OpenRouter / B',
-                kind: 'general',
                 verificationStatus: 'success',
               },
               {
                 value: 'profile:openrouter:a',
                 label: 'OpenRouter / A',
-                kind: 'general',
                 verificationStatus: 'unknown',
               },
             ],
@@ -331,7 +281,6 @@ describe('Rust WASM RAG core bridge', () => {
               {
                 value: 'profile:free:auto',
                 label: 'FreeLLMAPI / auto',
-                kind: 'general',
                 verificationStatus: 'unknown',
               },
             ],
@@ -354,12 +303,12 @@ describe('Rust WASM RAG core bridge', () => {
   it('연결 정보 변경 후 검증 상태 초기화를 Rust에서 계획한다', () => {
     expect(
       planProviderVerificationResetRust([
-        { chatStatus: 'success', embeddingStatus: 'failed' },
-        { chatStatus: 'unknown', embeddingStatus: 'success' },
+        { chatStatus: 'success' },
+        { chatStatus: 'unknown' },
       ]),
     ).toEqual([
-      { chatStatus: 'unknown', embeddingStatus: 'unknown' },
-      { chatStatus: 'unknown', embeddingStatus: 'unknown' },
+      { chatStatus: 'unknown' },
+      { chatStatus: 'unknown' },
     ]);
   });
 
@@ -464,179 +413,6 @@ describe('Rust WASM RAG core bridge', () => {
     ]);
   });
 
-  it('pipeline wall과 물리 추론을 더하지 않고 미확인 최종 tail을 분리한다', () => {
-    const input: import('./rust-core').RustRagIndexingEtaInput = {
-      nowMs: 1000, startedAtMs: 0, totalFiles: 3, completedFiles: 1,
-      currentFileTotalChunks: 0, currentFileEmbeddedChunks: 0,
-      totalEstimatedChunks: 300, completedEstimatedChunks: 100, currentFileEstimatedChunks: 0,
-      totalPlannedChunks: 300, completedPlannedChunks: 100, planningComplete: true,
-      completedBatchDurationsMs: [], completedBatchChunkCounts: [], completedFileDurationsMs: [], completedFileChunkCounts: [],
-      completedFileEstimatedChunkCounts: [], completedFileActualChunkCounts: [], completedFileOverheadDurationsMs: [],
-      historicalMsPerChunk: null, historicalChunkEstimateRatio: null, historicalVariance: null,
-      pipeline: { lifecycle: 'running', totalKnown: true, processedFiles: 1, failedFiles: 0, partialFiles: 0,
-        processedEstimatedChunks: 100, processedPlannedChunks: 100, observedAtMs: 1000, backend: 'cpu',
-        windowSamples: [{ startedAtMs: 0, endedAtMs: 1000, logicalChunks: 100, physicalWorkUnits: 20 }],
-        inferenceSamples: [{ backend: 'cpu', endedAtMs: 1000, durationMs: 600, workUnits: 20 }],
-      },
-    };
-    expect(planRagIndexingEtaRust(input)).toMatchObject({ lifecycle: 'running', pipelineRemainingMs: 2000, inferenceRemainingMs: 1200,
-      remainingMs: null, estimatedCompletionMs: null, lowerRemainingMs: null, upperRemainingMs: null, confidence: 'calculating' });
-    expect(planRagIndexingEtaRust({ ...input, nowMs: 1500 })?.pipelineRemainingMs).toBe(1500);
-    expect(planRagIndexingEtaRust({ ...input, nowMs: 3001 })).toMatchObject({ pipelineRemainingMs: null, remainingMs: null, confidence: 'calculating' });
-    const pipeline = input.pipeline!;
-    expect(planRagIndexingEtaRust({ ...input, nowMs: 1000.25, startedAtMs: 0.125, pipeline: { ...pipeline, observedAtMs: 1000.25,
-      windowSamples: [{ startedAtMs: 0.125, endedAtMs: 1000.125, logicalChunks: 100, physicalWorkUnits: 20 }],
-      inferenceSamples: [{ backend: 'cpu', workUnits: 20, durationMs: 600.25, endedAtMs: 1000.125 }],
-    } })).toMatchObject({ pipelineRemainingMs: 2000, inferenceRemainingMs: 1201, remainingMs: null });
-    for (const malformed of [null, { ...pipeline, observedAtMs: 1001 }, { ...pipeline, processedFiles: -1 },
-      { ...pipeline, windowSamples: Array(1) }, { ...pipeline, windowSamples: Array.from({ length: 65 }, () => pipeline.windowSamples[0]) },
-      { ...pipeline, inferenceSamples: [{ ...pipeline.inferenceSamples[0], backend: 'webgpu' }] }]) {
-      expect(planRagIndexingEtaRust({ ...input, pipeline: malformed as typeof pipeline })).toBeNull();
-    }
-    const complete = { ...input, completedFiles: 3, completedEstimatedChunks: 300, completedPlannedChunks: 300,
-      pipeline: { ...pipeline, lifecycle: 'complete' as const, processedFiles: 3, processedEstimatedChunks: 300, processedPlannedChunks: 300 } };
-    expect(planRagIndexingEtaRust(complete)).toMatchObject({ lifecycle: 'complete', remainingMs: 0, confidence: 'complete' });
-    expect(planRagIndexingEtaRust({ ...complete, completedEstimatedChunks: 0 })).toBeNull();
-    expect(planRagIndexingEtaRust({ ...complete, completedPlannedChunks: 0 })).toBeNull();
-    expect(planRagIndexingEtaRust({ ...complete, planningComplete: false, completedPlannedChunks: 0,
-      pipeline: { ...complete.pipeline, processedPlannedChunks: 0 },
-    })).toMatchObject({ lifecycle: 'complete', remainingMs: 0 });
-    const empty = { ...input, totalFiles: 0, completedFiles: 0, totalEstimatedChunks: 0, completedEstimatedChunks: 0, totalPlannedChunks: 0, completedPlannedChunks: 0 };
-    expect(planRagIndexingEtaRust({ ...empty, pipeline: undefined })).toMatchObject({ lifecycle: 'unknown', remainingMs: null, confidence: 'calculating' });
-    const finalizing = { ...pipeline, lifecycle: 'finalizing' as const, processedFiles: 0, processedEstimatedChunks: 0, processedPlannedChunks: 0, windowSamples: [], inferenceSamples: [] };
-    expect(planRagIndexingEtaRust({ ...empty, pipeline: finalizing })).toMatchObject({ lifecycle: 'finalizing', remainingMs: null, confidence: 'calculating' });
-    expect(planRagIndexingEtaRust({ ...empty, pipeline: { ...finalizing, lifecycle: 'complete' } })).toMatchObject({ lifecycle: 'complete', remainingMs: 0, confidence: 'complete' });
-  });
-
-  it('plans RAG vector indexing ETA through the Rust bridge', () => {
-    const calibratedEta = planRagIndexingEtaRust({
-      nowMs: 10000,
-      startedAtMs: 0,
-      totalFiles: 10,
-      completedFiles: 3,
-      currentFileTotalChunks: 1,
-      currentFileEmbeddedChunks: 0,
-      totalEstimatedChunks: 10,
-      completedEstimatedChunks: 3,
-      currentFileEstimatedChunks: 1,
-      totalPlannedChunks: 0,
-      completedPlannedChunks: 0,
-      planningComplete: false,
-      completedBatchDurationsMs: [500],
-      completedBatchChunkCounts: [1],
-      completedFileDurationsMs: [2000, 3000, 2500],
-      completedFileChunkCounts: [1, 1, 1],
-      completedFileEstimatedChunkCounts: [1, 1, 1],
-      completedFileActualChunkCounts: [1, 1, 1],
-      completedFileOverheadDurationsMs: [],
-      historicalMsPerChunk: null,
-      historicalChunkEstimateRatio: null,
-      historicalVariance: null,
-    });
-    expect(calibratedEta).toMatchObject({
-      totalFiles: 10,
-      completedFiles: 3,
-      currentFileProgress: 0,
-      progressRatio: 0.3,
-      elapsedMs: 10000,
-      remainingMs: 17500,
-      estimatedCompletionMs: 27500,
-      confidence: 'medium',
-      basis: 'calibrated-estimate',
-      confidenceReason: 'calibrated-estimate',
-      etaConfidenceReason: 'calibrated-estimate',
-    });
-    expect(typeof calibratedEta?.lowerRemainingMs).toBe('number');
-    expect(typeof calibratedEta?.upperRemainingMs).toBe('number');
-
-    expect(
-      planRagIndexingEtaRust({
-        nowMs: 5000,
-        startedAtMs: 0,
-        totalFiles: 4,
-        completedFiles: 0,
-        currentFileTotalChunks: 1,
-        currentFileEmbeddedChunks: 1,
-        totalEstimatedChunks: 100,
-        completedEstimatedChunks: 0,
-        currentFileEstimatedChunks: 1,
-        totalPlannedChunks: 0,
-        completedPlannedChunks: 0,
-        planningComplete: false,
-        completedBatchDurationsMs: [1000],
-        completedBatchChunkCounts: [1],
-        completedFileDurationsMs: [],
-        completedFileChunkCounts: [],
-        completedFileEstimatedChunkCounts: [],
-        completedFileActualChunkCounts: [],
-        completedFileOverheadDurationsMs: [],
-        historicalMsPerChunk: null,
-        historicalChunkEstimateRatio: null,
-        historicalVariance: null,
-      })?.remainingMs,
-    ).toBe(99000);
-
-    expect(
-      planRagIndexingEtaRust({
-        nowMs: 5000,
-        startedAtMs: 0,
-        totalFiles: 4,
-        completedFiles: 1,
-        currentFileTotalChunks: 4,
-        currentFileEmbeddedChunks: 2,
-        totalEstimatedChunks: 100,
-        completedEstimatedChunks: 25,
-        currentFileEstimatedChunks: 50,
-        totalPlannedChunks: 10,
-        completedPlannedChunks: 3,
-        planningComplete: true,
-        completedBatchDurationsMs: [1000, 1000, 1000],
-        completedBatchChunkCounts: [1, 1, 1],
-        completedFileDurationsMs: [1200],
-        completedFileChunkCounts: [3],
-        completedFileEstimatedChunkCounts: [25],
-        completedFileActualChunkCounts: [3],
-        completedFileOverheadDurationsMs: [200],
-        historicalMsPerChunk: null,
-        historicalChunkEstimateRatio: null,
-        historicalVariance: null,
-      }),
-    ).toEqual(
-      expect.objectContaining({
-        basis: 'planned-chunks',
-        progressRatio: 0.5,
-        currentFileProgress: 0.5,
-      }),
-    );
-
-    expect(
-      planRagIndexingEtaRust({
-        nowMs: Number.NaN,
-        startedAtMs: 0,
-        totalFiles: 10,
-        completedFiles: 0,
-        currentFileTotalChunks: 0,
-        currentFileEmbeddedChunks: 0,
-        totalEstimatedChunks: 10,
-        completedEstimatedChunks: 0,
-        currentFileEstimatedChunks: 0,
-        totalPlannedChunks: 0,
-        completedPlannedChunks: 0,
-        planningComplete: false,
-        completedBatchDurationsMs: [],
-        completedBatchChunkCounts: [],
-        completedFileDurationsMs: [],
-        completedFileChunkCounts: [],
-        completedFileEstimatedChunkCounts: [],
-        completedFileActualChunkCounts: [],
-        completedFileOverheadDurationsMs: [],
-        historicalMsPerChunk: null,
-        historicalChunkEstimateRatio: null,
-        historicalVariance: null,
-      }),
-    ).toBeNull();
-  });
-
   it('MCP 연결 상태 판정을 Rust에서 직접 계산한다', () => {
     expect(getMcpConnectionStateRust(0, 0, 0, false)).toBe('idle');
     expect(getMcpConnectionStateRust(2, 1, 1, true)).toBe('connecting');
@@ -658,142 +434,19 @@ describe('Rust WASM RAG core bridge', () => {
 
 
 
-  it('returns Rust keyword-match counts with case-insensitive substring matching', () => {
-    expect(countKeywordMatchesRust(['Apple', 'missing', 'router'], 'Apple router')).toBe(2);
-  });
-
-
-
-
-
-
-
-
-
-
-
-
-
-  it('plans generation-isolated IndexedDB storage through Rust', () => {
+  it('plans vault storage prefixes and legacy databases through Rust', () => {
     const layout = planIndexedDbStorageLayoutRust(
       'superpower-inside',
       'C:/Vaults/Example',
       'Example',
-      'profile:local::embedding-v2',
     );
 
     expect(layout).not.toBeNull();
-    expect(layout?.contractVersion).toBe(2);
-    expect(layout?.active.vector).toMatch(/^superpower-inside:rag-v2:[a-f0-9]{32}:/);
-    expect(layout?.active.embeddingCache).not.toBe(layout?.active.vector);
-    expect(layout?.legacyNames).toContain('superpower-inside:Example:VectorStore');
-  });
-
-  it('plans order-independent automatic RAG recovery fingerprints and retry delays through Rust', () => {
-    const files = [
-      { path: 'notes/beta.md', mtime: 200, size: 20 },
-      { path: 'notes/alpha.md', mtime: 100, size: 10 },
-    ];
-    const first = planRagAutomaticRecoveryRust(files, '', 0);
-    const reordered = planRagAutomaticRecoveryRust([...files].reverse(), '', 0);
-
-    expect(first).not.toBeNull();
-    expect(reordered?.fingerprint).toBe(first?.fingerprint);
-    expect(first).toEqual(
-      expect.objectContaining({
-        requiresRecovery: true,
-        retryAllowed: true,
-        retryDelayMs: 2_000,
-        fileCount: 2,
-      }),
+    expect(layout?.ownedVaultPrefixes[0]).toMatch(
+      /^superpower-inside:rag-v2:[a-f0-9]{32}:$/,
     );
-    expect(planRagAutomaticRecoveryRust(files, first?.fingerprint ?? '', 0)).toEqual(
-      expect.objectContaining({ requiresRecovery: false }),
-    );
-    expect(planRagAutomaticRecoveryRust(files, '', 1)?.retryDelayMs).toBe(30_000);
-    expect(planRagAutomaticRecoveryRust(files, '', 2)?.retryDelayMs).toBe(120_000);
-    expect(planRagAutomaticRecoveryRust(files, '', 3)).toEqual(
-      expect.objectContaining({ requiresRecovery: false, retryAllowed: false }),
-    );
-    expect(planRagAutomaticRecoveryRust(files, first?.fingerprint ?? '', 0, 1)).toEqual(
-      expect.objectContaining({ requiresRecovery: true }),
-    );
+    expect(layout?.cleanupLegacyNames).toContain('superpower-inside:Example:VectorStore');
   });
-
-  it('keeps automatic recovery batches bounded while still including large sources', () => {
-    expect(
-      planRagAutomaticRecoveryBatchRust([
-        { path: 'large.md', mtime: 1, size: 600_000 },
-        { path: 'new.md', mtime: 3, size: 100 },
-        { path: 'old.md', mtime: 2, size: 200 },
-      ]),
-    ).toEqual({
-      pendingDocumentCount: 3,
-      actionableDocumentCount: 3,
-      deferredDocumentCount: 0,
-      deferredIndices: [],
-      eligibleIndices: [0, 1, 2],
-      batchIndices: [1, 2, 0],
-      selectedSourceBytes: 600_300,
-    });
-  });
-
-  it('partial corpus hint는 Native에서만 억제하며 malformed·legacy·changed·희소 wire는 완료로 만들지 않는다', () => {
-    const record = { mtime: 1, size: 10, contentHash: '1234abcd', sourceMetadataHash: 'abcd1234', partial: true, hasCompleteMetadata: true };
-    const file = { path: 'synthetic.pdf', mtime: 1, size: 10, corpusRecord: record };
-    expect(planRagAutomaticRecoveryBatchRust([file])).toMatchObject({ pendingDocumentCount: 1, actionableDocumentCount: 0, deferredDocumentCount: 1, deferredIndices: [0], batchIndices: [] });
-    for (const changed of [
-      { ...file, invalidated: true }, { ...file, mtime: 2 }, { ...file, contentHash: '8765abcd' },
-      { ...file, sourceMetadataHash: 'abcd4321' }, { ...file, corpusRecord: { ...record, sourceMetadataHash: undefined } },
-      { ...file, corpusRecord: { ...record, contentHash: 'malformed' } }, { ...file, corpusRecord: { ...record, partial: false } },
-    ]) expect(planRagAutomaticRecoveryBatchRust([changed])).toMatchObject({ pendingDocumentCount: 1, actionableDocumentCount: 1, deferredDocumentCount: 0, batchIndices: [0] });
-    for (const invalid of [
-      [{ ...file, size: 1.5 }], [{ ...file, mtime: Number.MAX_SAFE_INTEGER + 1 }],
-      [{ ...file, corpusRecord: { ...record, size: 1.5 } }], [{ ...file, unexpected: true }],
-      new Array<typeof file>(1),
-    ]) expect(planRagAutomaticRecoveryBatchRust(invalid)).toBeNull();
-  });
-
-  it('automatic recovery의 원문 mtime은 소수 시각을 보존하고 byte·계수와 구별한다', () => {
-    const record = { mtime: 1.25, size: 10, contentHash: '1234abcd', sourceMetadataHash: 'abcd1234', partial: true, hasCompleteMetadata: true };
-    const file = { path: 'fractional.pdf', mtime: 1.25, size: 10, corpusRecord: record };
-    expect(planRagAutomaticRecoveryBatchRust([file])).toMatchObject({ pendingDocumentCount: 1, actionableDocumentCount: 0, deferredDocumentCount: 1 });
-    expect(planRagAutomaticRecoveryBatchRust([{ ...file, mtime: 1.5 }])).toMatchObject({ actionableDocumentCount: 1, deferredDocumentCount: 0 });
-    const first = planRagAutomaticRecoveryRust([file], '', 0);
-    const changed = planRagAutomaticRecoveryRust([{ ...file, mtime: 1.5 }], '', 0);
-    expect(first?.fingerprint).toMatch(/^[a-f0-9]{32}$/);
-    expect(changed?.fingerprint).toMatch(/^[a-f0-9]{32}$/);
-    expect(first?.fingerprint).not.toBe(changed?.fingerprint);
-    expect(planRagAutomaticRecoveryBatchRust([{ ...file, size: 1.25 }])).toBeNull();
-  });
-
-  it('automatic recovery wire의 중첩 eligible/deferred 분할을 권한으로 수락하지 않는다', () => {
-    rustWireExports.plan_rag_automatic_recovery_batch_json.mockReturnValueOnce(JSON.stringify({
-      pendingDocumentCount: 2, actionableDocumentCount: 2, deferredDocumentCount: 1,
-      deferredIndices: [0], eligibleIndices: [0, 1], batchIndices: [0, 1], selectedSourceBytes: 20,
-    }));
-    expect(planRagAutomaticRecoveryBatchRust([{ path: 'a.md', mtime: 1, size: 10 }, { path: 'b.md', mtime: 1, size: 10 }])).toBeNull();
-  });
-
-  it('creates deterministic 128-bit namespaced IndexedDB record keys through Rust', () => {
-    const key = createIndexedDbRecordKeyRust('profile:local::embedding-v2', 'same text');
-
-    expect(key).toMatch(/^[a-f0-9]{32}$/);
-    expect(createIndexedDbRecordKeyRust('profile:local::embedding-v2', 'same text')).toBe(key);
-    expect(createIndexedDbRecordKeyRust('profile:remote::embedding-v2', 'same text')).not.toBe(key);
-  });
-
-
-
-
-
-
-
-
-
-
-
-
 
   it('extracts vault links through Rust with normalization and dedupe', () => {
     const links = extractVaultLinksRust(
@@ -1041,18 +694,6 @@ describe('Rust WASM RAG core bridge', () => {
     expect(planRagFileIndexabilityRust(files, [], [], [
       { index: 1, readable: false, sample: '', reason: 'read-failed' },
     ])).toBeNull();
-  });
-
-  it('실패 문서는 기존 벡터가 있어도 unknown이며 사유를 유지한다', () => {
-    const input = { includedFiles: [{ path: 'damaged.txt', mtime: 10, size: 10, failureReason: 'read-failed' }],
-      records: [], totalVaultFiles: 2, embeddingProvider: 'local', embeddingModel: 'fixture',
-      reasons: { missing: 'missing', legacy: 'legacy', staleFile: 'stale', embeddingChanged: 'embedding' } };
-    const plan = planRagStatusRust(input);
-    expect(plan).toMatchObject({ totalDocuments: 1, unknownDocuments: 1, failedDocuments: 1, healthyDocuments: 0,
-      excludedDocuments: 1, updateRequiredDocuments: [{ path: 'damaged.txt', status: 'unknown', reason: 'read-failed', mtime: 10, size: 10 }] });
-    expect(planRagStatusRust({ ...input, includedFiles: [{ ...input.includedFiles[0], failureReason: '' }] })).toBeNull();
-    rustWireExports.plan_rag_status_json.mockReturnValueOnce(JSON.stringify({ ...plan, failedDocuments: 2 }));
-    expect(planRagStatusRust(input)).toBeNull();
   });
 
   it('plans answer source references and warning keys through Rust', () => {
@@ -1348,76 +989,6 @@ describe('Rust WASM RAG core bridge', () => {
     });
   });
 
-  it('plans RAG context citations, blocks, and source ids through Rust', () => {
-    const plan = planContextSourcesRust(
-      [
-        {
-          filePath: 'note.md',
-          heading: '핵심',
-          startLine: 3,
-          endLine: 5,
-          text: '  긴   본문\n\n요약 '.repeat(30),
-          score: 0.91,
-          vectorScore: 0.8,
-          bm25Score: 0.2,
-          selectionReason: 'keyword-vector',
-        },
-        {
-          filePath: 'stale.md',
-          startLine: 0,
-          text: '오래된 본문',
-          score: 0.6,
-          vectorScore: 0.4,
-          bm25Score: 0.3,
-        },
-      ],
-      [{ status: 'verified' }, { status: 'stale', detail: '파일이 변경됨' }],
-      7,
-      'rag',
-    );
-    const firstPreview = plan?.citations[0]?.preview ?? '';
-
-    expect(firstPreview).toMatch(/^긴 본문 요약 긴 본문 요약/);
-    expect(plan).toEqual({
-      citations: [
-        {
-          id: 'rag-7',
-          filePath: 'note.md',
-          heading: '핵심',
-          line: 4,
-          endLine: 6,
-          score: 0.91,
-          vectorScore: 0.8,
-          bm25Score: 0.2,
-          status: 'verified',
-          preview: firstPreview,
-          previewTruncated: true,
-          selectionReason: 'keyword-vector',
-        },
-        {
-          id: 'rag-8',
-          filePath: 'stale.md',
-          line: 1,
-          score: 0.6,
-          vectorScore: 0.4,
-          bm25Score: 0.3,
-          status: 'stale',
-          detail: '파일이 변경됨',
-          preview: '오래된 본문',
-          previewTruncated: false,
-        },
-      ],
-      blocks: [
-        {
-          sourceId: 'rag-7',
-          text: `[Source rag-7: note.md # 핵심]\n${'  긴   본문\n\n요약 '.repeat(30)}`,
-        },
-      ],
-      sourceIds: ['rag-7'],
-      rejectedCount: 1,
-    });
-  });
-
   it('plans context budget append through Rust without splitting surrogate pairs', () => {
     expect(planContextBudgetAppendRust(4, 'de😀f')).toEqual({
       text: 'de😀',
@@ -1617,121 +1188,6 @@ describe('Rust WASM RAG core bridge', () => {
       { raw: '@Notes/today.md', name: 'Notes/today.md' },
       { raw: '@missing', name: 'missing' },
     ]);
-  });
-
-  it('plans RAG index status summary through Rust', () => {
-    const plan = planRagStatusRust({
-      includedFiles: [
-        { path: 'healthy.md', mtime: 100, size: 10 },
-        { path: 'missing.md', mtime: 200, size: 20 },
-        { path: 'stale.md', mtime: 300, size: 30 },
-        { path: 'legacy.md', mtime: 400, size: 40 },
-        { path: 'embedding.md', mtime: 500, size: 50 },
-      ],
-      records: [
-        {
-          filePath: 'healthy.md',
-          sourceMtime: 100,
-          sourceSize: 10,
-          contentHash: 'healthy-hash',
-          indexedAt: 900,
-          embeddingProvider: 'openai',
-          embeddingModel: 'text-embedding-3-small',
-          hasCompleteMetadata: true,
-          vectorCount: 2,
-        },
-        {
-          filePath: 'stale.md',
-          sourceMtime: 299,
-          sourceSize: 30,
-          contentHash: 'stale-hash',
-          indexedAt: 900,
-          embeddingProvider: 'openai',
-          embeddingModel: 'text-embedding-3-small',
-          hasCompleteMetadata: true,
-          vectorCount: 3,
-        },
-        {
-          filePath: 'legacy.md',
-          hasCompleteMetadata: false,
-          vectorCount: 4,
-        },
-        {
-          filePath: 'embedding.md',
-          sourceMtime: 500,
-          sourceSize: 50,
-          contentHash: 'embedding-hash',
-          indexedAt: 900,
-          embeddingProvider: 'ollama',
-          embeddingModel: 'local-embedding-model',
-          hasCompleteMetadata: true,
-          vectorCount: 5,
-        },
-      ],
-      totalVaultFiles: 7,
-      embeddingProvider: 'openai',
-      embeddingModel: 'text-embedding-3-small',
-      reasons: {
-        missing: 'missing reason',
-        legacy: 'legacy reason',
-        staleFile: 'stale file reason',
-        embeddingChanged: 'embedding changed reason',
-      },
-    });
-
-    expect(plan).toEqual({
-      totalDocuments: 5,
-      healthyDocuments: 1,
-      missingDocuments: 1,
-      staleDocuments: 2,
-      unknownDocuments: 1,
-      failedDocuments: 0,
-      excludedDocuments: 2,
-      totalVectors: 2,
-      updateRequiredDocuments: [
-        {
-          path: 'missing.md',
-          status: 'missing',
-          reason: 'missing reason',
-          mtime: 200,
-          size: 20,
-        },
-        {
-          path: 'embedding.md',
-          status: 'stale',
-          reason: 'embedding changed reason',
-          mtime: 500,
-          size: 50,
-        },
-        {
-          path: 'stale.md',
-          status: 'stale',
-          reason: 'stale file reason',
-          mtime: 300,
-          size: 30,
-        },
-        {
-          path: 'legacy.md',
-          status: 'unknown',
-          reason: 'legacy reason',
-          mtime: 400,
-          size: 40,
-        },
-      ],
-    });
-  });
-
-  it('plans pending index file selection through Rust', () => {
-    expect(
-      planIndexPendingFilesRust(['b.md', 'a.md', 'c.md', 'a.md'], ['a.md', 'missing.md']),
-    ).toEqual({
-      fileIndices: [1, 3],
-      skipped: 2,
-    });
-    expect(planIndexPendingFilesRust(['a.md'], [])).toEqual({
-      fileIndices: [],
-      skipped: 1,
-    });
   });
 
   it('returns markdown chunks with heading and line metadata', () => {
@@ -2481,165 +1937,6 @@ it('구간 청킹 wire의 안정적 식별자와 원문 경로를 검증한다',
   expect(rustWireExports.plan_source_segment_chunks_json.mock.lastCall?.[5]).toBe('[{"label":"Page 1","startLine":0,"endLine":0}]');
   rustWireExports.plan_source_segment_chunks_json.mockReturnValueOnce(JSON.stringify([{ ...valid, metadata: { ...valid.metadata, sourceSegment: 1 } }]));
   expect(planSourceSegmentChunksRust('a.pdf', 'pdf', 'body', 100, 0, [{ label: 'Page 1', startLine: 0, endLine: 0 }])).toBeNull();
-});
-
-describe('로컬 resource admission Rust bridge', () => {
-  const input = (): RustLocalRagAdmissionInput => ({
-    backend: 'cpu', maxBatchSize: 4, targetBatchMs: 100, maxLagMs: 20,
-    sourceBudgetBytes: 1000, nowMs: 1000, foregroundPending: 0,
-    physicalSourceCount: 0, physicalInferenceCount: 1,
-    reservedSourceBytes: 200, plannedSourceBytes: 300, state: null,
-    sample: { endedAtMs: 1000, workUnits: 1, durationMs: 10, lagMs: 1,
-      rssBytes: 1000, availableBytes: 10000 },
-  });
-  const wirePlan = (): RustLocalRagAdmissionPlan => ({
-    state: { backend: 'cpu', maxBatchSize: 4, batchSize: 1, healthySamples: 0, previousRate: null,
-      trialBaseRate: null, lastSampleEndedAtMs: 1000, lastLagMs: null },
-    nextBatchSize: 1, admitSourcePrefetch: false,
-  });
-
-  it('실제 WASM export로 baseline을 계획한다: 공식 부모 build 전에는 RED다', () => {
-    expect(planLocalRagAdmissionRust(input())).toEqual(wirePlan());
-  });
-
-  it.each([3, 2, 1])('실제 WASM: batch2에서 max%d로 축소하면 크기 비교와 무관하게 baseline으로 돌아간다', async (max) => {
-    expect(createContentHashRust('synthetic admission')).not.toBeNull();
-    const actual = await vi.importActual<typeof import('../../.local/generated/rag-wasm/rag_wasm.js')>(
-      '../../.local/generated/rag-wasm/rag_wasm.js',
-    );
-    const request = input();
-    // 실제 WASM 상태를 그대로 왕복한다. TS는 표본 시각만 진행하고 계획을 계산하지 않는다.
-    const advance = (): RustLocalRagAdmissionPlan => {
-      const plan = JSON.parse(actual.plan_local_rag_admission_json(JSON.stringify(request))) as RustLocalRagAdmissionPlan;
-      request.state = plan.state;
-      request.nowMs += 100;
-      request.sample = { ...input().sample!, endedAtMs: request.nowMs, workUnits: plan.nextBatchSize };
-      return plan;
-    };
-    expect(advance().nextBatchSize).toBe(1);
-    expect(advance().state.healthySamples).toBe(1);
-    expect(advance().nextBatchSize).toBe(2);
-    expect(advance().state.trialBaseRate).toBeNull();
-    expect(request.state?.batchSize).toBe(2);
-    request.maxBatchSize = max;
-    const reset = JSON.parse(actual.plan_local_rag_admission_json(JSON.stringify(request))) as RustLocalRagAdmissionPlan;
-    expect(reset.nextBatchSize).toBe(1);
-    expect(reset.state.healthySamples).toBe(0);
-    expect(reset.state.previousRate).toBeNull();
-    expect(reset.state.trialBaseRate).toBeNull();
-    expect(reset.admitSourcePrefetch).toBe(false);
-    expect(reset.state.maxBatchSize).toBe(max);
-    expect(reset.state.lastLagMs).toBeNull();
-    expect(reset.state.lastSampleEndedAtMs).toBe(request.nowMs);
-    expect(planLocalRagAdmissionRust(request)).toEqual(reset);
-  });
-
-  it.each([3, 2, 1])('실제 WASM: batch1/healthy1에서 max%d 축소는 새 trial을 만들지 않는다', async (max) => {
-    expect(createContentHashRust('synthetic admission')).not.toBeNull();
-    const actual = await vi.importActual<typeof import('../../.local/generated/rag-wasm/rag_wasm.js')>(
-      '../../.local/generated/rag-wasm/rag_wasm.js',
-    );
-    const request = input();
-    for (let step = 0; step < 2; step += 1) {
-      const plan = JSON.parse(actual.plan_local_rag_admission_json(JSON.stringify(request))) as RustLocalRagAdmissionPlan;
-      request.state = plan.state;
-      request.nowMs += 100;
-      request.sample = { ...input().sample!, endedAtMs: request.nowMs };
-    }
-    expect(request.state?.batchSize).toBe(1);
-    expect(request.state?.healthySamples).toBe(1);
-    request.maxBatchSize = max;
-    const reset = JSON.parse(actual.plan_local_rag_admission_json(JSON.stringify(request))) as RustLocalRagAdmissionPlan;
-    expect(reset.nextBatchSize).toBe(1);
-    expect(reset.state.healthySamples).toBe(0);
-    expect(reset.state.previousRate).toBeNull();
-    expect(reset.state.trialBaseRate).toBeNull();
-    expect(reset.admitSourcePrefetch).toBe(false);
-    expect(reset.state.maxBatchSize).toBe(max);
-    expect(reset.state.lastLagMs).toBeNull();
-    expect(reset.state.lastSampleEndedAtMs).toBe(request.nowMs);
-    expect(planLocalRagAdmissionRust(request)).toEqual(reset);
-  });
-
-  it('수치 계산 없이 입력을 wire로 보내고 검증한 결과만 돌려준다', () => {
-    const request = input();
-    const response = wirePlan();
-    rustWireExports.plan_local_rag_admission_json.mockReturnValueOnce(JSON.stringify(response));
-    expect(planLocalRagAdmissionRust(request)).toEqual(response);
-    expect(rustWireExports.plan_local_rag_admission_json).toHaveBeenCalledWith(JSON.stringify(request));
-  });
-
-  it('이전 상한이 없거나 부적합한 입력 state는 보정 없이 Rust 호출 전에 거절한다', () => {
-    for (const maxBatchSize of [undefined, null, 0, -1, 1.5, 2 ** 32, Infinity, 1]) {
-      const request = { ...input(), state: { ...wirePlan().state, maxBatchSize,
-        batchSize: 2, previousRate: 0.1, lastLagMs: 1 } };
-      expect(planLocalRagAdmissionRust(request as RustLocalRagAdmissionInput)).toBeNull();
-    }
-    expect(rustWireExports.plan_local_rag_admission_json).not.toHaveBeenCalled();
-  });
-
-  it('출력의 저장 상한 누락·범위 오류·현재 상한 불일치·batch 초과는 null이다', () => {
-    for (const maxBatchSize of [undefined, null, 0, -1, 1.5, 2 ** 32, 3]) {
-      const response = { ...wirePlan(), state: { ...wirePlan().state, maxBatchSize } };
-      rustWireExports.plan_local_rag_admission_json.mockReturnValueOnce(JSON.stringify(response));
-      expect(planLocalRagAdmissionRust(input())).toBeNull();
-    }
-    const request = { ...input(), maxBatchSize: 1 };
-    const response = { ...wirePlan(), nextBatchSize: 2, state: { ...wirePlan().state,
-      maxBatchSize: 1, batchSize: 2, previousRate: 0.1, lastLagMs: 1 } };
-    rustWireExports.plan_local_rag_admission_json.mockReturnValueOnce(JSON.stringify(response));
-    expect(planLocalRagAdmissionRust(request)).toBeNull();
-  });
-
-  it('nonfinite·missing·범위 밖 입력은 JSON null로 세탁하지 않고 거절한다', () => {
-    const valid = input();
-    for (const invalid of [
-      { ...valid, nowMs: NaN },
-      { ...valid, maxBatchSize: 2 ** 32 },
-      { ...valid, reservedSourceBytes: Number.MAX_SAFE_INTEGER + 1 },
-      { ...valid, sample: { ...valid.sample, durationMs: Infinity } },
-      { ...valid, sample: { ...valid.sample, lagMs: undefined } },
-      { ...valid, physicalSourceCount: undefined },
-      null,
-    ]) {
-      expect(planLocalRagAdmissionRust(invalid as RustLocalRagAdmissionInput)).toBeNull();
-    }
-    expect(rustWireExports.plan_local_rag_admission_json).not.toHaveBeenCalled();
-  });
-
-  it('빈 실패·손상 wire·불일치 state·예외는 null이며 성공으로 대체하지 않는다', () => {
-    for (const raw of ['', '{', 'null', '{}',
-      JSON.stringify({ ...wirePlan(), nextBatchSize: 2 }),
-      JSON.stringify({ ...wirePlan(), admitSourcePrefetch: 1 }),
-      JSON.stringify({ ...wirePlan(), state: { ...wirePlan().state, backend: 'remote' } }),
-      JSON.stringify({ ...wirePlan(), state: { ...wirePlan().state, previousRate: 0 } }),
-      JSON.stringify({ ...wirePlan(), state: { ...wirePlan().state, healthySamples: 2 } }),
-    ]) {
-      rustWireExports.plan_local_rag_admission_json.mockReturnValueOnce(raw);
-      expect(planLocalRagAdmissionRust(input())).toBeNull();
-    }
-    rustWireExports.plan_local_rag_admission_json.mockImplementationOnce(() => { throw new Error(); });
-    expect(planLocalRagAdmissionRust(input())).toBeNull();
-  });
-});
-
-describe('runtime work ETA Rust wire', () => {
-  const input = { startedAtMs: 0.25, nowMs: 1000.75, processedUnits: 128, totalUnits: 135835, samples: [{ atMs: 0.25, units: 0 }, { atMs: 1000.75, units: 128 }] };
-  it('실제 Native export는 소수 clock과 초기 low 단계 ETA를 전달한다', () => {
-    expect(planRagRuntimeWorkEtaRust(input)).toMatchObject({ elapsedMs: 1000.5, confidence: 'low', etaReason: 'observed-rate' });
-    expect(planRagRuntimeWorkEtaRust(input)?.remainingMs).toBeGreaterThan(1000000);
-  });
-  it('실패·구 wire·손상 수치는 TS 계산으로 보완하지 않는다', () => {
-    expect(planRagRuntimeWorkEtaRust({ ...input, totalUnits: Number.NaN })).toBeNull();
-    expect(planRagRuntimeWorkEtaRust({ ...input, totalUnits: 1.5 })).toBeNull();
-    expect(planRagRuntimeWorkEtaRust({ ...input, nowMs: Number.POSITIVE_INFINITY })).toBeNull();
-    for (const response of ['', '{}', '{"elapsedMs":-1}', JSON.stringify({ elapsedMs: 1, lastProgressAgeMs: null, remainingMs: -1, ratePerSecond: null, confidence: 'low', etaReason: 'observed-rate' })]) {
-      rustWireExports.plan_rag_runtime_work_eta_json.mockReturnValueOnce(response);
-      expect(planRagRuntimeWorkEtaRust(input)).toBeNull();
-    }
-    rustWireExports.plan_rag_runtime_work_eta_json.mockReturnValueOnce(JSON.stringify({ elapsedMs: 1000.5, lastProgressAgeMs: 0, remainingMs: 10000, ratePerSecond: 128, confidence: 'low', etaReason: 'observed-rate' }));
-    expect(planRagRuntimeWorkEtaRust(input)).toMatchObject({ elapsedMs: 1000.5, remainingMs: 10000, confidence: 'low' });
-  });
 });
 
 it('Markdown overlap keeps absolute source lines across blank paragraph boundaries', () => {

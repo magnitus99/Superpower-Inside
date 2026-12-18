@@ -14,7 +14,7 @@ const summary: RagIndexingProgressSummary = {
   failedFiles: 100,
   partialFiles: 200,
   skippedFiles: 0,
-  stage: 'embedding',
+  stage: 'lexical',
   currentFileEmbeddedChunks: null,
   currentFileTotalChunks: null,
   etaRemainingMs: null,
@@ -36,7 +36,7 @@ describe('공유 색인 표시 — DOM 없이 상태와 관측값을 포맷한�
       headline: t('ragSharedServing'),
       detail: t('ragSharedServingDetail'),
       tone: 'neutral',
-      phase: t('ragSharedStageEmbedding'),
+      phase: t('ragSharedStageLexical'),
       etaNote: t('ragSharedPipelineScope'),
     });
     expect(value('completed')).toBe('1,200 / 4,000');
@@ -276,7 +276,7 @@ describe('전체 준비 작업', () => {
   const work = { stage: 'opening-storage', unit: 'steps', processedUnits: 0, totalUnits: null, elapsedMs: 252000, lastProgressAgeMs: 12000, remainingMs: null, ratePerSecond: null, confidence: 'calculating', etaReason: 'unknown-total' } as const;
   it.each(['ko', 'en'] as const)('모든 작업의 고정 번역과 unknown/zero/bytes/atomic/stall를 보존한다 (%s)', language => {
     setLanguage(language);
-    const stages = ['opening-storage', 'restoring-corpus', 'restoring-keyword-snapshot', 'restoring-keyword-documents', 'loading-model', 'planning', 'preparing-source', 'lexical', 'embedding', 'saving-vectors', 'verifying', 'publishing', 'waiting', 'cleanup'] as const;
+    const stages = ['opening-storage', 'restoring-corpus', 'restoring-keyword-snapshot', 'restoring-keyword-documents', 'loading-model', 'planning', 'preparing-source', 'lexical', 'verifying', 'publishing', 'waiting', 'cleanup'] as const;
     const labels = stages.map(stage => display({ work: { ...work, stage } }).phase);
     expect(new Set(labels).size).toBe(stages.length);
     for (const [index, label] of labels.entries()) expect(label).not.toBe(stages[index]);
@@ -352,7 +352,7 @@ describe('실패 상세 기본 표시', () => {
     expect(value('failureStage', failed)).toBe(t('ragWorkOpenStorage'));
     expect(value('failureReason', { activity: 'failed' })).toBe(t('ragSharedFailureMissing'));
     expect(value('failureReason', { activity: 'failed', lastInitError: '  ' })).toBe(t('ragSharedFailureMissing'));
-    expect(value('failureStage', { activity: 'failed', stage: 'embedding' })).toBe(t('ragSharedFailureStageMissing'));
+    expect(value('failureStage', { activity: 'failed', stage: 'settled' })).toBe(t('ragSharedFailureStageMissing'));
     expect(value('failureStage', { ...failed, lastInitStage: 'synthetic-unmapped-step' })).toBe('synthetic-unmapped-step');
     const credential = 'Bearer ' + 'synthetic'.repeat(3);
     expect(value('failureReason', { ...failed, lastInitError: credential })).toBe('[REDACTED]');

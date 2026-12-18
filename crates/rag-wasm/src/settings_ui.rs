@@ -108,36 +108,6 @@ pub fn find_reusable_prompt(entries_json: &str, content: &str) -> i32 {
         .unwrap_or(-1)
 }
 
-/// 연결의 실제 주소가 로컬 처리 대상인지 판정합니다.
-#[wasm_bindgen]
-#[must_use]
-pub fn is_local_settings_provider(strategy: &str, base_url: &str) -> bool {
-    if strategy == "ternlight" {
-        return true;
-    }
-    if strategy == "ollama" && base_url.trim().is_empty() {
-        return true;
-    }
-    let endpoint = base_url.trim().to_ascii_lowercase();
-    let Some(authority) = endpoint
-        .strip_prefix("http://")
-        .or_else(|| endpoint.strip_prefix("https://"))
-    else {
-        return false;
-    };
-    let authority = authority.split('/').next().unwrap_or_default();
-    // 인증·유사 도메인으로 원격 주소를 로컬로 오인하지 않습니다.
-    if authority.contains('@') {
-        return false;
-    }
-    authority == "localhost"
-        || authority.starts_with("localhost:")
-        || authority == "127.0.0.1"
-        || authority.starts_with("127.0.0.1:")
-        || authority == "[::1]"
-        || authority.starts_with("[::1]:")
-}
-
 /// 새 대화 저장 폴더가 볼트 안의 상대 경로인지 확인합니다.
 #[wasm_bindgen]
 #[must_use]
@@ -195,27 +165,6 @@ mod tests {
         );
         assert_eq!(find_reusable_prompt("[]", "sample"), -1);
         assert_eq!(find_reusable_prompt("invalid", "sample"), -1);
-    }
-
-    #[test]
-    fn transfer_scope_uses_endpoint_and_rejects_lookalikes() {
-        for endpoint in [
-            "http://localhost:11434",
-            "http://127.0.0.1/v1",
-            "http://[::1]:8080",
-        ] {
-            assert!(is_local_settings_provider("openAICompatible", endpoint));
-        }
-        for endpoint in [
-            "https://localhost.example/v1",
-            "http://localhost@remote.example",
-            "https://remote.example",
-        ] {
-            assert!(!is_local_settings_provider("ollama", endpoint));
-        }
-        assert!(is_local_settings_provider("ternlight", ""));
-        assert!(is_local_settings_provider("ollama", ""));
-        assert!(!is_local_settings_provider("ollamaCloud", ""));
     }
 
     #[test]
