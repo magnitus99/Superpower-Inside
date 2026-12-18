@@ -47,7 +47,9 @@ import {
   resolveProviderProfileTone,
   resolveProviderProfileState,
   getChatProviderStrategies,
+  getProviderStrategyDescription,
   getProviderStrategyLabels,
+  resolveProviderModelVerification,
   resolveUsableProviderModelRef,
   SuperpowerInsideSettingTab,
   upsertProviderProfileModel,
@@ -294,12 +296,48 @@ describe('RAG 설정 표시 헬퍼', () => {
     const order = getChatProviderStrategies();
     expect(order.slice(0, 4)).toEqual(['openAIChatGPT', 'gemini', 'opencode', 'claude']);
     expect(order).toContain('ollama');
+    expect(order).toContain('commandCode');
     expect(order).not.toContain('ollamaCloud');
     expect(order.at(-1)).toBe('openAICompatible');
     expect(getProviderStrategyLabels().openai).toContain('레거시');
     expect(getProviderStrategyLabels().openAIChatGPT).toContain('OAuth');
     expect(getProviderStrategyLabels().opencode).toBe('OpenCode');
+    expect(getProviderStrategyLabels().commandCode).toBe('Command Code');
     expect(getProviderStrategyLabels().gemini).toBe('Google Gemini');
+    expect(getProviderStrategyDescription('commandCode')).toContain('Command Code');
+  });
+
+  it('Command Code 프로필은 전략과 모델 형식을 보존하고 검증 없이도 사용 가능하다', () => {
+    const settings = migrateLegacyProviderProfiles({
+      ...structuredClone(DEFAULT_SETTINGS),
+      providerProfiles: [
+        {
+          id: 'cmd',
+          name: 'Command Code',
+          strategy: 'commandCode',
+          apiKey: 'user_test',
+          enabled: true,
+          models: [
+            {
+              id: 'claude-sonnet-5-5',
+              kind: 'general',
+              supportedApiFormats: ['messages'],
+              verification: { chatStatus: 'unknown' },
+            },
+          ],
+        },
+      ],
+    });
+    const profile = settings.providerProfiles.find((item) => item.id === 'cmd');
+    if (!profile) throw new Error('Command Code 프로필이 없습니다');
+
+    expect(profile.strategy).toBe('commandCode');
+    expect(profile.models[0]?.supportedApiFormats).toEqual(['messages']);
+    expect(resolveProviderProfileTone(profile)).toBe('configured');
+    expect(resolveUsableProviderModelRef(settings, 'profile:cmd:claude-sonnet-5-5')).toMatchObject({
+      modelId: 'claude-sonnet-5-5',
+      profile: { id: 'cmd', strategy: 'commandCode' },
+    });
   });
 
   it('Google Gemini OAuth는 연결 상태로 준비 상태를 판정하고 API 키 모드를 기본값으로 둔다', () => {
@@ -441,6 +479,53 @@ describe('RAG 설정 표시 헬퍼', () => {
     });
   });
 
+  it('생성 테스트 결과는 일시 실패 시 기존 상태를 보존하고 성공 시 오류를 지운다', () => {
+    expect(
+      resolveProviderModelVerification(
+        { chatStatus: 'success' },
+        { valid: false, error: 'rate limited', failureKind: 'rate-limit' },
+        100,
+      ),
+    ).toEqual({ chatStatus: 'success', lastCheckedAt: 100, lastError: 'rate limited' });
+    expect(
+      resolveProviderModelVerification(
+        { chatStatus: 'unknown' },
+        { valid: false, error: 'offline', failureKind: 'network' },
+        100,
+      ),
+    ).toEqual({ chatStatus: 'unknown', lastCheckedAt: 100, lastError: 'offline' });
+    expect(
+      resolveProviderModelVerification(
+        { chatStatus: 'failed', lastError: 'old failure' },
+        { valid: true },
+        100,
+      ),
+    ).toEqual({ chatStatus: 'success', lastCheckedAt: 100 });
+    expect(
+      resolveProviderModelVerification(
+        { chatStatus: 'unknown' },
+        { valid: false, error: 'model unavailable', failureKind: 'model' },
+        100,
+      ),
+    ).toEqual({ chatStatus: 'failed', lastCheckedAt: 100, lastError: 'model unavailable' });
+    expect(
+      upsertProviderProfileModel(
+        [
+          {
+            id: 'm',
+            kind: 'general',
+            verification: { chatStatus: 'failed', lastError: 'old failure' },
+          },
+        ],
+        {
+          id: 'm',
+          kind: 'general',
+          verification: { chatStatus: 'success', lastCheckedAt: 200 },
+        },
+      )[0]?.verification,
+    ).toEqual({ chatStatus: 'success', lastCheckedAt: 200 });
+  });
+
   it('필수 연결 정보가 없는 프로필은 채팅 모델 선택지에서 제외한다', () => {
     const settings = {
       ...structuredClone(DEFAULT_SETTINGS),
@@ -489,15 +574,31 @@ describe('RAG 설정 표시 헬퍼', () => {
             },
           ],
         },
+        {
+          id: 'failed',
+          name: 'Failed',
+          strategy: 'openAICompatible' as const,
+          apiKey: '',
+          baseUrl: 'https://failed.example.com/v1',
+          enabled: true,
+          models: [
+            {
+              id: 'auto',
+              kind: 'general' as const,
+              verification: { chatStatus: 'failed' as const, lastError: 'test failed' },
+            },
+          ],
+        },
       ],
     };
 
     expect(buildChatModelOptions(settings, { currentModel: '' })).toEqual([
+      { value: 'profile:failed:auto', label: 'Failed / auto' },
       { value: 'profile:usable:auto', label: 'Usable / auto' },
     ]);
   });
 
-  it('사용할 수 없는 provider profile 모델은 선택할 수 없다', () => {
+  it('연결이 없으면 모델을 선택할 수 없고 검증 실패 모델은 계속 선택할 수 있다', () => {
     const settings = {
       ...structuredClone(DEFAULT_SETTINGS),
       providerProfiles: [
@@ -532,7 +633,10 @@ describe('RAG 설정 표시 헬퍼', () => {
     };
 
     expect(resolveUsableProviderModelRef(settings, 'profile:missing-url:auto')).toBeNull();
-    expect(resolveUsableProviderModelRef(settings, 'profile:failed:auto')).toBeNull();
+    expect(resolveUsableProviderModelRef(settings, 'profile:failed:auto')).toMatchObject({
+      modelId: 'auto',
+      profile: { id: 'failed' },
+    });
     expect(resolveUsableProviderModelRef(settings, 'profile:usable:auto')).toMatchObject({
       modelId: 'auto',
       profile: { id: 'usable' },
@@ -670,10 +774,14 @@ describe('RAG 설정 표시 헬퍼', () => {
     expect(shouldShowProviderApiKey('ollamaCloud')).toBe(true);
     expect(shouldShowProviderApiKey('openai')).toBe(true);
     expect(shouldShowProviderApiKey('customOpenAI')).toBe(true);
+    expect(shouldShowProviderApiKey('commandCode')).toBe(true);
     expect(shouldRequireProviderApiKey('ollama', 'http://localhost:11434')).toBe(false);
     expect(shouldRequireProviderApiKey('ollama', 'https://ollama.com')).toBe(true);
     expect(shouldRequireProviderApiKey('customOpenAI')).toBe(false);
     expect(shouldRequireProviderApiKey('openAICompatible', 'https://example.com/v1')).toBe(false);
+    expect(shouldRequireProviderApiKey('commandCode', 'https://api.commandcode.ai/provider/v1')).toBe(
+      true,
+    );
   });
 
   it('일반 설정 자동 저장은 RAG 런타임을 재초기화하지 않는다', async () => {

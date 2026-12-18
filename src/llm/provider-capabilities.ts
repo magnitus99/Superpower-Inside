@@ -98,6 +98,7 @@ function getDefaultProviderCapability(
     case 'openai':
     case 'openAIChatGPT':
     case 'opencode':
+    case 'commandCode':
     case 'gemini':
       return {
         providerKey,

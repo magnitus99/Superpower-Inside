@@ -28,6 +28,7 @@ const strategies: ProviderStrategyKey[] = [
   'openai',
   'openAIChatGPT',
   'opencode',
+  'commandCode',
   'gemini',
   'claude',
   'ollama',

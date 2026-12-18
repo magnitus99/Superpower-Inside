@@ -246,7 +246,27 @@ describe('Rust WASM RAG core bridge', () => {
       tone: 'ready',
       chatSupported: true,
       chatUsable: true,
-      chatModelValues: ['profile:remote:working'],
+      chatModelValues: ['profile:remote:working', 'profile:remote:broken'],
+    });
+    expect(
+      planProviderProfileStateRust({
+        strategy: 'openRouter',
+        enabled: true,
+        apiKeyConfigured: true,
+        baseUrlConfigured: true,
+        models: [
+          {
+            value: 'profile:remote:broken',
+            label: 'Remote / broken',
+            verificationStatus: 'failed',
+          },
+        ],
+      }),
+    ).toEqual({
+      tone: 'failed',
+      chatSupported: true,
+      chatUsable: true,
+      chatModelValues: ['profile:remote:broken'],
     });
   });
 

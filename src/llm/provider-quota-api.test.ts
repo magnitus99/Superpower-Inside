@@ -261,7 +261,7 @@ describe('공식 제공자 한도 조회 어댑터', () => {
       expect(mocks.request).not.toHaveBeenCalled();
     },
   );
-  it.each(['openai', 'claude', 'gemini', 'opencode'] as const)(
+  it.each(['openai', 'claude', 'gemini', 'opencode', 'commandCode'] as const)(
     '%s의 공개 조회 미지원은 모델 실패로 바꾸지 않는다',
     async (strategy) => {
       expect(await fetchProviderQuota(profile(strategy))).toEqual({

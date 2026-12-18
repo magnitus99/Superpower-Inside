@@ -15,9 +15,12 @@ import type {
   ProviderStrategyKey,
 } from '../settings';
 import {
+  COMMAND_CODE_DEFAULT_BASE_URL,
+  buildCommandCodeEndpoint,
   buildOpenCodeEndpoint,
   buildOpenCodeSessionHeaders,
   buildProviderApiEndpoint,
+  inferCommandCodeApiFormat,
   inferProviderApiFormatFromBaseUrl,
   isLocalOllamaBaseUrl,
   normalizeProviderApiFormat,
@@ -135,6 +138,12 @@ function createProviderHttpError(
     response.status,
     retryAfterMs,
   );
+}
+
+/** 새 OpenAI 모델은 max_tokens 대신 max_completion_tokens를 요구합니다. */
+function usesMaxCompletionTokens(providerKey: string, model: string): boolean {
+  if (providerKey === 'openai') return true;
+  return providerKey === 'commandCode' && /^(?:gpt-|o\d)/i.test(model.trim());
 }
 
 async function requestProviderStream(
@@ -374,11 +383,14 @@ class OpenAICompatibleProvider implements LLMProvider {
       messages: this.normalizeMessages(messages),
       temperature,
       stream,
-      ...(stream && ['openai', 'openRouter'].includes(this.capability.providerKey)
+      ...(stream && ['openai', 'openRouter', 'commandCode'].includes(this.capability.providerKey)
         ? { stream_options: { include_usage: true } }
         : {}),
       ...(options?.maxOutputTokens
-        ? this.capability.providerKey === 'openai'
+        ? usesMaxCompletionTokens(
+            this.capability.providerKey,
+            this.modelOverride ?? this.config.models[0] ?? '',
+          )
           ? { max_completion_tokens: options.maxOutputTokens }
           : { max_tokens: options.maxOutputTokens }
         : {}),
@@ -564,12 +576,13 @@ class OpenAIResponsesProvider implements LLMProvider {
       throw: false,
     });
     if (res.status >= 400) throw createProviderHttpError('Responses chat failed', res);
-    const result = planChatGPTRust<StreamChunk & { model?: string }>({
+    const result = planChatGPTRust<StreamChunk & { model?: string; usage?: TokenUsage }>({
       operation: 'response',
       text: res.text,
     });
     if (!result?.content) throw new Error('Responses chat returned no text');
     this.observedModel = result.model ?? this.observedModel;
+    if (result.usage) options?.onUsage?.(result.usage);
     throwIfChatAborted(options?.signal);
     return result.content;
   }
@@ -1084,12 +1097,16 @@ function createCustomProviderWithFormat(
   format: ProviderApiFormat,
   modelOverride?: string,
 ): LLMProvider {
-  const endpoint = buildProviderApiEndpoint(config.baseUrl ?? '', format);
-  if (!endpoint) {
+  if (!config.baseUrl?.trim()) {
+    throw new Error('Custom endpoint provider requires a base URL.');
+  }
+  const model = modelOverride ?? config.models[0] ?? '';
+  const endpoint =
+    format === 'gemini' ? '' : buildProviderApiEndpoint(config.baseUrl, format, model);
+  if (format !== 'gemini' && !endpoint) {
     throw new Error('Custom endpoint provider requires a base URL.');
   }
   const useRequestUrl = config.useRequestUrl ?? true;
-  const model = modelOverride ?? config.models[0] ?? '';
   const capability = resolveProviderCapability({
     providerKey: `customOpenAI:${config.id}`,
     model,
@@ -1184,6 +1201,45 @@ export function createProvider(
   }
 }
 
+/** Command Code Provider API는 모델별 지원 형식에 따라 세 프로토콜을 모두 사용합니다. */
+function createCommandCodeProvider(
+  config: ProviderConfig,
+  modelOverride: string | undefined,
+): LLMProvider {
+  const model = modelOverride ?? config.models[0] ?? '';
+  const format =
+    normalizeProviderApiFormat(config.apiFormat) ??
+    inferProviderApiFormatFromBaseUrl(config.baseUrl) ??
+    inferCommandCodeApiFormat(model);
+  const baseUrl = config.baseUrl?.trim() || COMMAND_CODE_DEFAULT_BASE_URL;
+  const capability = resolveProviderCapability({ providerKey: 'commandCode', model });
+  if (format === 'messages') {
+    return new AnthropicMessagesProvider(
+      config,
+      buildCommandCodeEndpoint(baseUrl, 'messages', model),
+      buildCompatAnthropicHeaders(config),
+      modelOverride,
+      capability,
+    );
+  }
+  if (format === 'responses') {
+    return new OpenAIResponsesProvider(
+      config,
+      buildCommandCodeEndpoint(baseUrl, 'responses', model),
+      modelOverride,
+      capability,
+    );
+  }
+  return new OpenAICompatibleProvider(
+    config,
+    buildCommandCodeEndpoint(baseUrl, 'chat', model),
+    modelOverride,
+    REASONING_EXTRACTORS.openRouter,
+    false,
+    capability,
+  );
+}
+
 export function createCustomOpenAIProvider(
   config: CustomOpenAIProviderConfig,
   modelOverride?: string,
@@ -1210,6 +1266,9 @@ export function createProviderForStrategy(
   }
   if (key === 'opencode') {
     return createOpenCodeProvider(config, modelOverride, config.id ?? profileId);
+  }
+  if (key === 'commandCode') {
+    return createCommandCodeProvider(config, modelOverride);
   }
   if (key === 'gemini') {
     const model = modelOverride ?? config.models[0] ?? '';

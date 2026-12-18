@@ -840,6 +840,7 @@ export interface I18nKeys {
   providerStrategyOpenCodeDesc: string;
   providerStrategyOpenCodeGoLabel: string;
   providerStrategyOpenCodeGoDesc: string;
+  providerStrategyCommandCodeDesc: string;
   providerStrategyClaudeDesc: string;
   providerStrategyOllamaDesc: string;
   providerStrategyOpenRouterDesc: string;
@@ -887,7 +888,10 @@ export interface I18nKeys {
   providerOpenAIBaseUrlDesc: string;
   providerClaudeBaseUrlDesc: string;
   providerOpenRouterBaseUrlDesc: string;
+  providerCommandCodeBaseUrlDesc: string;
   providerGeminiBaseUrlDesc: string;
+  providerGenerationEmptyResponse: string;
+  providerRateLimitedError: string;
   providerOllamaApiKeyDesc: string;
   providerCustomBaseUrlDesc: string;
   providerChatGPTEndpointFixed: string;
@@ -2155,7 +2159,7 @@ const ko: I18nKeys = {
   providerContinueSetup: '설정 계속',
   providerAddTitle: '새 프로바이더 연결',
   providerAddDesc:
-    'ChatGPT 브라우저 로그인이 기본입니다. OpenAI API 키 방식은 레거시로 표시되며, Google Gemini·OpenCode·Claude·Ollama·OpenRouter·사용자 지정 엔드포인트를 선택할 수 있습니다.',
+    'ChatGPT 브라우저 로그인이 기본입니다. OpenAI API 키 방식은 레거시로 표시되며, Google Gemini·OpenCode·Command Code·Claude·Ollama·OpenRouter·사용자 지정 엔드포인트를 선택할 수 있습니다.',
   quotaSectionTitle: '한도 조회',
   quotaSectionDesc:
     '조회 가능한 잔여 한도와 크레딧만 표시합니다. 조회 실패나 미지원은 모델 사용을 막지 않습니다.',
@@ -2195,7 +2199,7 @@ const ko: I18nKeys = {
   providerApiKeyShow: 'API 키 보기',
   providerApiKeyHide: 'API 키 숨기기',
   providerStatusReady: '준비됨',
-  providerStatusConfigured: '설정됨',
+  providerStatusConfigured: '사용 가능',
   providerStatusNeedsKey: '키 필요',
   providerStatusNeedsBaseUrl: '주소 필요',
   providerStatusNeedsModels: '모델 필요',
@@ -2206,7 +2210,7 @@ const ko: I18nKeys = {
   providerSummaryNeedsModels: '모델을 하나 이상 선택하세요',
   providerSummaryValidationFailed: '마지막 모델 연결 확인에 실패했습니다. 세부 오류를 확인하세요',
   providerModelChatVerified: 'Chat 확인됨',
-  providerModelChatUnknown: 'Chat 미검증',
+  providerModelChatUnknown: '사용 가능 · 미검증',
   providerModelChatFailed: 'Chat 실패',
   providerTestChatModel: '이 모델 채팅 생성 테스트',
   providerCustomDockTitle: '사용자 지정 OpenAI 호환',
@@ -2221,6 +2225,8 @@ const ko: I18nKeys = {
   providerStrategyOpenCodeGoLabel: 'OpenCode Go / Go Plus',
   providerStrategyOpenCodeGoDesc:
     'Go·Go Plus 구독 전용 게이트웨이입니다. Console 크레딧과 분리된 Go 사용량으로 모델을 테스트합니다.',
+  providerStrategyCommandCodeDesc:
+    'Command Code Provider API를 연결합니다. 모델별로 지원하는 Chat Completions·Responses·Messages 형식을 자동 선택하고 API 키로 인증합니다.',
   providerStrategyClaudeDesc: 'Anthropic Claude API를 Messages 형식으로 연결합니다.',
   providerStrategyOllamaDesc:
     'Ollama의 네이티브 API를 사용합니다. base URL을 바꿔 로컬 서버와 Ollama Cloud를 함께 사용할 수 있습니다.',
@@ -2228,7 +2234,7 @@ const ko: I18nKeys = {
   providerStrategyOpenAIDesc:
     'OpenAI API 키로 Chat Completions를 호출하는 레거시 방식입니다. 새 연결에는 ChatGPT 브라우저 로그인을 권장합니다.',
   providerStrategyCustomDesc:
-    'OpenAI·Anthropic 호환이나 Responses API를 제공하는 서버를 직접 연결합니다. 모델 목록이나 endpoint에 맞춰 API 형식을 자동 선택하며, Command Code 같은 외부 게이트웨이도 여기서 사용합니다.',
+    'OpenAI·Anthropic 호환이나 Responses API를 제공하는 서버를 직접 연결합니다. 모델 목록이나 endpoint에 맞춰 API 형식을 자동 선택합니다.',
   providerStrategyOllamaCloudDesc: '이전 Ollama Cloud 연결입니다. Ollama로 통합되었습니다.',
   providerApiFormatResponses: 'Responses API',
   providerApiFormatChat: 'Chat Completions',
@@ -2284,8 +2290,13 @@ const ko: I18nKeys = {
     '기본값은 https://api.anthropic.com 입니다. Anthropic 호환 프록시의 API 루트로 바꿀 수 있습니다.',
   providerOpenRouterBaseUrlDesc:
     '기본값은 https://openrouter.ai/api 입니다. 호환 프록시를 사용하면 API 루트로 바꾸세요.',
+  providerCommandCodeBaseUrlDesc:
+    '기본값은 https://api.commandcode.ai/provider/v1 입니다. 프록시를 사용하면 API 루트를 바꾸세요.',
   providerGeminiBaseUrlDesc:
     '기본값은 https://generativelanguage.googleapis.com/v1beta 입니다. Gemini 호환 endpoint의 API 루트로 바꿀 수 있습니다.',
+  providerGenerationEmptyResponse:
+    '생성 테스트 응답에 텍스트나 추론이 없습니다. 모델과 형식을 확인하세요.',
+  providerRateLimitedError: '요청 한도를 초과했습니다 (429). 잠시 후 다시 시도하세요.',
   providerOllamaApiKeyDesc:
     '로컬 서버에서는 비워 둘 수 있고, Ollama Cloud나 원격 서버에서는 필요합니다.',
   providerCustomBaseUrlDesc:
@@ -3679,7 +3690,7 @@ const en: I18nKeys = {
   providerContinueSetup: 'Continue setup',
   providerAddTitle: 'Connect a new provider',
   providerAddDesc:
-    'ChatGPT browser sign-in is the default. OpenAI API keys are marked legacy; you can also choose Google Gemini, OpenCode, Claude, Ollama, OpenRouter, or a custom endpoint.',
+    'ChatGPT browser sign-in is the default. OpenAI API keys are marked legacy; you can also choose Google Gemini, OpenCode, Command Code, Claude, Ollama, OpenRouter, or a custom endpoint.',
   quotaSectionTitle: 'Quota checks',
   quotaSectionDesc:
     'Only reported remaining quotas and credits are shown. Unavailable or unsupported checks do not block model use.',
@@ -3719,7 +3730,7 @@ const en: I18nKeys = {
   providerApiKeyShow: 'Show API key',
   providerApiKeyHide: 'Hide API key',
   providerStatusReady: 'Ready',
-  providerStatusConfigured: 'Configured',
+  providerStatusConfigured: 'Usable',
   providerStatusNeedsKey: 'Key needed',
   providerStatusNeedsBaseUrl: 'Endpoint needed',
   providerStatusNeedsModels: 'Models needed',
@@ -3731,7 +3742,7 @@ const en: I18nKeys = {
   providerSummaryValidationFailed:
     'The last model verification failed. Expand the provider to review the error.',
   providerModelChatVerified: 'Chat verified',
-  providerModelChatUnknown: 'Chat untested',
+  providerModelChatUnknown: 'Usable · untested',
   providerModelChatFailed: 'Chat failed',
   providerTestChatModel: 'Test chat generation for this model',
   providerCustomDockTitle: 'Custom OpenAI-compatible',
@@ -3746,6 +3757,8 @@ const en: I18nKeys = {
   providerStrategyOpenCodeGoLabel: 'OpenCode Go / Go Plus',
   providerStrategyOpenCodeGoDesc:
     'Gateway for Go and Go Plus subscriptions. Model tests use Go usage separate from Console credits.',
+  providerStrategyCommandCodeDesc:
+    'Connect the Command Code Provider API. Each model automatically uses its supported Chat Completions, Responses, or Messages format with API key authentication.',
   providerStrategyClaudeDesc: 'Connect the Anthropic Claude API over Messages.',
   providerStrategyOllamaDesc:
     'Use the native Ollama API. Change the base URL to use a local server or Ollama Cloud in one profile.',
@@ -3753,7 +3766,7 @@ const en: I18nKeys = {
   providerStrategyOpenAIDesc:
     'Legacy OpenAI API key access over Chat Completions. Prefer ChatGPT browser sign-in for new connections.',
   providerStrategyCustomDesc:
-    'Connect a server that speaks OpenAI, Anthropic, or the Responses API. The API format is chosen automatically from the model list or endpoint; external gateways such as Command Code work here.',
+    'Connect a server that speaks OpenAI, Anthropic, or the Responses API. The API format is chosen automatically from the model list or endpoint.',
   providerStrategyOllamaCloudDesc:
     'Legacy Ollama Cloud connection. It has been merged into Ollama.',
   providerApiFormatResponses: 'Responses API',
@@ -3810,8 +3823,13 @@ const en: I18nKeys = {
     'The default is https://api.anthropic.com. You can point it at an Anthropic-compatible proxy API root.',
   providerOpenRouterBaseUrlDesc:
     'The default is https://openrouter.ai/api. Change the API root when using a compatible proxy.',
+  providerCommandCodeBaseUrlDesc:
+    'The default is https://api.commandcode.ai/provider/v1. Change the API root when using a proxy.',
   providerGeminiBaseUrlDesc:
     'The default is https://generativelanguage.googleapis.com/v1beta. You can point it at a compatible Gemini API root.',
+  providerGenerationEmptyResponse:
+    'The generation test returned no text or reasoning. Check the model and format.',
+  providerRateLimitedError: 'Rate limited (429). Try again later.',
   providerOllamaApiKeyDesc:
     'Leave empty for a local server; required for Ollama Cloud or a remote server.',
   providerCustomBaseUrlDesc:

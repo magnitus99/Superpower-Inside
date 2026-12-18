@@ -1,4 +1,4 @@
-import { connectTestChatGPT } from '../test/chatgpt';
+import { connectTestChatGPT, completedChatGPTResponse } from '../test/chatgpt';
 import { chatGPTOAuth } from './chatgpt-oauth';
 import { describe, expect, it, vi } from 'vitest';
 import { requestUrl } from 'obsidian';
@@ -98,7 +98,7 @@ describe('채팅 provider 실행 연결', () => {
     chatGPTOAuth.disconnect(profile.id);
     expect(createChatProviderForModel(settings, 'profile:remote:working')).toBeNull();
   });
-  it('Rust가 허용한 canonical 모델만 transport로 연결한다', () => {
+  it('Rust가 허용한 canonical 모델은 검증 실패 상태여도 transport로 연결한다', () => {
     const settings = createCanonicalSettings();
 
     expect(createChatProviderForModel(settings, 'profile:remote:working')).toMatchObject({
@@ -106,7 +106,11 @@ describe('채팅 provider 실행 연결', () => {
       providerLabel: 'Remote',
       model: 'working',
     });
-    expect(createChatProviderForModel(settings, 'profile:remote:failed')).toBeNull();
+    expect(createChatProviderForModel(settings, 'profile:remote:failed')).toMatchObject({
+      providerKey: 'profile:remote',
+      providerLabel: 'Remote',
+      model: 'failed',
+    });
   });
 
   it('canonical 프로필이 있어도 저장된 legacy alias를 같은 모델로 복원한다', () => {
@@ -200,6 +204,74 @@ describe('채팅 provider 실행 연결', () => {
     const request = vi.mocked(requestUrl).mock.calls.at(-1)?.[0];
     if (!request || typeof request === 'string') throw new Error('요청이 없습니다');
     expect(request.url).toBe('https://api.commandcode.ai/provider/v1/messages');
+  });
+
+  it('Command Code 프로필은 모델 지원 형식에 따라 Responses와 Messages를 라우팅한다', async () => {
+    const settings = createCanonicalSettings();
+    settings.providerProfiles = [
+      {
+        id: 'command-code',
+        name: 'Command Code',
+        strategy: 'commandCode',
+        apiKey: 'user_test',
+        baseUrl: 'https://api.commandcode.ai/provider/v1',
+        enabled: true,
+        models: [
+          {
+            id: 'claude-sonnet-5-5',
+            kind: 'general',
+            supportedApiFormats: ['messages'],
+            verification: { chatStatus: 'unknown' },
+          },
+          {
+            id: 'gpt-6-sol',
+            kind: 'general',
+            supportedApiFormats: ['responses', 'chat'],
+            verification: { chatStatus: 'unknown' },
+          },
+        ],
+      },
+    ];
+    settings.chat.defaultModel = 'profile:command-code:claude-sonnet-5-5';
+    vi.mocked(requestUrl).mockReset().mockResolvedValueOnce({
+      status: 200,
+      text: '',
+      json: { content: [{ type: 'text', text: 'claude ok' }] },
+      headers: {},
+      arrayBuffer: new ArrayBuffer(0),
+    });
+    vi.mocked(requestUrl).mockResolvedValueOnce({
+      status: 200,
+      text: completedChatGPTResponse([
+        { type: 'message', content: [{ type: 'output_text', text: 'gpt ok' }] },
+      ]),
+      json: {},
+      headers: {},
+      arrayBuffer: new ArrayBuffer(0),
+    });
+
+    const claude = createChatProviderForModel(settings, 'profile:command-code:claude-sonnet-5-5');
+    const gpt = createChatProviderForModel(settings, 'profile:command-code:gpt-6-sol');
+    if (!claude || !gpt) throw new Error('Command Code provider가 연결되지 않았습니다');
+
+    expect(claude.provider.capability.providerKey).toBe('commandCode');
+    expect(await claude.provider.chat([{ role: 'user', content: 'hello' }])).toBe('claude ok');
+    const messagesRequest = vi.mocked(requestUrl).mock.calls[0]?.[0];
+    if (!messagesRequest || typeof messagesRequest === 'string') throw new Error('요청이 없습니다');
+    expect(messagesRequest.url).toBe('https://api.commandcode.ai/provider/v1/messages');
+    expect(messagesRequest.headers).toMatchObject({
+      Authorization: 'Bearer user_test',
+      'x-api-key': 'user_test',
+      'anthropic-version': '2023-06-01',
+    });
+
+    expect(await gpt.provider.chat([{ role: 'user', content: 'hello' }])).toBe('gpt ok');
+    const responsesRequest = vi.mocked(requestUrl).mock.calls[1]?.[0];
+    if (!responsesRequest || typeof responsesRequest === 'string') {
+      throw new Error('요청이 없습니다');
+    }
+    expect(responsesRequest.url).toBe('https://api.commandcode.ai/provider/v1/responses');
+    expect(responsesRequest.headers).toMatchObject({ Authorization: 'Bearer user_test' });
   });
 
   it('저장된 provider와 model을 canonical ref로 다시 조립한다', () => {

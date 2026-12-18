@@ -89,6 +89,7 @@ import {
 } from './utils/document-exclusion-hotkeys';
 import { isLocalizedValue, setLanguage, type Language, t, formatNumber } from './i18n';
 import {
+  COMMAND_CODE_DEFAULT_BASE_URL,
   normalizeProviderApiFormat,
   OPENCODE_DEFAULT_BASE_URL,
   OPENCODE_GO_BASE_URL,
@@ -113,6 +114,7 @@ import {
   type SettingsOverviewSnapshot,
 } from './settings-overview';
 import { type AppLogger, type LoggerConfig } from './utils/logger';
+import type { ProviderValidationFailureKind } from './llm/validation';
 interface StandardMcpServerEntry {
   command?: string;
   args?: string[];
@@ -196,6 +198,7 @@ export type ProviderStrategyKey =
   | 'openAICompatible'
   | 'openAIChatGPT'
   | 'opencode'
+  | 'commandCode'
   | 'gemini';
 /** 새 연결 선택과 종류 드롭다운에 표시하는 기본 제공 순서입니다. */
 export const CHAT_PROVIDER_STRATEGY_ORDER = [
@@ -206,6 +209,7 @@ export const CHAT_PROVIDER_STRATEGY_ORDER = [
   'ollama',
   'openRouter',
   'openai',
+  'commandCode',
   'openAICompatible',
 ] as const satisfies readonly ProviderStrategyKey[];
 export type ProviderModelKind = 'general';
@@ -291,6 +295,31 @@ export function resetProviderProfileVerification(profile: ProviderProfileConfig)
   }));
 }
 
+/** 생성 테스트 결과를 모델 상태로 반영한다. 일시적 실패는 기존 검증 상태를 보존한다. */
+export function resolveProviderModelVerification(
+  previous: ProviderModelVerification,
+  result: {
+    valid: boolean;
+    error?: string;
+    failureKind?: ProviderValidationFailureKind;
+  },
+  now = Date.now(),
+): ProviderModelVerification {
+  if (result.valid) {
+    return { chatStatus: 'success', lastCheckedAt: now };
+  }
+  const lastError = result.error?.trim() || undefined;
+  const transient =
+    result.failureKind === 'rate-limit' ||
+    result.failureKind === 'server' ||
+    result.failureKind === 'network';
+  return {
+    chatStatus: transient ? previous.chatStatus : 'failed',
+    lastCheckedAt: now,
+    ...(lastError ? { lastError } : {}),
+  };
+}
+
 function toRustProviderProfileState(profile: ProviderProfileConfig): RustProviderStateInput {
   const profileLabel = getProviderProfileDisplayName(profile);
   return {
@@ -371,6 +400,12 @@ export function upsertProviderProfileModel(
   const id = candidate.id.trim();
   if (!id) return [...models];
   const existing = models.find((model) => model.id === id);
+  const lastError =
+    candidate.verification.lastError ??
+    (candidate.verification.chatStatus === existing?.verification.chatStatus &&
+    candidate.verification.chatStatus !== 'success'
+      ? existing?.verification.lastError
+      : undefined);
   const merged: ProviderModelConfig = {
     id,
     kind: 'general',
@@ -407,11 +442,7 @@ export function upsertProviderProfileModel(
         : existing?.verification.lastCheckedAt !== undefined
           ? { lastCheckedAt: existing.verification.lastCheckedAt }
           : {}),
-      ...(candidate.verification.lastError
-        ? { lastError: candidate.verification.lastError }
-        : existing?.verification.lastError
-          ? { lastError: existing.verification.lastError }
-          : {}),
+      ...(lastError ? { lastError } : {}),
     },
   };
   return [...models.filter((model) => model.id !== id), merged];
@@ -442,6 +473,7 @@ export function getProviderStrategyLabels(): Record<ProviderStrategyKey, string>
     ollamaCloud: t('providerOllamaCloudLegacy'),
     openRouter: 'OpenRouter',
     opencode: 'OpenCode',
+    commandCode: 'Command Code',
     gemini: t('providerGeminiLabel'),
     openAIChatGPT: t('providerChatGPTLabel'),
     openAICompatible: t('providerCustomEndpointLabel'),
@@ -459,6 +491,8 @@ export function getProviderStrategyDescription(strategy: ProviderStrategyKey): s
       return t('providerStrategyChatGPTDesc');
     case 'opencode':
       return t('providerStrategyOpenCodeDesc');
+    case 'commandCode':
+      return t('providerStrategyCommandCodeDesc');
     case 'gemini':
       return t('providerStrategyGeminiDesc');
     case 'claude':
@@ -744,6 +778,7 @@ function normalizeProviderProfile(
         : source.strategy === 'openAICompatible' ||
             source.strategy === 'openAIChatGPT' ||
             source.strategy === 'opencode' ||
+            source.strategy === 'commandCode' ||
             source.strategy === 'gemini'
           ? source.strategy
           : null;
@@ -4041,7 +4076,9 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
                 ? 'AIza...'
                 : profile.strategy === 'opencode'
                   ? 'oc_sk_...'
-                  : 'sk-...',
+                  : profile.strategy === 'commandCode'
+                    ? 'user_...'
+                    : 'sk-...',
             )
             .setValue(profile.apiKey)
             .onChange((value) => {
@@ -4125,6 +4162,8 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         return t('providerClaudeBaseUrlDesc');
       case 'openRouter':
         return t('providerOpenRouterBaseUrlDesc');
+      case 'commandCode':
+        return t('providerCommandCodeBaseUrlDesc');
       case 'gemini':
         return t('providerGeminiBaseUrlDesc');
       case 'openAICompatible':
@@ -4266,6 +4305,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     const icons: Partial<Record<ProviderStrategyKey, string>> = {
       openAIChatGPT: 'sparkles',
       opencode: 'terminal',
+      commandCode: 'zap',
       gemini: 'sparkle',
       claude: 'brain',
       ollama: 'hard-drive',
@@ -4590,7 +4630,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
             time: new Date(model.verification.lastCheckedAt).toLocaleString(),
           }),
         });
-      if (status === 'failed' && model.verification.lastError)
+      if (model.verification.lastError)
         item.createDiv({
           cls: 'superpower-inside-settings-input-feedback',
           text: model.verification.lastError,
@@ -4726,13 +4766,17 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           validationConfig,
           modelId,
         );
+        const previousModel = profile.models.find((model) => model.id === modelId);
         profile.models = upsertProviderProfileModel(
           profile.models,
-          createProviderModel(modelId, {
-            chatStatus: result.valid ? 'success' : 'failed',
-            lastError: result.valid ? undefined : String(result.error),
-            lastCheckedAt: Date.now(),
-          }),
+          createProviderModel(
+            modelId,
+            resolveProviderModelVerification(
+              previousModel?.verification ?? { chatStatus: 'unknown' },
+              result,
+              Date.now(),
+            ),
+          ),
         );
         await persistVerification();
         this.notifyProviderModelsChanged();
@@ -4769,6 +4813,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     | 'ollamaCloud'
     | 'openRouter'
     | 'opencode'
+    | 'commandCode'
     | 'gemini'
     | 'customOpenAI' {
     if (profile.strategy === 'openAICompatible' || profile.strategy === 'openAIChatGPT')
@@ -4793,6 +4838,8 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         return 'https://generativelanguage.googleapis.com/v1beta';
       case 'openRouter':
         return 'https://openrouter.ai/api';
+      case 'commandCode':
+        return COMMAND_CODE_DEFAULT_BASE_URL;
       case 'openAICompatible':
         return 'http://localhost:1234/v1';
       case 'openAIChatGPT':

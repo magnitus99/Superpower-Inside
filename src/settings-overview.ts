@@ -88,7 +88,7 @@ export interface SettingsOverviewSnapshot {
 interface ProviderSource {
   id: string;
   label: string;
-  key: ProviderKey | 'customOpenAI' | 'opencode' | 'gemini';
+  key: ProviderKey | 'customOpenAI' | 'opencode' | 'commandCode' | 'gemini';
   config: ProviderConfig | CustomOpenAIProviderConfig;
   profile?: ProviderProfileConfig;
 }

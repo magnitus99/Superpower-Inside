@@ -2,7 +2,7 @@ import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectTestChatGPT, completedChatGPTResponse } from '../test/chatgpt';
-import type { ProviderStrategyKey } from '../settings';
+import type { ProviderApiFormat, ProviderStrategyKey } from '../settings';
 import { createProviderForStrategy, type StreamChunk } from './providers';
 
 const route = vi.hoisted(() => ({ url: '' }));
@@ -16,6 +16,7 @@ vi.mock('../utils/desktop-stream', async (importOriginal) => {
       actual.desktopFetch(new URL(new URL(input).pathname, route.url), init),
   };
 });
+
 const servers: Server[] = [];
 afterEach(async () => {
   await Promise.all(
@@ -28,15 +29,50 @@ afterEach(async () => {
     ),
   );
 });
-const strategies: ProviderStrategyKey[] = [
-  'openai',
-  'openRouter',
-  'openAICompatible',
-  'claude',
-  'ollama',
-  'ollamaCloud',
-  'openAIChatGPT',
+
+type WireFormat = 'chat' | 'responses' | 'messages' | 'gemini' | 'ollama';
+
+interface StreamCase {
+  name: string;
+  strategy: ProviderStrategyKey;
+  format: WireFormat;
+  apiFormat?: ProviderApiFormat;
+}
+
+function streamCase(
+  strategy: ProviderStrategyKey,
+  format: WireFormat,
+  apiFormat?: ProviderApiFormat,
+): StreamCase {
+  return {
+    name: `${strategy}·${format}`,
+    strategy,
+    format,
+    ...(apiFormat ? { apiFormat } : {}),
+  };
+}
+
+const cases: StreamCase[] = [
+  streamCase('openai', 'chat'),
+  streamCase('openRouter', 'chat'),
+  streamCase('openAICompatible', 'chat', 'chat'),
+  streamCase('openAICompatible', 'responses', 'responses'),
+  streamCase('openAICompatible', 'messages', 'messages'),
+  streamCase('openAICompatible', 'gemini', 'gemini'),
+  streamCase('claude', 'messages'),
+  streamCase('ollama', 'ollama'),
+  streamCase('ollamaCloud', 'ollama'),
+  streamCase('openAIChatGPT', 'responses'),
+  streamCase('gemini', 'gemini'),
+  streamCase('opencode', 'responses', 'responses'),
+  streamCase('opencode', 'chat', 'chat'),
+  streamCase('opencode', 'messages', 'messages'),
+  streamCase('opencode', 'gemini', 'gemini'),
+  streamCase('commandCode', 'chat', 'chat'),
+  streamCase('commandCode', 'responses', 'responses'),
+  streamCase('commandCode', 'messages', 'messages'),
 ];
+
 async function serve(handler: (response: ServerResponse) => void): Promise<void> {
   const server = createServer((request, response) => {
     request.resume();
@@ -46,40 +82,77 @@ async function serve(handler: (response: ServerResponse) => void): Promise<void>
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   route.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
-function provider(strategy: ProviderStrategyKey) {
-  connectTestChatGPT();
-  return createProviderForStrategy(strategy, {
-    id: 'profile',
-    name: 'synthetic',
-    apiKey: 'synthetic',
-    enabled: true,
-    models: ['synthetic-model'],
-    baseUrl: 'http://localhost/v1',
-    capabilityOverrides: { toolCalling: true },
-  });
+
+function modelFor(testCase: StreamCase): string {
+  if (testCase.format === 'gemini') return 'gemini-synthetic';
+  if (testCase.format === 'messages') return 'claude-synthetic';
+  return 'synthetic-model';
 }
-function frames(strategy: ProviderStrategyKey): [string, string] {
-  if (strategy === 'claude')
+
+function baseUrlFor(strategy: ProviderStrategyKey): string | undefined {
+  if (strategy === 'openAIChatGPT' || strategy === 'gemini') return undefined;
+  if (strategy === 'ollama') return 'http://localhost:11434';
+  if (strategy === 'opencode' || strategy === 'commandCode' || strategy === 'ollamaCloud') {
+    return undefined;
+  }
+  return 'http://localhost/v1';
+}
+
+function provider(testCase: StreamCase) {
+  connectTestChatGPT();
+  return createProviderForStrategy(
+    testCase.strategy,
+    {
+      id: 'profile',
+      name: 'synthetic',
+      apiKey: 'synthetic',
+      enabled: true,
+      models: [modelFor(testCase)],
+      baseUrl: baseUrlFor(testCase.strategy),
+      ...(testCase.apiFormat ? { apiFormat: testCase.apiFormat } : {}),
+      capabilityOverrides: { toolCalling: true },
+    },
+    modelFor(testCase),
+  );
+}
+
+function frames(format: WireFormat): [string, string] {
+  if (format === 'ollama')
+    return ['{"message":{"content":"한글 😀"},"done":false}\n', '{"done":true}\n'];
+  if (format === 'messages')
     return [
-      'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"한글 😀"}}\n\n',
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"한글 😀"}}\n\n',
       'data: {"type":"message_stop"}\n\n',
     ];
-  if (strategy === 'ollama' || strategy === 'ollamaCloud')
-    return ['{"message":{"content":"한글 😀"},"done":false}\n', '{"done":true}\n'];
-  if (strategy === 'openAIChatGPT')
+  if (format === 'gemini')
+    return [
+      `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: '한글 😀' }] } }] })}\n\n`,
+      `data: ${JSON.stringify({ candidates: [{ content: { parts: [] }, finishReason: 'STOP' }] })}\n\n`,
+    ];
+  if (format === 'responses')
     return [
       'data: {"type":"response.output_text.delta","delta":"한글 😀"}\n\n',
       completedChatGPTResponse([
         { type: 'message', content: [{ type: 'output_text', text: '한글 😀' }] },
       ]),
     ];
-  if (strategy === 'gemini')
-    return [
-      `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: '한글 😀' }] } }] })}\n\n`,
-      `data: ${JSON.stringify({ candidates: [{ content: { parts: [] }, finishReason: 'STOP' }] })}\n\n`,
-    ];
   return ['data: {"choices":[{"delta":{"content":"한글 😀"}}]}\n\n', 'data: [DONE]\n\n'];
 }
+
+function errorBody(format: WireFormat): string {
+  if (format === 'ollama') return '{"error":"synthetic failure"}\n';
+  const event =
+    format === 'responses'
+      ? { type: 'response.failed' }
+      : format === 'messages'
+        ? { type: 'error', error: { message: 'synthetic failure' } }
+        : format === 'gemini'
+          ? { error: { message: 'synthetic failure' } }
+          : { error: { message: 'synthetic failure', code: 502 } };
+  return `data: ${JSON.stringify(event)}\n\n`;
+}
+
+const chatGPT = streamCase('openAIChatGPT', 'responses');
 
 describe('모든 채팅 provider의 실제 스트림 경로', () => {
   it('ChatGPT는 출력 전 EOF만 한 번 재시도하고 반복 실패는 그대로 반환한다', async () => {
@@ -95,7 +168,7 @@ describe('모든 채팅 provider의 실제 스트림 경로', () => {
       );
     });
     const chunks: StreamChunk[] = [];
-    await provider('openAIChatGPT').streamChat([], (chunk) => chunks.push(chunk));
+    await provider(chatGPT).streamChat([], (chunk) => chunks.push(chunk));
     expect(requests).toBe(2);
     expect(chunks.map((chunk) => chunk.content).join('')).toBe('recovered');
     expect(chunks.filter((chunk) => chunk.done)).toHaveLength(1);
@@ -104,9 +177,7 @@ describe('모든 채팅 provider의 실제 스트림 경로', () => {
       requests++;
       response.end();
     });
-    await expect(provider('openAIChatGPT').streamChat([], () => {})).rejects.toThrow(
-      'before completion',
-    );
+    await expect(provider(chatGPT).streamChat([], () => {})).rejects.toThrow('before completion');
     expect(requests).toBe(2);
   });
 
@@ -115,102 +186,107 @@ describe('모든 채팅 provider의 실제 스트림 경로', () => {
       { type: 'message', content: [{ type: 'output_text', text: '한글 😀' }] },
       { type: 'function_call', call_id: 'call-1', name: 'search', arguments: '{}' },
     ]).replace('response.completed', 'response.done');
-    await serve((response) => response.end(frames('openAIChatGPT')[0] + completed));
+    await serve((response) => response.end(frames('responses')[0] + completed));
     const chunks: StreamChunk[] = [];
-    await provider('openAIChatGPT').streamChat([], (chunk) => chunks.push(chunk));
+    await provider(chatGPT).streamChat([], (chunk) => chunks.push(chunk));
     expect(chunks.map((chunk) => chunk.content).join('')).toBe('한글 😀');
     expect(chunks.flatMap((chunk) => chunk.toolCalls ?? [])).toHaveLength(1);
     expect(chunks.filter((chunk) => chunk.done)).toHaveLength(1);
   });
 
-  it.each(strategies)(
+  it.each(cases.map((testCase) => [testCase.name, testCase] as const))(
     '%s 잘못된 프레임과 응답 안의 오류를 성공으로 바꾸지 않는다',
-    async (strategy) => {
-      const ndjson = strategy === 'ollama' || strategy === 'ollamaCloud';
+    async (_name, testCase) => {
+      const ndjson = testCase.format === 'ollama';
       const chunks: StreamChunk[] = [];
       await serve((response) => response.end(ndjson ? '{broken}\n' : 'data: {broken}\n\n'));
       await expect(
-        provider(strategy).streamChat([], (chunk) => chunks.push(chunk)),
+        provider(testCase).streamChat([], (chunk) => chunks.push(chunk)),
       ).rejects.toBeDefined();
       expect(chunks.some((chunk) => chunk.done)).toBe(false);
-      const event =
-        strategy === 'openAIChatGPT'
-          ? { type: 'response.failed' }
-          : strategy === 'claude'
-            ? { type: 'error', error: { message: 'synthetic failure' } }
-            : { error: { message: 'synthetic failure', code: 502 } };
-      await serve((response) =>
-        response.end(
-          ndjson ? '{"error":"synthetic failure"}\n' : `data: ${JSON.stringify(event)}\n\n`,
-        ),
-      );
+      await serve((response) => response.end(errorBody(testCase.format)));
       await expect(
-        provider(strategy).streamChat([], (chunk) => chunks.push(chunk)),
+        provider(testCase).streamChat([], (chunk) => chunks.push(chunk)),
       ).rejects.toBeDefined();
       expect(chunks.some((chunk) => chunk.done)).toBe(false);
     },
   );
-  it.each(strategies)('%s 응답 종료 전 표시·완료 1회·텍스트 중복 없음', async (strategy) => {
-    let finish = (): void => {};
-    const [first, last] = frames(strategy);
-    await serve((response) => {
-      response.write(first);
-      finish = () => response.end(last);
-    });
-    const selected = provider(strategy);
-    let arrived = (): void => {};
-    const firstChunk = new Promise<void>((resolve) => {
-      arrived = resolve;
-    });
-    const chunks: StreamChunk[] = [];
-    const pending = selected.streamChat([{ role: 'user', content: 'synthetic query' }], (chunk) => {
-      chunks.push(chunk);
-      if (chunk.content) arrived();
-    });
-    await firstChunk;
-    expect(chunks.map((chunk) => chunk.content).join('')).toBe('한글 😀');
-    expect(chunks.some((chunk) => chunk.done)).toBe(false);
-    finish();
-    await pending;
-    expect(chunks.map((chunk) => chunk.content).join('')).toBe('한글 😀');
-    expect(chunks.filter((chunk) => chunk.done)).toHaveLength(1);
-    expect(selected.capability).toMatchObject({
-      streaming: true,
-      transport: 'desktop-stream',
-      abort: 'native',
-    });
-  });
 
-  it.each(strategies)('%s 부분 응답 이후 취소·끊김을 완료로 바꾸지 않는다', async (strategy) => {
-    const [first] = frames(strategy);
-    await serve((response) => response.write(first));
-    const controller = new AbortController();
-    const chunks: StreamChunk[] = [];
-    await expect(
-      provider(strategy).streamChat(
-        [],
+  it.each(cases.map((testCase) => [testCase.name, testCase] as const))(
+    '%s 응답 종료 전 표시·완료 1회·텍스트 중복 없음',
+    async (_name, testCase) => {
+      let finish = (): void => {};
+      const [first, last] = frames(testCase.format);
+      await serve((response) => {
+        response.write(first);
+        finish = () => response.end(last);
+      });
+      const selected = provider(testCase);
+      let arrived = (): void => {};
+      const firstChunk = new Promise<void>((resolve) => {
+        arrived = resolve;
+      });
+      const chunks: StreamChunk[] = [];
+      const pending = selected.streamChat(
+        [{ role: 'user', content: 'synthetic query' }],
         (chunk) => {
           chunks.push(chunk);
-          controller.abort();
+          if (chunk.content) arrived();
         },
-        undefined,
-        undefined,
-        { signal: controller.signal },
-      ),
-    ).rejects.toMatchObject({ name: 'AbortError' });
-    expect(chunks.some((chunk) => chunk.done)).toBe(false);
-    await serve((response) => response.end(first));
-    await expect(provider(strategy).streamChat([], () => {})).rejects.toThrow('before completion');
-  });
+      );
+      await firstChunk;
+      expect(chunks.map((chunk) => chunk.content).join('')).toBe('한글 😀');
+      expect(chunks.some((chunk) => chunk.done)).toBe(false);
+      finish();
+      await pending;
+      expect(chunks.map((chunk) => chunk.content).join('')).toBe('한글 😀');
+      expect(chunks.filter((chunk) => chunk.done)).toHaveLength(1);
+      expect(selected.capability).toMatchObject({
+        streaming: true,
+        transport: 'desktop-stream',
+        abort: 'native',
+      });
+    },
+  );
 
-  it.each(strategies)('%s HTTP 오류와 Retry-After를 보존한다', async (strategy) => {
-    await serve((response) => {
-      response.writeHead(429, { 'Retry-After': '3' });
-      response.end('synthetic overload');
-    });
-    await expect(provider(strategy).streamChat([], () => {})).rejects.toMatchObject({
-      status: 429,
-      retryAfterMs: 3000,
-    });
-  });
+  it.each(cases.map((testCase) => [testCase.name, testCase] as const))(
+    '%s 부분 응답 이후 취소·끊김을 완료로 바꾸지 않는다',
+    async (_name, testCase) => {
+      const [first] = frames(testCase.format);
+      await serve((response) => response.write(first));
+      const controller = new AbortController();
+      const chunks: StreamChunk[] = [];
+      await expect(
+        provider(testCase).streamChat(
+          [],
+          (chunk) => {
+            chunks.push(chunk);
+            controller.abort();
+          },
+          undefined,
+          undefined,
+          { signal: controller.signal },
+        ),
+      ).rejects.toMatchObject({ name: 'AbortError' });
+      expect(chunks.some((chunk) => chunk.done)).toBe(false);
+      await serve((response) => response.end(first));
+      await expect(provider(testCase).streamChat([], () => {})).rejects.toThrow(
+        'before completion',
+      );
+    },
+  );
+
+  it.each(cases.map((testCase) => [testCase.name, testCase] as const))(
+    '%s HTTP 오류와 Retry-After를 보존한다',
+    async (_name, testCase) => {
+      await serve((response) => {
+        response.writeHead(429, { 'Retry-After': '3' });
+        response.end('synthetic overload');
+      });
+      await expect(provider(testCase).streamChat([], () => {})).rejects.toMatchObject({
+        status: 429,
+        retryAfterMs: 3000,
+      });
+    },
+  );
 });

@@ -7,10 +7,10 @@ import type {
   ProviderStrategyKey,
 } from '../settings';
 import {
-  buildOpenCodeEndpoint,
+  COMMAND_CODE_DEFAULT_BASE_URL,
+  buildCommandCodeModelsUrl,
   buildOpenCodeModelsUrl,
   buildOpenCodeSessionHeaders,
-  buildProviderApiEndpoint,
   inferProviderApiFormatFromBaseUrl,
   isLocalOllamaBaseUrl,
   normalizeGeminiApiRoot,
@@ -18,10 +18,16 @@ import {
   normalizeProviderApiFormat,
   normalizeProviderApiRoot,
 } from './provider-api-format';
-import type { ProviderKey } from './providers';
+import {
+  LLMProviderHttpError,
+  createProvider,
+  createProviderForStrategy,
+  type LLMProvider,
+  type ProviderKey,
+  type StreamChunk,
+} from './providers';
 import { planProviderModelDetailsRust } from '../rag/rust-core';
 import { googleGeminiOAuth } from './google-gemini-oauth';
-import { createGeminiApiKeyProvider, createGeminiOAuthProvider } from './gemini-provider';
 
 export interface ProviderModelInfo {
   maxInputTokens?: number;
@@ -33,25 +39,38 @@ export interface ProviderModelInfo {
   supportedApiFormats?: ProviderApiFormat[];
 }
 
+export type ProviderValidationFailureKind =
+  | 'auth'
+  | 'model'
+  | 'rate-limit'
+  | 'server'
+  | 'network'
+  | 'invalid-response'
+  | 'configuration'
+  | 'unknown';
+
 export interface ValidationResult {
   valid: boolean;
   models: string[];
   error?: string;
+  failureKind?: ProviderValidationFailureKind;
   modelDetails?: ProviderModelInfo[];
+}
+
+/** 일시적인 한도·서버·네트워크 실패는 모델 자체의 실패로 확정하지 않습니다. */
+export function isTransientProviderValidationFailure(
+  kind: ProviderValidationFailureKind | undefined,
+): boolean {
+  return kind === 'rate-limit' || kind === 'server' || kind === 'network';
 }
 
 export interface ProviderConnectionValidator {
   fetchModels(): Promise<ValidationResult>;
   validateConnection(): Promise<ValidationResult>;
-  testGeneration(modelId: string): Promise<ValidationResult>;
 }
 
 export type ProviderValidationKey =
-  | ProviderKey
-  | 'customOpenAI'
-  | 'openAIChatGPT'
-  | 'opencode'
-  | 'gemini';
+  ProviderKey | 'customOpenAI' | 'openAIChatGPT' | 'opencode' | 'commandCode' | 'gemini';
 
 const OPENAI_BASE_URL = 'https://api.openai.com/v1';
 const ANTHROPIC_BASE_URL = 'https://api.anthropic.com/v1';
@@ -115,13 +134,33 @@ function classifyHttpError(status: number, bodyText: string): string {
   if (status === 404) {
     return t('endpointOrModelNotFoundError', { status });
   }
+  if (status === 429) {
+    return t('providerRateLimitedError');
+  }
   if (status >= 500) {
     return t('serverStatusError', { status });
   }
   return t('apiStatusError', { status, body: bodyText });
 }
 
-function classifyFetchError(err: unknown): string {
+function failureKindForStatus(status: number): ProviderValidationFailureKind {
+  if (status === 401 || status === 403) return 'auth';
+  if (status === 400 || status === 404 || status === 422) return 'model';
+  if (status === 429) return 'rate-limit';
+  if (status >= 500) return 'server';
+  return 'unknown';
+}
+
+function classifyFetchError(
+  err: unknown,
+  fallbackKind: ProviderValidationFailureKind = 'unknown',
+): { error: string; failureKind: ProviderValidationFailureKind } {
+  if (err instanceof LLMProviderHttpError) {
+    return {
+      error: classifyHttpError(err.status, err.message),
+      failureKind: failureKindForStatus(err.status),
+    };
+  }
   const msg = err instanceof Error ? err.message : String(err);
   if (
     msg.includes('ECONNREFUSED') ||
@@ -130,9 +169,19 @@ function classifyFetchError(err: unknown): string {
     msg.includes('NetworkError') ||
     msg.includes('fetch failed')
   ) {
-    return t('connectionFailedNoServer');
+    return { error: t('connectionFailedNoServer'), failureKind: 'network' };
   }
-  return msg;
+  return { error: msg, failureKind: fallbackKind };
+}
+
+function failureResult(status: number, bodyText: string, customHint = false): ValidationResult {
+  const error = classifyHttpError(status, bodyText);
+  return {
+    valid: false,
+    models: [],
+    error: customHint ? withCustomProviderHint(error) : error,
+    failureKind: failureKindForStatus(status),
+  };
 }
 
 function buildBearerHeaders(apiKey: string): Record<string, string> {
@@ -190,115 +239,57 @@ export async function fetchAnthropicModelInfo(
   );
 }
 
+function parseModelListDetails(
+  options: Pick<ModelListValidatorOptions, 'isOpenRouter'>,
+  payload: unknown,
+): ProviderModelInfo[] {
+  if (options.isOpenRouter) return planProviderModelDetailsRust('openRouter', payload) ?? [];
+  const raw =
+    typeof payload === 'object' && payload !== null
+      ? (payload as { models?: unknown; data?: unknown })
+      : null;
+  if (raw && Array.isArray(raw.models) && !Array.isArray(raw.data)) {
+    const gemini = planProviderModelDetailsRust('gemini', payload);
+    if (gemini && gemini.length > 0) return gemini;
+  }
+  return planProviderModelDetailsRust('openai', payload) ?? [];
+}
+
+interface ModelListValidatorOptions {
+  baseUrl: string;
+  isCustom?: boolean;
+  isOpenRouter?: boolean;
+  modelsUrl?: string;
+  extraHeaders?: Record<string, string>;
+}
+
 class OpenAICompatibleValidator implements ProviderConnectionValidator {
   constructor(
     private readonly config: ProviderConfig | CustomOpenAIProviderConfig,
-    private readonly baseUrl: string,
-    private readonly format: ProviderApiFormat = 'chat',
-    private readonly isOpenRouter = false,
-    private readonly isCustom = false,
-    private readonly modelsUrl?: string,
-    private readonly endpointBuilder?: (model: string) => string,
-    private readonly extraHeaders: Record<string, string> = {},
+    private readonly options: ModelListValidatorOptions,
   ) {}
-
-  private buildMessagesHeaders(): Record<string, string> {
-    const apiKey = this.config.apiKey.trim();
-    return {
-      'Content-Type': 'application/json',
-      ...(apiKey
-        ? { Authorization: `Bearer ${apiKey}`, 'x-api-key': apiKey }
-        : {}),
-      'anthropic-version': '2023-06-01',
-      ...this.extraHeaders,
-    };
-  }
 
   async fetchModels(): Promise<ValidationResult> {
     try {
       const res = await requestUrl({
-        url: this.modelsUrl ?? `${this.baseUrl}/models`,
+        url: this.options.modelsUrl ?? `${this.options.baseUrl}/models`,
         method: 'GET',
-        headers: { ...buildBearerHeaders(this.config.apiKey), ...this.extraHeaders },
+        headers: { ...buildBearerHeaders(this.config.apiKey), ...this.options.extraHeaders },
         throw: false,
       });
       if (res.status >= 400) {
-        const error = classifyHttpError(res.status, getResponseText(res.text));
-        return {
-          valid: false,
-          models: [],
-          error: this.isCustom ? withCustomProviderHint(error) : error,
-        };
+        return failureResult(res.status, getResponseText(res.text), this.options.isCustom);
       }
 
-      const modelDetails =
-        planProviderModelDetailsRust(this.isOpenRouter ? 'openRouter' : 'openai', res.json) ?? [];
+      const modelDetails = parseModelListDetails(this.options, res.json);
       return { valid: true, models: modelDetails.map((model) => model.id), modelDetails };
     } catch (err) {
-      return { valid: false, models: [], error: classifyFetchError(err) };
+      return { valid: false, models: [], ...classifyFetchError(err) };
     }
   }
 
   async validateConnection(): Promise<ValidationResult> {
     return this.fetchModels();
-  }
-
-  async testGeneration(modelId: string): Promise<ValidationResult> {
-    try {
-      const endpoint =
-        this.endpointBuilder?.(modelId) ??
-        buildProviderApiEndpoint(this.baseUrl, this.format, modelId);
-      const headers =
-        this.format === 'messages'
-          ? this.buildMessagesHeaders()
-          : {
-              'Content-Type': 'application/json',
-              ...buildBearerHeaders(this.config.apiKey),
-              ...this.extraHeaders,
-            };
-      const body =
-        this.format === 'messages'
-          ? {
-              model: modelId,
-              max_tokens: 1,
-              messages: [{ role: 'user', content: 'ping' }],
-            }
-          : this.format === 'responses'
-            ? {
-                model: modelId,
-                input: [{ role: 'user', content: [{ type: 'input_text', text: 'ping' }] }],
-                max_output_tokens: 1,
-                stream: false,
-              }
-            : this.format === 'gemini'
-              ? {
-                  contents: [{ role: 'user', parts: [{ text: 'ping' }] }],
-                  generationConfig: { maxOutputTokens: 1 },
-                }
-              : {
-                  model: modelId,
-                  messages: [{ role: 'user', content: 'ping' }],
-                  max_tokens: 1,
-                  stream: false,
-                };
-      const res = await requestUrl({
-        url: endpoint,
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-        throw: false,
-      });
-      if (res.status >= 400) {
-        return {
-          valid: false,
-          models: [],
-          error: classifyHttpError(res.status, getResponseText(res.text)),
-        };
-      }
-      return { valid: true, models: [modelId] };
-    } catch (err) {
-      return { valid: false, models: [], error: classifyFetchError(err) };
-    }
   }
 }
 
@@ -337,38 +328,17 @@ class GeminiValidator implements ProviderConnectionValidator {
               models: GEMINI_FALLBACK_MODELS,
               modelDetails: GEMINI_FALLBACK_MODELS.map((id) => ({ id })),
             }
-          : {
-              valid: false,
-              models: [],
-              error: classifyHttpError(res.status, getResponseText(res.text)),
-            };
+          : failureResult(res.status, getResponseText(res.text));
       }
       const modelDetails = planProviderModelDetailsRust('gemini', res.json) ?? [];
       return { valid: true, models: modelDetails.map((model) => model.id), modelDetails };
     } catch (err) {
-      return { valid: false, models: [], error: classifyFetchError(err) };
+      return { valid: false, models: [], ...classifyFetchError(err) };
     }
   }
 
   async validateConnection(): Promise<ValidationResult> {
     return this.fetchModels();
-  }
-
-  async testGeneration(modelId: string): Promise<ValidationResult> {
-    try {
-      const provider =
-        this.config.geminiAuthMode === 'oauth'
-          ? createGeminiOAuthProvider(modelId, this.profileId)
-          : createGeminiApiKeyProvider(modelId, this.config.apiKey, undefined, this.config.baseUrl);
-      const answer = await provider.chat([{ role: 'user', content: 'ping' }], 0, undefined, {
-        maxOutputTokens: 16,
-      });
-      return answer.trim()
-        ? { valid: true, models: [modelId] }
-        : { valid: false, models: [], error: t('geminiResponseInvalid') };
-    } catch (err) {
-      return { valid: false, models: [], error: classifyFetchError(err) };
-    }
   }
 }
 
@@ -390,51 +360,17 @@ class AnthropicValidator implements ProviderConnectionValidator {
         throw: false,
       });
       if (res.status >= 400) {
-        return {
-          valid: false,
-          models: [],
-          error: classifyHttpError(res.status, getResponseText(res.text)),
-        };
+        return failureResult(res.status, getResponseText(res.text));
       }
       const modelDetails = planProviderModelDetailsRust('claude', res.json) ?? [];
       return { valid: true, models: modelDetails.map((model) => model.id), modelDetails };
     } catch (err) {
-      return { valid: false, models: [], error: classifyFetchError(err) };
+      return { valid: false, models: [], ...classifyFetchError(err) };
     }
   }
 
   async validateConnection(): Promise<ValidationResult> {
     return this.fetchModels();
-  }
-
-  async testGeneration(modelId: string): Promise<ValidationResult> {
-    try {
-      const res = await requestUrl({
-        url: `${this.baseUrl}/messages`,
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': this.config.apiKey,
-          'anthropic-version': '2023-06-01',
-        },
-        body: JSON.stringify({
-          model: modelId,
-          max_tokens: 1,
-          messages: [{ role: 'user', content: 'ping' }],
-        }),
-        throw: false,
-      });
-      if (res.status >= 400) {
-        return {
-          valid: false,
-          models: [],
-          error: classifyHttpError(res.status, getResponseText(res.text)),
-        };
-      }
-      return { valid: true, models: [modelId] };
-    } catch (err) {
-      return { valid: false, models: [], error: classifyFetchError(err) };
-    }
   }
 }
 
@@ -458,11 +394,7 @@ class OllamaValidator implements ProviderConnectionValidator {
         throw: false,
       });
       if (res.status >= 400) {
-        return {
-          valid: false,
-          models: [],
-          error: classifyHttpError(res.status, getResponseText(res.text)),
-        };
+        return failureResult(res.status, getResponseText(res.text));
       }
       const data = (res.json as { models?: Array<{ name: string }> }) ?? { models: [] };
       const models = (data.models?.map((model) => model.name) ?? []).sort((a, b) =>
@@ -470,42 +402,12 @@ class OllamaValidator implements ProviderConnectionValidator {
       );
       return { valid: true, models, modelDetails: models.map((id) => ({ id })) };
     } catch (err) {
-      return { valid: false, models: [], error: classifyFetchError(err) };
+      return { valid: false, models: [], ...classifyFetchError(err) };
     }
   }
 
   async validateConnection(): Promise<ValidationResult> {
     return this.fetchModels();
-  }
-
-  async testGeneration(modelId: string): Promise<ValidationResult> {
-    try {
-      const res = await requestUrl({
-        url: `${this.normalizedBaseUrl}/api/chat`,
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(this.usesApiKey ? buildBearerHeaders(this.config.apiKey) : {}),
-        },
-        body: JSON.stringify({
-          model: modelId,
-          messages: [{ role: 'user', content: 'ping' }],
-          stream: false,
-          options: { num_predict: 1 },
-        }),
-        throw: false,
-      });
-      if (res.status >= 400) {
-        return {
-          valid: false,
-          models: [],
-          error: classifyHttpError(res.status, getResponseText(res.text)),
-        };
-      }
-      return { valid: true, models: [modelId] };
-    } catch (err) {
-      return { valid: false, models: [], error: classifyFetchError(err) };
-    }
   }
 }
 
@@ -518,9 +420,7 @@ function createProviderValidator(
       fetchModels: async () => {
         try {
           const { fetchChatGPTModelDetails } = await import('./chatgpt-provider');
-          const modelDetails = await fetchChatGPTModelDetails(
-            config.id ?? 'profile',
-          );
+          const modelDetails = await fetchChatGPTModelDetails(config.id ?? 'profile');
           return {
             valid: true,
             models: modelDetails.map((model) => model.id),
@@ -530,28 +430,12 @@ function createProviderValidator(
           return {
             valid: false,
             models: [],
-            error: error instanceof Error ? error.message : t('chatGPTOAuthFailed'),
+            ...classifyFetchError(error, 'auth'),
           };
         }
       },
       validateConnection: async () => {
         return fetchProviderModels('openAIChatGPT', config);
-      },
-      testGeneration: async (modelId) => {
-        try {
-          const { ChatGPTProvider } = await import('./chatgpt-provider');
-          const provider = new ChatGPTProvider(config.id ?? 'profile', modelId);
-          const answer = await provider.chat([{ role: 'user', content: 'ping' }]);
-          return answer.trim()
-            ? { valid: true, models: [modelId] }
-            : { valid: false, models: [], error: t('chatGPTResponseInvalid') };
-        } catch (error) {
-          return {
-            valid: false,
-            models: [],
-            error: error instanceof Error ? error.message : t('chatGPTOAuthFailed'),
-          };
-        }
       },
     };
   }
@@ -572,25 +456,25 @@ function createProviderValidator(
     return new OllamaValidator(config, baseUrl, !isLocalOllamaBaseUrl(baseUrl));
   }
   if (key === 'opencode') {
-    const format = normalizeProviderApiFormat(config.apiFormat) ?? 'responses';
-    return new OpenAICompatibleValidator(
-      config,
-      normalizeOpenCodeBaseUrl(config.baseUrl),
-      format,
-      false,
-      false,
-      buildOpenCodeModelsUrl(config.baseUrl),
-      (model) => buildOpenCodeEndpoint(config.baseUrl, format, model),
-      buildOpenCodeSessionHeaders(config.id),
-    );
+    return new OpenAICompatibleValidator(config, {
+      baseUrl: normalizeOpenCodeBaseUrl(config.baseUrl),
+      modelsUrl: buildOpenCodeModelsUrl(config.baseUrl),
+      extraHeaders: buildOpenCodeSessionHeaders(config.id),
+    });
+  }
+  if (key === 'commandCode') {
+    return new OpenAICompatibleValidator(config, {
+      baseUrl: normalizeProviderApiRoot(config.baseUrl?.trim() || COMMAND_CODE_DEFAULT_BASE_URL),
+      modelsUrl: buildCommandCodeModelsUrl(config.baseUrl),
+    });
   }
   if (key === 'openRouter') {
-    return new OpenAICompatibleValidator(
-      config,
-      config.baseUrl?.trim() ? normalizeProviderApiRoot(config.baseUrl) : OPENROUTER_BASE_URL,
-      'chat',
-      true,
-    );
+    return new OpenAICompatibleValidator(config, {
+      baseUrl: config.baseUrl?.trim()
+        ? normalizeProviderApiRoot(config.baseUrl)
+        : OPENROUTER_BASE_URL,
+      isOpenRouter: true,
+    });
   }
   if (key === 'customOpenAI' || key === 'openAICompatible') {
     if (!config.baseUrl?.trim()) {
@@ -600,22 +484,64 @@ function createProviderValidator(
       normalizeProviderApiFormat(config.apiFormat) ??
       inferProviderApiFormatFromBaseUrl(config.baseUrl) ??
       'chat';
-    return new OpenAICompatibleValidator(
-      config,
-      format === 'gemini' ? config.baseUrl : normalizeProviderApiRoot(config.baseUrl ?? ''),
-      format,
-      false,
-      true,
-    );
+    return new OpenAICompatibleValidator(config, {
+      baseUrl:
+        format === 'gemini'
+          ? normalizeGeminiApiRoot(config.baseUrl)
+          : normalizeProviderApiRoot(config.baseUrl),
+      isCustom: true,
+    });
   }
   if (key === 'openai') {
-    return new OpenAICompatibleValidator(
-      config,
-      config.baseUrl?.trim() ? normalizeProviderApiRoot(config.baseUrl) : OPENAI_BASE_URL,
-      'chat',
-    );
+    return new OpenAICompatibleValidator(config, {
+      baseUrl: config.baseUrl?.trim() ? normalizeProviderApiRoot(config.baseUrl) : OPENAI_BASE_URL,
+    });
   }
   return null;
+}
+
+const VALIDATION_PROMPT = 'ping';
+
+function createValidationProvider(
+  key: ProviderValidationKey,
+  config: ProviderConfig | CustomOpenAIProviderConfig,
+  modelId: string,
+): LLMProvider | null {
+  const id = config.id?.trim() || 'profile';
+  switch (key) {
+    case 'openAIChatGPT':
+    case 'gemini':
+    case 'opencode':
+    case 'commandCode':
+      return createProviderForStrategy(key, { ...config, id }, modelId, id);
+    case 'customOpenAI': {
+      if (!config.baseUrl?.trim()) return null;
+      const custom = config as Partial<CustomOpenAIProviderConfig>;
+      return createProviderForStrategy(
+        'openAICompatible',
+        {
+          ...config,
+          id,
+          name: custom.name?.trim() || 'Custom endpoint',
+          useRequestUrl: custom.useRequestUrl ?? true,
+        },
+        modelId,
+        id,
+      );
+    }
+    default:
+      return createProvider(key, config, modelId);
+  }
+}
+
+function missingValidatorResult(key: ProviderValidationKey): ValidationResult {
+  return {
+    valid: false,
+    models: [],
+    error:
+      key === 'customOpenAI' ? t('customProviderBaseUrlRequired') : t('validationUnknownProvider'),
+    failureKind: 'configuration',
+  };
 }
 
 export async function fetchProviderModels(
@@ -623,17 +549,7 @@ export async function fetchProviderModels(
   config: ProviderConfig | CustomOpenAIProviderConfig,
 ): Promise<ValidationResult> {
   const validator = createProviderValidator(key, config);
-  if (!validator) {
-    return {
-      valid: false,
-      models: [],
-      error:
-        key === 'customOpenAI' || key === 'openAIChatGPT'
-          ? t('customProviderBaseUrlRequired')
-          : t('validationUnknownProvider'),
-    };
-  }
-  return validator.fetchModels();
+  return validator ? validator.fetchModels() : missingValidatorResult(key);
 }
 
 export async function fetchProviderModelsForStrategy(
@@ -648,17 +564,7 @@ export async function validateProviderConnection(
   config: ProviderConfig | CustomOpenAIProviderConfig,
 ): Promise<ValidationResult> {
   const validator = createProviderValidator(key, config);
-  if (!validator) {
-    return {
-      valid: false,
-      models: [],
-      error:
-        key === 'customOpenAI' || key === 'openAIChatGPT'
-          ? t('customProviderBaseUrlRequired')
-          : t('validationUnknownProvider'),
-    };
-  }
-  return validator.validateConnection();
+  return validator ? validator.validateConnection() : missingValidatorResult(key);
 }
 
 export async function testProviderGeneration(
@@ -666,18 +572,37 @@ export async function testProviderGeneration(
   config: ProviderConfig | CustomOpenAIProviderConfig,
   modelId: string,
 ): Promise<ValidationResult> {
-  const validator = createProviderValidator(key, config);
-  if (!validator) {
+  let provider: LLMProvider | null;
+  try {
+    provider = createValidationProvider(key, config, modelId);
+  } catch (err) {
+    return { valid: false, models: [], ...classifyFetchError(err, 'configuration') };
+  }
+  if (!provider) return missingValidatorResult(key);
+
+  let sawOutput = false;
+  try {
+    await provider.streamChat(
+      [{ role: 'user', content: VALIDATION_PROMPT }],
+      (chunk: StreamChunk) => {
+        if (chunk.content || chunk.reasoning) sawOutput = true;
+      },
+      0,
+      undefined,
+      { maxOutputTokens: 16, toolChoice: 'none' },
+    );
+  } catch (err) {
+    return { valid: false, models: [], ...classifyFetchError(err, 'invalid-response') };
+  }
+  if (!sawOutput) {
     return {
       valid: false,
       models: [],
-      error:
-        key === 'customOpenAI' || key === 'openAIChatGPT'
-          ? t('customProviderBaseUrlRequired')
-          : t('validationUnknownProvider'),
+      error: t('providerGenerationEmptyResponse'),
+      failureKind: 'invalid-response',
     };
   }
-  return validator.testGeneration(modelId);
+  return { valid: true, models: [modelId] };
 }
 
 export async function testProviderGenerationForStrategy(

@@ -191,6 +191,7 @@ export class ChatGPTProvider implements LLMProvider {
       messages,
       tools: this.capability.toolCalling ? (tools ?? []) : [],
       toolChoice: this.capability.toolCalling ? options?.toolChoice : 'none',
+      ...(options?.maxOutputTokens ? { maxOutputTokens: options.maxOutputTokens } : {}),
     });
     if (!body) throw new Error(t('chatGPTResponseInvalid'));
     const send = () =>

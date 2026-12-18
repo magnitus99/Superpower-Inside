@@ -6,6 +6,7 @@ import type {
 
 export const OPENCODE_DEFAULT_BASE_URL = 'https://opencode.ai/inference';
 export const OPENCODE_GO_BASE_URL = 'https://opencode.ai/inference/go';
+export const COMMAND_CODE_DEFAULT_BASE_URL = 'https://api.commandcode.ai/provider/v1';
 
 const API_FORMAT_PRIORITY: Record<ProviderApiFormat, number> = {
   responses: 0,
@@ -29,7 +30,7 @@ export function buildOpenCodeSessionHeaders(profileId?: string): Record<string, 
 
 /** 모델 목록이 wire 형식을 알려 주는 provider에서만 형식 배지를 표시합니다. */
 export function showsProviderModelApiFormat(strategy: ProviderStrategyKey): boolean {
-  return strategy === 'opencode' || strategy === 'openAICompatible';
+  return strategy === 'opencode' || strategy === 'commandCode' || strategy === 'openAICompatible';
 }
 
 /** 붙여 넣은 전체 endpoint의 경로에서 wire 형식을 추론합니다. */
@@ -45,6 +46,11 @@ export function inferProviderApiFormatFromBaseUrl(
   return undefined;
 }
 
+/** Command Code는 Claude 모델만 Messages 전용이고 나머지는 Chat Completions를 기본으로 합니다. */
+export function inferCommandCodeApiFormat(modelId?: string): ProviderApiFormat {
+  return /(?:^|\/)claude(?:[-/._]|$)/i.test(modelId?.trim() ?? '') ? 'messages' : 'chat';
+}
+
 /**
  * 프로필에서 고른 값이 아니라 provider와 모델이 선언한 정보로 wire 형식을 정합니다.
  * OpenCode 모델 목록에는 형식이 없지만 모든 텍스트 모델을 Responses로 변환합니다.
@@ -52,7 +58,7 @@ export function inferProviderApiFormatFromBaseUrl(
 export function resolveAutomaticProviderApiFormat(
   strategy: ProviderStrategyKey,
   baseUrl: string | undefined,
-  model?: Pick<ProviderModelConfig, 'apiFormat' | 'supportedApiFormats'>,
+  model?: Pick<ProviderModelConfig, 'apiFormat' | 'supportedApiFormats'> & { id?: string },
 ): ProviderApiFormat | undefined {
   if (
     strategy === 'openRouter' ||
@@ -72,6 +78,9 @@ export function resolveAutomaticProviderApiFormat(
   }
   if (model?.apiFormat) return model.apiFormat;
   if (strategy === 'opencode') return 'responses';
+  if (strategy === 'commandCode') {
+    return inferProviderApiFormatFromBaseUrl(baseUrl) ?? inferCommandCodeApiFormat(model?.id);
+  }
   if (strategy === 'openAICompatible') {
     return inferProviderApiFormatFromBaseUrl(baseUrl) ?? 'chat';
   }
@@ -121,6 +130,27 @@ export function buildProviderApiEndpoint(
   if (format === 'responses') return `${root}/responses`;
   if (format === 'messages') return `${root}/messages`;
   return `${root}/chat/completions`;
+}
+
+/** Command Code Provider API(`/provider/v1`)의 형식별 endpoint를 만듭니다. */
+export function buildCommandCodeEndpoint(
+  baseUrl: string | undefined,
+  format: ProviderApiFormat,
+  model = '',
+): string {
+  const root = normalizeProviderApiRoot(baseUrl?.trim() || COMMAND_CODE_DEFAULT_BASE_URL);
+  if (!root) return '';
+  if (format === 'responses') return `${root}/responses`;
+  if (format === 'messages') return `${root}/messages`;
+  if (format === 'gemini' && model) {
+    return `${root}/models/${encodeURIComponent(model)}:generateContent`;
+  }
+  return `${root}/chat/completions`;
+}
+
+export function buildCommandCodeModelsUrl(baseUrl?: string): string {
+  const root = normalizeProviderApiRoot(baseUrl?.trim() || COMMAND_CODE_DEFAULT_BASE_URL);
+  return root ? `${root}/models` : '';
 }
 
 /** OpenCode Zen/Console base URL을 정규화합니다. Go 플랜의 /go 접미사는 유지합니다. */

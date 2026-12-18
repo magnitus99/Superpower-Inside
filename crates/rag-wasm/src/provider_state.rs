@@ -103,10 +103,11 @@ pub fn plan_provider_profile_state_json(provider_json: &str) -> String {
     .to_string()
 }
 
-/// 모든 연결에서 사용 가능한 채팅 모델을 정렬하고 저장된 기본 모델을 검증한다.
+/// 모든 연결에서 등록된 채팅 모델을 정렬하고 저장된 기본 모델을 검증한다.
 ///
-/// 저장된 기본 모델이 사라졌거나 사용할 수 없으면 다른 프로바이더로 조용히
-/// 전환하지 않는다. 호스트가 사용자의 명시적 선택을 받도록 빈 선택을 반환한다.
+/// 검증 결과는 표시 상태에만 반영한다. 연결이 사용 가능하면 검증에 실패한
+/// 모델도 선택할 수 있고, 저장된 기본 모델이 사라졌거나 연결이 해제됐을 때만
+/// 다른 프로바이더로 조용히 전환하지 않고 빈 선택을 반환한다.
 /// 잘못된 입력은 빈 문자열을 반환한다.
 #[must_use]
 #[wasm_bindgen]
@@ -125,17 +126,11 @@ pub fn plan_chat_model_state_json(providers_json: &str, configured_default: &str
         let Some(provider) = parse_provider(provider_value) else {
             return String::new();
         };
-        if !is_connection_usable(&provider) {
+        if !is_connection_usable(&provider) || provider.models.is_empty() {
             continue;
         }
-        if provider.models.iter().any(|model| is_model_usable(model)) {
-            enabled_provider_count = enabled_provider_count.saturating_add(1);
-        }
-        for model in provider
-            .models
-            .iter()
-            .filter(|model| is_model_usable(model))
-        {
+        enabled_provider_count = enabled_provider_count.saturating_add(1);
+        for model in &provider.models {
             if seen_values.insert(model.value.to_owned()) {
                 options.push((model.value.to_owned(), model.label.to_owned()));
             }
@@ -276,12 +271,8 @@ fn is_connection_usable(provider: &ProviderInput<'_>) -> bool {
         && (!requires_base_url(provider.strategy) || provider.base_url_configured)
 }
 
-/// 명시적 검증 실패가 아닌 모델인지 확인한다.
-fn is_model_usable(model: &ProviderModelInput<'_>) -> bool {
-    model.verification_status != "failed"
-}
-
-/// 연결과 모델 검증을 통과한 canonical 모델 참조만 반환한다.
+/// 연결이 사용 가능한 프로바이더의 모든 canonical 모델 참조를 반환한다.
+/// 개별 검증 실패는 사용 가능 여부를 막지 않는다.
 fn usable_model_values<'a>(
     provider: &'a ProviderInput<'a>,
     connection_usable: bool,
@@ -289,12 +280,7 @@ fn usable_model_values<'a>(
     if !connection_usable {
         return Vec::new();
     }
-    provider
-        .models
-        .iter()
-        .filter(|model| is_model_usable(model))
-        .map(|model| model.value)
-        .collect()
+    provider.models.iter().map(|model| model.value).collect()
 }
 
 /// provider strategy의 기본 API 키 요구 여부. 호스트가 더 구체적인 값을 보내면 그 값을 쓴다.
@@ -419,7 +405,22 @@ mod tests {
     }
 
     #[test]
-    fn chat_model_state_excludes_failed_models_without_cross_provider_fallback() {
+    fn provider_state_keeps_failed_models_usable_with_failure_tone() {
+        let output = plan_provider_profile_state_json(
+            r#"{"strategy":"openRouter","enabled":true,"apiKeyConfigured":true,"baseUrlConfigured":true,"models":[{"value":"profile:remote:broken","label":"Remote / broken","verificationStatus":"failed"}]}"#,
+        );
+        let parsed = serde_json::from_str::<JsonValue>(&output).unwrap_or_default();
+
+        assert_eq!(parsed.get("tone"), Some(&json!("failed")));
+        assert_eq!(parsed.get("chatUsable"), Some(&json!(true)));
+        assert_eq!(
+            parsed.get("chatModelValues"),
+            Some(&json!(["profile:remote:broken"]))
+        );
+    }
+
+    #[test]
+    fn chat_model_state_keeps_failed_models_selectable() {
         let providers = r#"[
           {"strategy":"openRouter","enabled":true,"apiKeyConfigured":true,"baseUrlConfigured":true,"models":[
             {"value":"profile:remote:broken","label":"Remote / broken","verificationStatus":"failed"}
@@ -435,17 +436,17 @@ mod tests {
             parsed
                 .get("enabledProviderCount")
                 .and_then(JsonValue::as_u64),
-            Some(1)
+            Some(2)
         );
         assert_eq!(
             parsed
                 .get("availableModelCount")
                 .and_then(JsonValue::as_u64),
-            Some(1)
+            Some(2)
         );
         assert_eq!(
             parsed.get("selectedModel").and_then(JsonValue::as_str),
-            Some("")
+            Some("profile:remote:broken")
         );
     }
 
