@@ -279,10 +279,10 @@ describe('설정 Overview snapshot', () => {
       'mcp-errors',
     ]);
     expect(snapshot.attentionItems.map((item) => item.actionLabel)).toEqual([
-      '프로바이더 설정',
-      '프로바이더 설정',
-      '검색 설정',
-      'MCP 설정',
+      t('overviewOpenProviders'),
+      t('overviewOpenProviders'),
+      t('overviewOpenRag'),
+      t('overviewOpenMcp'),
     ]);
   });
 
@@ -346,7 +346,7 @@ describe('설정 Overview snapshot', () => {
       (item) => item.id === 'chat-default-model-unavailable',
     );
     expect(attention?.target).toBe('providers');
-    expect(attention?.actionLabel).toBe('프로바이더 설정');
+    expect(attention?.actionLabel).toBe(t('overviewOpenProviders'));
   });
 
   it('provider profile의 활성 일반 모델을 기본 채팅 모델로 인식한다', () => {

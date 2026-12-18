@@ -93,7 +93,8 @@ describe('설정창 전체 개선 회귀 계약', () => {
   });
   it('MCP 형식 안내는 설정창에 표시하고 JSON 입력의 접근 가능한 설명에 연결한다', () => {
     const editor = method('private buildMCPTab(', 'private buildDetailedMcpError(');
-    expect(editor).toContain("description: t('mcpServersSectionDesc')");
+    expect(editor).not.toContain("t('mcpServersSectionDesc')");
+    expect(editor).toContain("icon: 'server'");
     expect(editor).toContain("text: t('settingsMcpJsonFormatHelp')");
     expect(editor).toContain("id: 'superpower-inside-mcp-json-format-help'");
     expect(editor).toContain(

@@ -779,7 +779,6 @@ export interface I18nKeys {
   providerAttentionTitle: string;
   providerContinueSetup: string;
   providerAddTitle: string;
-  providerAddDesc: string;
   quotaSectionTitle: string;
   quotaSectionDesc: string;
   quotaIntervalName: string;
@@ -1343,17 +1342,16 @@ const ko: I18nKeys = {
     '확인 중 데이터가 바뀌어 일부 항목을 유지했습니다. 용량을 다시 확인해주세요.',
   retiredArtifactsDone: '지원이 끝난 데이터를 삭제했습니다.',
   settingsChooseFolder: '볼트 폴더 선택',
-  settingsProviderSetupSteps:
-    '연결 정보를 입력한 뒤 모델을 가져오거나 직접 추가하고 테스트하세요. 테스트는 실제 요청을 보내며 서버에 따라 비용이 발생할 수 있습니다.',
+  settingsProviderSetupSteps: '연결 정보를 입력한 뒤 모델을 추가하고 테스트하세요.',
   settingsAddModelManually: '모델 ID 직접 추가',
   settingsTestModel: '테스트',
   settingsLastChecked: '마지막 확인: {time}',
-  settingsStatusDetails: '상태 자세히 보기',
-  settingsSaved: '변경사항이 자동으로 저장됩니다.',
-  settingsSavePending: '변경사항 저장 대기 중…',
-  settingsSaving: '변경사항 저장 중…',
-  settingsSaveFailed: '변경사항을 저장하지 못했습니다. 다시 시도해 주세요.',
-  settingsSaveRetry: '저장 다시 시도',
+  settingsStatusDetails: '세부 상태',
+  settingsSaved: '저장됨',
+  settingsSavePending: '저장 대기',
+  settingsSaving: '저장 중…',
+  settingsSaveFailed: '저장 실패',
+  settingsSaveRetry: '다시 시도',
   settingsApplyFailed: '설정을 적용하지 못했습니다.',
   settingsApplyServers: '서버 설정 적용',
   settingsApplyingServers: '설정을 저장하고 서버를 연결하는 중…',
@@ -1401,7 +1399,7 @@ const ko: I18nKeys = {
   settingsRemoveNamed: '{name} 제거',
   settingsShowMore: '더 보기 · 남은 {count}개',
   settingsOffDependent: '이 값을 조정하려면 위 기능을 켜세요.',
-  settingsScopeSummary: '검색 범위와 제외 설정',
+  settingsScopeSummary: '범위와 제외',
   settingsScopeDetail: '검색 대상 형식과 제외할 폴더·확장자를 확인합니다.',
   settingsNumericError: '{min}~{max} 범위의 유효한 숫자를 입력하세요.',
   settingsOpenMcp: '외부 도구 설정 열기',
@@ -1429,10 +1427,8 @@ const ko: I18nKeys = {
   actionFailedWithMessage: '실패했습니다: {message}',
   noModelsEnabled: '활성화된 모델 없음',
   pluginAwareGeneration: '설치된 플러그인에 맞춘 답변',
-  pluginAwareGenerationDesc:
-    '질문에 지정한 활성 플러그인의 문서를 Context7에서 먼저 조회해 답변에 제공합니다. 플러그인 감지는 Obsidian 비공식 API를 사용합니다.',
-  pluginAwareGenerationLimitNotice:
-    '플러그인 이름을 질문에 지정하세요. 요청당 최대 3개의 문서를 조회하며, 조회 실패 시 전용 결과를 생성하지 않습니다. 설치 버전과 문서 버전의 일치, 플러그인 세부 설정, 코드 실행 결과는 검증하지 않습니다.',
+  pluginAwareGenerationDesc: '질문에 지정한 활성 플러그인 문서를 Context7에서 조회합니다.',
+  pluginAwareGenerationLimitNotice: '요청당 최대 3개 · 문서 버전과 실행 결과는 검증하지 않습니다.',
   pluginAwareContext7MissingWarning:
     'Context7 MCP가 연결되지 않았습니다. MCP 탭에서 서버 설정과 연결 상태를 확인하세요.',
   language: '언어',
@@ -1448,7 +1444,7 @@ const ko: I18nKeys = {
   settingsUpdateNoticeDesc: '새 기능이 준비되면 하루에 한 번 알려드려요',
   generalStatusTitle: '현재 상태',
   generalStatusDesc: '채팅과 검색을 바로 사용할 수 있는지 확인하고 필요한 다음 행동만 안내합니다.',
-  generalAllReady: '현재 바로 처리할 항목이 없습니다.',
+  generalAllReady: '모든 준비 완료',
   generalBasicsTitle: '기본 설정',
   generalBasicsDesc: '표시 언어와 채팅·명령어에 사용할 기본 모델을 정합니다.',
   generalDiagnosticsTitle: '진단',
@@ -1493,15 +1489,15 @@ const ko: I18nKeys = {
     '항상 자동 실행을 선택하면 멘션하지 않은 일반 MCP 도구도 별도 승인 없이 실행될 수 있습니다.',
   mcpStatusSectionTitle: '현재 연결',
   mcpStatusSectionDesc: 'MCP 서버 연결 상태와 필요한 복구 행동을 확인합니다.',
-  mcpServersSectionTitle: '서버 설정',
+  mcpServersSectionTitle: '서버',
   mcpServersSectionDesc:
     'mcpServers JSON 형식으로 로컬 stdio와 원격 Streamable HTTP·SSE 서버를 연결합니다.',
-  mcpEnvironmentSectionTitle: '실행 환경',
+  mcpEnvironmentSectionTitle: '환경',
   mcpEnvironmentSectionDesc: '서버 명령을 찾는 데 필요한 로컬 실행 환경을 관리합니다.',
   mcpEnvironmentDetailsTitle: '실행 환경 세부 조정',
   mcpEnvironmentDetailsDesc: 'PATH 자동 탐지와 수동 값을 문제 해결이 필요할 때 조정합니다.',
-  mcpStatusNoServersDetail: '서버 설정에 mcpServers 항목을 추가하면 연결을 시작합니다.',
-  mcpStatusSummaryDetail: '전체 {total}개 중 {connected}개 서버가 연결되어 있습니다.',
+  mcpStatusNoServersDetail: '서버를 추가하면 연결을 시작합니다.',
+  mcpStatusSummaryDetail: '{total}개 중 {connected}개 연결',
   mcpReconnectDesc: '현재 서버 설정으로 연결을 다시 시도합니다.',
   mcpStatusServerDetail: '현재 서버 명령과 연결 상태입니다.',
   advancedPluginAwareTitle: '플러그인 인식 생성',
@@ -1634,15 +1630,14 @@ const ko: I18nKeys = {
   minScore: '최소 관련도 점수',
   searchQualityDefault: '기본값: {value}',
   searchQualityResetDesc: '최소 관련도 점수를 기본값으로 되돌립니다.',
-  minScoreDesc:
-    '통합 검색 결과 중 이 점수(0~1) 미만은 제외합니다. 낮을수록 더 많은 결과를 포함하지만 품질이 떨어질 수 있습니다.',
+  minScoreDesc: '0~1',
 
   // RAG 상태 대시보드
   ragStatusTotalDocs: '전체 문서',
 
   // RAG 배너
   ragStatusSectionDescription: '검색 준비 상태와 지금 필요한 행동을 확인합니다.',
-  ragFoundationTitle: '검색 기반 설정',
+  ragFoundationTitle: '검색 설정',
   ragFoundationDescription: '검색 대상 파일 형식과 제외할 폴더·확장자 범위를 정합니다.',
   ragOverviewReady: '최신',
   ragOverviewCheckProvider: '프로바이더 확인',
@@ -1750,12 +1745,10 @@ const ko: I18nKeys = {
   chatReadinessProviderMissing: '답변에 사용할 AI 연결이 필요해요',
   chatReadinessProviderMissingDetail:
     '작성한 질문은 남겨 둡니다. AI 연결을 설정한 뒤 이어서 보낼 수 있습니다.',
-  chatReadinessModelMissing: '답변에 사용할 모델을 선택해 주세요',
-  chatReadinessModelMissingDetail:
-    '기존 연결에서 사용할 모델을 선택하세요. 모델이 없으면 AI 연결 설정에서 등록할 수 있습니다.',
+  chatReadinessModelMissing: '모델 선택 필요',
+  chatReadinessModelMissingDetail: 'AI 연결에서 모델을 선택하세요.',
   chatReadinessRagIndexing: '검색 준비 중',
-  chatReadinessRagIndexingDetail:
-    '검색 엔진과 색인을 준비하고 있습니다. 준비가 끝날 때까지 최신 문서가 답변 근거에서 빠질 수 있습니다.',
+  chatReadinessRagIndexingDetail: '새 색인을 준비 중입니다. 기존 검색은 계속 사용할 수 있습니다.',
   chatReadinessIndexingPhasePreparing: '준비',
   chatReadinessIndexingPhaseFile: '파일 색인',
   chatReadinessIndexingPhasePending: '문서 갱신',
@@ -1769,8 +1762,7 @@ const ko: I18nKeys = {
   chatReadinessKeywordRestore: '키워드 색인을 다시 읽는 중 · 문서 {completed}/{total}',
   chatReadinessKeywordRestoreCount: '키워드 색인을 다시 읽는 중 · 문서 {completed}개',
   chatReadinessRagNotReady: '검색 준비 안 됨',
-  chatReadinessRagNotReadyDetail:
-    '검색 엔진 또는 키워드 색인이 준비되지 않아 일부 문서가 검색되지 않거나 답변이 느려질 수 있습니다.',
+  chatReadinessRagNotReadyDetail: '일부 문서를 검색하지 못할 수 있습니다.',
   chatReadinessSelectModelAction: '모델 선택',
   chatReadinessConfigureProviderAction: 'AI 연결 설정',
   chatEmptyStateTitle: '노트에서 찾고, 이해한 내용을 이어 가세요.',
@@ -2050,7 +2042,7 @@ const ko: I18nKeys = {
   settingsAuto008: '모델 선택 안 함',
   settingsAuto022: '{v0}개',
   settingsAuto027: '노트 검색 상태',
-  settingsAuto028: '상태 계산 중...',
+  settingsAuto028: '확인 중…',
   settingsAuto075: '파일 형식을 계산하는 중...',
   settingsAuto076: '파일 형식을 불러오지 못했습니다: {v0}',
   settingsAuto077: '인덱싱 중',
@@ -2059,12 +2051,12 @@ const ko: I18nKeys = {
   settingsAuto114: '{v0} · {v1}개',
   settingsAuto115: '현재 상태: {v0}',
   settingsAuto164: 'RAG 인덱서가 초기화되지 않았습니다. ',
-  settingsAuto169: '전체 재인덱싱',
+  settingsAuto169: '재인덱싱',
   settingsAuto170: '전체 재인덱싱 시작...',
   settingsAuto171: '{v0}개 파일 재인덱싱 완료',
   settingsAuto172: '재인덱싱 실패: {v0}',
   settingsAuto181: '핵심 인덱싱 제외 대상',
-  settingsAuto198: '검색 품질 튜닝',
+  settingsAuto198: '검색 품질',
   settingsAuto219: '{v0} 프리셋이 보관함에 저장되고 전역 기본값으로 적용되었습니다.',
   settingsAuto220: '시스템 프롬프트가 초기화되었습니다.',
   settingsAuto224: 'MCP PATH 자동 조회는 Obsidian 데스크톱 앱에서만 사용할 수 있습니다.',
@@ -2093,7 +2085,7 @@ const ko: I18nKeys = {
   settingsAuto264: '✅ 최소 생성 성공: {v0}',
   settingsAuto265: '❌ 최소 생성 실패: {v0}',
   settingsAuto267: '프로바이더 삭제',
-  settingsAuto268: '프로바이더 추가',
+  settingsAuto268: '연결 추가',
   settingsAuto270: '{v0}개 서버 실패',
   settingsAuto271: 'reconnectMCP 는 함수가 없습니다.',
   settingsAuto272: '재연결 중...',
@@ -2129,9 +2121,8 @@ const ko: I18nKeys = {
   mcpJsonLintError: '서버 설정 오류: {error}',
 
   // Settings Header
-  settingsTitle: 'Superpower Inside — 설정',
-  securityWarning:
-    'API 키는 이 기기의 Obsidian 보안 저장소에 보관되어 볼트 동기화·백업에 포함되지 않습니다. 다른 기기에서는 다시 입력해 주세요.',
+  settingsTitle: 'Superpower Inside',
+  securityWarning: '키는 이 기기에만 저장됩니다.',
   apiKeyMissingOnDevice: '이 기기에는 저장된 키 값이 없습니다. 다시 입력해 주세요.',
   apiKeyMigratedToSecretStorage:
     'API 키 {count}개를 이 기기의 Obsidian 보안 저장소에 보관했습니다.',
@@ -2147,19 +2138,16 @@ const ko: I18nKeys = {
   fetchModels: '모델 가져오기',
   testGeneration: '최소 생성 테스트',
   providerConnectionTitle: '프로바이더 연결',
-  providerSummaryNoProfiles: '연결된 프로바이더가 없습니다.',
+  providerSummaryNoProfiles: '연결 없음',
   providerStatusSectionTitle: '현재 상태',
   providerStatusSectionDesc: '채팅과 검색에 사용할 프로바이더의 준비 상태를 확인합니다.',
-  providerStatusNone: '아직 없음',
-  providerStatusNeedsSetup: '{count}개 연결 설정 필요',
-  providerStatusSummaryDetail:
-    '전체 {total}개 · 활성 {enabled}개 · 테스트 확인 {ready}개 · 미검증 {configured}개',
-  providerStatusReadyCount: '테스트 확인 {count}개',
-  providerAttentionTitle: '{provider} 설정을 마무리하세요',
+  providerStatusNone: '연결 없음',
+  providerStatusNeedsSetup: '{count}개 설정 필요',
+  providerStatusSummaryDetail: '{total}개 · 활성 {enabled} · 준비 {ready} · 미검증 {configured}',
+  providerStatusReadyCount: '{count}개 준비',
+  providerAttentionTitle: '{provider} 설정 필요',
   providerContinueSetup: '설정 계속',
-  providerAddTitle: '새 프로바이더 연결',
-  providerAddDesc:
-    'ChatGPT 브라우저 로그인이 기본입니다. OpenAI API 키 방식은 레거시로 표시되며, Google Gemini·OpenCode·Command Code·Claude·Ollama·OpenRouter·사용자 지정 엔드포인트를 선택할 수 있습니다.',
+  providerAddTitle: '연결 추가',
   quotaSectionTitle: '한도 조회',
   quotaSectionDesc:
     '조회 가능한 잔여 한도와 크레딧만 표시합니다. 조회 실패나 미지원은 모델 사용을 막지 않습니다.',
@@ -2168,10 +2156,10 @@ const ko: I18nKeys = {
     '모든 연결과 채팅에 공통 적용합니다. 기본 30초, 10~3,600초. 제공자의 재시도 대기시간을 우선합니다.',
   quotaLoading: '한도 조회 중…',
   quotaUnavailable: '한도를 조회할 수 없습니다',
-  quotaUnsupported: '한도·크레딧 자동 조회 미지원',
+  quotaUnsupported: '자동 조회 미지원',
   quotaUnsupportedDesc: '사용자 지정 엔드포인트는 한도·크레딧 자동 조회를 지원하지 않습니다.',
   quotaDisabled: '연결 비활성',
-  quotaNotApplicable: '로컬 실행 · 원격 한도 없음',
+  quotaNotApplicable: '로컬 · 원격 한도 없음',
   quotaAuthentication: '인증 정보를 갱신하지 못했습니다. 연결을 확인하거나 다시 로그인하세요.',
   quotaRemaining: '{period} · {remaining}% 남음',
   quotaCreditsUsd: '크레딧 ${remaining} 남음',
@@ -2214,7 +2202,7 @@ const ko: I18nKeys = {
   providerModelChatFailed: 'Chat 실패',
   providerTestChatModel: '이 모델 채팅 생성 테스트',
   providerCustomDockTitle: '사용자 지정 OpenAI 호환',
-  providerStrategyLabel: '프로바이더 종류',
+  providerStrategyLabel: '연결 방식',
   providerOpenAIApiLegacy: 'OpenAI API (레거시)',
   providerOllamaCloudLegacy: 'Ollama Cloud (레거시)',
   providerCustomEndpointLabel: '사용자 지정 엔드포인트',
@@ -2243,8 +2231,7 @@ const ko: I18nKeys = {
   providerGeminiLabel: 'Google Gemini',
   providerStrategyGeminiDesc:
     'Gemini 네이티브 API를 사용합니다. Google 계정으로 로그인하거나 Google AI Studio API 키를 사용할 수 있습니다.',
-  providerGeminiSetup:
-    'Google AI Studio API 키를 입력하거나 Google 계정으로 로그인한 뒤 모델을 가져오세요. 계정 로그인은 Cloud Code Assist 프로젝트를 사용합니다.',
+  providerGeminiSetup: 'Google 계정으로 로그인하거나 API 키를 입력합니다.',
   providerGeminiEndpointFixed:
     'Google AI Studio 또는 Google 계정 로그인 전용 endpoint로 연결합니다. endpoint를 직접 바꾸지 않습니다.',
   geminiAuthModeLabel: 'Gemini 인증',
@@ -2304,8 +2291,7 @@ const ko: I18nKeys = {
   providerChatGPTEndpointFixed:
     'ChatGPT 브라우저 로그인 전용 백엔드로 연결합니다. endpoint를 직접 바꾸지 않습니다.',
   providerChatGPTLabel: 'ChatGPT — 브라우저 OAuth',
-  providerChatGPTSetup:
-    '브라우저에서 ChatGPT로 로그인하세요. 외부 중계 서버나 API 키 없이 구독으로 GPT 모델을 사용합니다. 구독 사용 한도가 적용됩니다.',
+  providerChatGPTSetup: 'ChatGPT 계정으로 로그인합니다. 구독 한도가 적용됩니다.',
   chatGPTOAuthSignIn: 'ChatGPT로 로그인',
   chatGPTOAuthDisconnect: '연결 해제',
   chatGPTOAuthDisconnected: '브라우저에서 로그인하면 자동으로 연결됩니다.',
@@ -2477,7 +2463,7 @@ const ko: I18nKeys = {
   overviewChatModelAttention: '기본 모델 확인 필요',
   overviewRagSyncAttention: 'RAG 동기화 필요',
   overviewMcpErrorAttention: 'MCP 연결 오류',
-  overviewOpenProviders: '프로바이더 설정',
+  overviewOpenProviders: 'AI 연결',
   overviewOpenGeneral: '기본 모델 선택',
   overviewOpenRag: '검색 설정',
   overviewOpenMcp: 'MCP 설정',
@@ -2864,17 +2850,16 @@ const en: I18nKeys = {
     'Some data changed during the check and was kept. Please review the updated size.',
   retiredArtifactsDone: 'Data from retired features was deleted.',
   settingsChooseFolder: 'Choose a vault folder',
-  settingsProviderSetupSteps:
-    'Enter connection details, import or add a model, then test it. Testing sends a real request and may incur charges.',
+  settingsProviderSetupSteps: 'Enter connection details, add a model, then test it.',
   settingsAddModelManually: 'Add a model ID manually',
   settingsTestModel: 'Test',
   settingsLastChecked: 'Last checked: {time}',
-  settingsStatusDetails: 'View status details',
-  settingsSaved: 'Changes are saved automatically.',
-  settingsSavePending: 'Waiting to save changes…',
-  settingsSaving: 'Saving changes…',
-  settingsSaveFailed: 'Changes could not be saved. Please retry.',
-  settingsSaveRetry: 'Retry saving',
+  settingsStatusDetails: 'Details',
+  settingsSaved: 'Saved',
+  settingsSavePending: 'Pending',
+  settingsSaving: 'Saving…',
+  settingsSaveFailed: 'Save failed',
+  settingsSaveRetry: 'Retry',
   settingsApplyFailed: 'Settings could not be applied.',
   settingsApplyServers: 'Apply server settings',
   settingsApplyingServers: 'Saving settings and connecting servers…',
@@ -2923,7 +2908,7 @@ const en: I18nKeys = {
   settingsRemoveNamed: 'Remove {name}',
   settingsShowMore: 'Show more · {count} remaining',
   settingsOffDependent: 'Enable the feature above to adjust this value.',
-  settingsScopeSummary: 'Search scope and exclusions',
+  settingsScopeSummary: 'Scope and exclusions',
   settingsScopeDetail: 'Review eligible file types and excluded folders and extensions.',
   settingsNumericError: 'Enter a valid number between {min} and {max}.',
   settingsOpenMcp: 'Open external tool settings',
@@ -2948,10 +2933,8 @@ const en: I18nKeys = {
   actionFailedWithMessage: 'Failed: {message}',
   noModelsEnabled: 'No models enabled',
   pluginAwareGeneration: 'Answers informed by installed plugins',
-  pluginAwareGenerationDesc:
-    'Retrieve documentation from Context7 for active plugins named in your question before generating an answer. Plugin detection uses an unofficial Obsidian API.',
-  pluginAwareGenerationLimitNotice:
-    'Name the plugin in your question. Up to 3 plugins are retrieved per request; failed lookups stop plugin-specific generation. Installed and documented versions, plugin settings, and code execution are not verified.',
+  pluginAwareGenerationDesc: 'Retrieve docs for named active plugins from Context7.',
+  pluginAwareGenerationLimitNotice: 'Up to 3 per request. Document versions and execution are not verified.',
   pluginAwareContext7MissingWarning:
     'Context7 MCP is not connected. Check its server configuration and connection status in the MCP tab.',
   language: 'Language',
@@ -2967,7 +2950,7 @@ const en: I18nKeys = {
   generalStatusTitle: 'Current status',
   generalStatusDesc:
     'See whether chat and search are ready, with only the next useful action surfaced.',
-  generalAllReady: 'Nothing needs immediate attention.',
+  generalAllReady: 'All ready',
   generalBasicsTitle: 'Essentials',
   generalBasicsDesc: 'Choose your display language and the default model for chat and commands.',
   generalDiagnosticsTitle: 'Diagnostics',
@@ -3015,15 +2998,15 @@ const en: I18nKeys = {
     'Always auto-run can execute normal MCP tools that were not mentioned without separate approval.',
   mcpStatusSectionTitle: 'Current connections',
   mcpStatusSectionDesc: 'Check MCP server connections and the nearest recovery action.',
-  mcpServersSectionTitle: 'Server setup',
+  mcpServersSectionTitle: 'Servers',
   mcpServersSectionDesc:
     'Connect local stdio and remote Streamable HTTP or SSE servers using mcpServers JSON.',
-  mcpEnvironmentSectionTitle: 'Runtime environment',
+  mcpEnvironmentSectionTitle: 'Environment',
   mcpEnvironmentSectionDesc: 'Manage the local environment used to find server commands.',
   mcpEnvironmentDetailsTitle: 'Runtime environment details',
   mcpEnvironmentDetailsDesc: 'Adjust PATH detection and manual values only when troubleshooting.',
-  mcpStatusNoServersDetail: 'Add an mcpServers entry in Server setup to begin connecting.',
-  mcpStatusSummaryDetail: '{connected} of {total} servers are connected.',
+  mcpStatusNoServersDetail: 'Add a server to connect.',
+  mcpStatusSummaryDetail: '{connected}/{total} connected',
   mcpReconnectDesc: 'Try connecting again with the current server setup.',
   mcpStatusServerDetail: 'Current server command and connection state.',
   advancedPluginAwareTitle: 'Plugin-aware generation',
@@ -3162,15 +3145,14 @@ const en: I18nKeys = {
   minScore: 'Minimum Relevance Score',
   searchQualityDefault: 'Default: {value}',
   searchQualityResetDesc: 'Restore the minimum relevance score to its default.',
-  minScoreDesc:
-    'Filter out combined search results below this threshold (0–1). Lower values include more results but may reduce quality.',
+  minScoreDesc: '0–1',
 
   // RAG Dashboard
   ragStatusTotalDocs: 'Total Documents',
 
   // RAG Banner
   ragStatusSectionDescription: 'See search readiness and the one action that matters now.',
-  ragFoundationTitle: 'Search foundation',
+  ragFoundationTitle: 'Search settings',
   ragFoundationDescription: 'Review eligible file types and excluded folders and extensions.',
   ragOverviewReady: 'Up to date',
   ragOverviewCheckProvider: 'Review provider',
@@ -3279,12 +3261,10 @@ const en: I18nKeys = {
   chatReadinessProviderMissing: 'An AI connection is needed to answer',
   chatReadinessProviderMissingDetail:
     'Your question stays here. Set up an AI connection, then send it.',
-  chatReadinessModelMissing: 'Choose a model for the answer',
-  chatReadinessModelMissingDetail:
-    'Choose a model from your connection. If none is available, add one in AI connection settings.',
+  chatReadinessModelMissing: 'Choose a model',
+  chatReadinessModelMissingDetail: 'Choose a model in AI connections.',
   chatReadinessRagIndexing: 'Preparing search',
-  chatReadinessRagIndexingDetail:
-    'Preparing the search engine and index. Recent documents can be missing from answers until it finishes.',
+  chatReadinessRagIndexingDetail: 'Preparing a new index. Existing search stays available.',
   chatReadinessIndexingPhasePreparing: 'Preparing',
   chatReadinessIndexingPhaseFile: 'Indexing files',
   chatReadinessIndexingPhasePending: 'Updating documents',
@@ -3298,8 +3278,7 @@ const en: I18nKeys = {
   chatReadinessKeywordRestore: 'Reloading the keyword index · {completed}/{total} documents',
   chatReadinessKeywordRestoreCount: 'Reloading the keyword index · {completed} documents',
   chatReadinessRagNotReady: 'Search not ready',
-  chatReadinessRagNotReadyDetail:
-    'The search engine or keyword index is not ready, so some documents may not be searched and answers may take longer.',
+  chatReadinessRagNotReadyDetail: 'Some documents may be missing from search.',
   chatReadinessSelectModelAction: 'Select model',
   chatReadinessConfigureProviderAction: 'Set up AI connection',
   chatEmptyStateTitle: 'Find it in your notes. Take your understanding further.',
@@ -3580,7 +3559,7 @@ const en: I18nKeys = {
   settingsAuto008: 'No model selected',
   settingsAuto022: '{v0} items',
   settingsAuto027: 'Note search status',
-  settingsAuto028: 'Calculating status...',
+  settingsAuto028: 'Checking…',
   settingsAuto075: 'Calculating file types...',
   settingsAuto076: 'Failed to load file types: {v0}',
   settingsAuto077: 'Indexing',
@@ -3589,12 +3568,12 @@ const en: I18nKeys = {
   settingsAuto114: '{v0} · {v1} items',
   settingsAuto115: 'Current status: {v0}',
   settingsAuto164: 'RAG indexer is not initialized. ',
-  settingsAuto169: 'Reindex all',
+  settingsAuto169: 'Reindex',
   settingsAuto170: 'Starting full reindex...',
   settingsAuto171: 'Reindexed {v0} files',
   settingsAuto172: 'Reindexing failed: {v0}',
   settingsAuto181: 'Core indexing exclusions',
-  settingsAuto198: 'Search quality tuning',
+  settingsAuto198: 'Search quality',
   settingsAuto219: 'The {v0} preset was saved to the library and applied as the global default.',
   settingsAuto220: 'System prompt was reset.',
   settingsAuto224: 'Automatic MCP PATH lookup is available only in the Obsidian desktop app.',
@@ -3623,7 +3602,7 @@ const en: I18nKeys = {
   settingsAuto264: 'Minimal generation successful: {v0}',
   settingsAuto265: 'Minimal generation failed: {v0}',
   settingsAuto267: 'Delete provider',
-  settingsAuto268: 'Add provider',
+  settingsAuto268: 'Add connection',
   settingsAuto270: '{v0} servers failed',
   settingsAuto271: 'reconnectMCP is not a function.',
   settingsAuto272: 'Reconnecting...',
@@ -3659,9 +3638,8 @@ const en: I18nKeys = {
   mcpJsonLintError: 'Server configuration error: {error}',
 
   // Settings Header
-  settingsTitle: 'Superpower Inside — Settings',
-  securityWarning:
-    'API keys are kept in Obsidian’s secret storage on this device, so vault sync and backups never include them. Enter them again on other devices.',
+  settingsTitle: 'Superpower Inside',
+  securityWarning: 'Keys stay on this device.',
   apiKeyMissingOnDevice:
     'No key value is stored on this device. Enter it again to use this provider.',
   apiKeyMigratedToSecretStorage:
@@ -3678,19 +3656,16 @@ const en: I18nKeys = {
   fetchModels: 'Import models',
   testGeneration: 'Test Generation',
   providerConnectionTitle: 'Provider connections',
-  providerSummaryNoProfiles: 'No providers are connected.',
+  providerSummaryNoProfiles: 'No connections',
   providerStatusSectionTitle: 'Current status',
   providerStatusSectionDesc: 'Check whether providers for chat and search are ready.',
-  providerStatusNone: 'None yet',
-  providerStatusNeedsSetup: 'Setup needed for {count} connections',
-  providerStatusSummaryDetail:
-    '{total} total · {enabled} enabled · {ready} tested · {configured} unverified',
-  providerStatusReadyCount: '{count} tested',
-  providerAttentionTitle: 'Finish setting up {provider}',
+  providerStatusNone: 'No connections',
+  providerStatusNeedsSetup: '{count} need setup',
+  providerStatusSummaryDetail: '{total} total · {enabled} on · {ready} ready · {configured} unverified',
+  providerStatusReadyCount: '{count} ready',
+  providerAttentionTitle: 'Setup needed: {provider}',
   providerContinueSetup: 'Continue setup',
-  providerAddTitle: 'Connect a new provider',
-  providerAddDesc:
-    'ChatGPT browser sign-in is the default. OpenAI API keys are marked legacy; you can also choose Google Gemini, OpenCode, Command Code, Claude, Ollama, OpenRouter, or a custom endpoint.',
+  providerAddTitle: 'Add connection',
   quotaSectionTitle: 'Quota checks',
   quotaSectionDesc:
     'Only reported remaining quotas and credits are shown. Unavailable or unsupported checks do not block model use.',
@@ -3699,10 +3674,10 @@ const en: I18nKeys = {
     'Shared by all connections and chats. Default: 30 seconds; range: 10–3,600 seconds. Provider retry delays take precedence.',
   quotaLoading: 'Checking quota…',
   quotaUnavailable: 'Quota information is unavailable',
-  quotaUnsupported: 'Automatic quota and credit checks unsupported',
+  quotaUnsupported: 'No auto check',
   quotaUnsupportedDesc: 'Custom endpoints do not support automatic quota and credit checks.',
   quotaDisabled: 'Connection disabled',
-  quotaNotApplicable: 'Local execution · no remote quota',
+  quotaNotApplicable: 'Local · no remote quota',
   quotaAuthentication: 'Could not refresh authentication. Check the connection or sign in again.',
   quotaRemaining: '{period} · {remaining}% left',
   quotaCreditsUsd: '${remaining} credits left',
@@ -3746,7 +3721,7 @@ const en: I18nKeys = {
   providerModelChatFailed: 'Chat failed',
   providerTestChatModel: 'Test chat generation for this model',
   providerCustomDockTitle: 'Custom OpenAI-compatible',
-  providerStrategyLabel: 'Provider type',
+  providerStrategyLabel: 'Connection type',
   providerOpenAIApiLegacy: 'OpenAI API (legacy)',
   providerOllamaCloudLegacy: 'Ollama Cloud (legacy)',
   providerCustomEndpointLabel: 'Custom endpoint',
@@ -3776,8 +3751,7 @@ const en: I18nKeys = {
   providerGeminiLabel: 'Google Gemini',
   providerStrategyGeminiDesc:
     'Use the native Gemini API with a Google account sign-in or a Google AI Studio API key.',
-  providerGeminiSetup:
-    'Enter a Google AI Studio API key or sign in with Google, then fetch models. Account sign-in uses a Cloud Code Assist project.',
+  providerGeminiSetup: 'Sign in with Google or enter an API key.',
   providerGeminiEndpointFixed:
     'Connects to the Google AI Studio or Google account sign-in endpoint. The endpoint is not edited directly.',
   geminiAuthModeLabel: 'Gemini authentication',
@@ -3837,8 +3811,7 @@ const en: I18nKeys = {
   providerChatGPTEndpointFixed:
     'Connects to the ChatGPT browser sign-in backend. The endpoint is not edited directly.',
   providerChatGPTLabel: 'ChatGPT — browser OAuth',
-  providerChatGPTSetup:
-    'Sign in with ChatGPT in your browser to use GPT models with your subscription. No relay server or API key is needed. Subscription usage limits apply.',
+  providerChatGPTSetup: 'Sign in with ChatGPT. Subscription limits apply.',
   chatGPTOAuthSignIn: 'Sign in with ChatGPT',
   chatGPTOAuthDisconnect: 'Disconnect',
   chatGPTOAuthDisconnected: 'Sign in in your browser to connect automatically.',
@@ -4015,7 +3988,7 @@ const en: I18nKeys = {
   overviewChatModelAttention: 'Default model needs review',
   overviewRagSyncAttention: 'RAG sync required',
   overviewMcpErrorAttention: 'MCP connection error',
-  overviewOpenProviders: 'Open providers',
+  overviewOpenProviders: 'AI connections',
   overviewOpenGeneral: 'Choose default model',
   overviewOpenRag: 'Open search settings',
   overviewOpenMcp: 'Open MCP settings',

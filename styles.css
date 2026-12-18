@@ -8,6 +8,7 @@
   --superpower-inside-surface-radius: 8px;
   /* 위계 사다리: 제목 600 · 라벨 500 · 설명 400 · 값 600. 중간 굵기를 쓰지 않습니다. */
   --superpower-inside-type-section: var(--font-ui-large);
+  --superpower-inside-type-status: var(--font-ui-medium);
   --superpower-inside-type-label: var(--font-ui-small);
   --superpower-inside-type-detail: var(--font-ui-smaller);
   --superpower-inside-type-value: var(--font-ui-smaller);
@@ -18,6 +19,7 @@
   /* 값·상태·행동이 정렬되는 오른쪽 축. 설정·검색 화면이 같은 폭을 씁니다. */
   --superpower-inside-value-column: 260px;
   --superpower-inside-tone-mark: 6px;
+  --superpower-inside-danger-text: color-mix(in oklch, var(--text-error) 80%, var(--text-normal));
   --superpower-inside-chat-bg: var(--background-primary);
   --superpower-inside-user-msg-bg: var(--background-modifier-success);
   --superpower-inside-ai-msg-bg: var(--background-modifier-form-field);
@@ -286,29 +288,6 @@
   margin-left: auto;
 }
 
-.superpower-inside-provider-model-capability {
-  display: inline-flex;
-  align-items: center;
-  min-height: 20px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  border: 1px solid var(--background-modifier-border);
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.superpower-inside-provider-model-capability.is-success {
-  border-color: var(--color-green);
-  color: var(--color-green);
-}
-
-.superpower-inside-provider-model-capability.is-failed {
-  border-color: var(--text-error);
-  color: var(--text-error);
-}
-
 .superpower-inside-provider-model-actions {
   display: inline-flex;
   align-items: center;
@@ -362,54 +341,68 @@
   }
 }
 
-/* Settings Tab */
+/* Settings Tab — Quiet Ledger */
 .superpower-inside-settings-root {
   max-width: 860px;
   margin: 0 auto;
-  padding-bottom: 24px;
+  padding-bottom: 32px;
   container-type: inline-size;
   container-name: superpower-inside-settings;
 }
 
 .superpower-inside-settings-root > .superpower-inside-settings-heading {
   flex-wrap: wrap;
-  gap: 8px 16px;
+  justify-content: flex-start;
+  align-items: baseline;
+  gap: 4px 12px;
   margin: 0;
-  padding: 0 0 12px;
+  padding: 0;
   border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.superpower-inside-settings-heading > .setting-item-info {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.superpower-inside-settings-heading .setting-item-name {
+  color: var(--text-normal);
   font-size: var(--font-ui-large);
-  line-height: 1.35;
+  font-weight: var(--superpower-inside-weight-section);
+  line-height: 1.3;
+  letter-spacing: -0.01em;
 }
 
-.superpower-inside-settings-warning {
-  color: var(--text-warning);
-  font-size: var(--font-ui-smaller);
-  line-height: 1.45;
-  margin: 0 0 12px;
-  padding: 9px 11px;
-  border: 1px solid rgba(var(--color-orange-rgb), 0.35);
-  border-radius: 8px;
-  background: rgba(var(--color-orange-rgb), 0.08);
+.superpower-inside-settings-heading > .setting-item-control {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0;
+  justify-content: flex-start;
 }
 
+.superpower-inside-settings-warning,
 .superpower-inside-settings-help {
+  margin: 0 0 12px;
   color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  margin-bottom: 12px;
+  font-size: var(--superpower-inside-type-detail);
+  font-weight: var(--superpower-inside-weight-detail);
+  line-height: 1.45;
 }
 
-/* 설정 맨 앞 새 버전 안내: 주의 색으로 알리고 모든 탭 위에 표시합니다. */
+/* 새 버전 안내: 아이콘은 주의 톤, 글자는 읽기 쉬운 본문 톤을 유지합니다. */
 .superpower-inside-settings-update {
   display: none;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
   margin: 0 0 12px;
   padding: 9px 11px;
-  border: 1px solid rgba(var(--color-orange-rgb), 0.35);
-  border-radius: 8px;
-  background: rgba(var(--color-orange-rgb), 0.08);
-  color: var(--text-warning);
-  line-height: 1.45;
+  border: 0;
+  border-radius: var(--superpower-inside-surface-radius);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  line-height: 1.4;
 }
 
 .superpower-inside-settings-update.is-visible {
@@ -419,13 +412,19 @@
 .superpower-inside-settings-update-icon {
   display: inline-flex;
   flex: 0 0 auto;
-  margin-top: 2px;
+  color: var(--color-orange, var(--text-warning));
+}
+
+.superpower-inside-settings-update-icon svg {
+  width: 16px;
+  height: 16px;
 }
 
 .superpower-inside-settings-update-copy {
   display: flex;
-  flex-direction: column;
-  gap: 1px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
   min-width: 0;
 }
 
@@ -436,50 +435,78 @@
 }
 
 .superpower-inside-settings-update-detail {
+  color: var(--text-muted);
   font-size: var(--superpower-inside-type-detail);
+  font-weight: var(--superpower-inside-weight-detail);
   text-wrap: pretty;
 }
 
-/* 설정 탭 */
+/* 수평 탭: 공통 하단선 없이 선택된 탭만 밑줄·굵기로 구분합니다. */
 .superpower-inside-settings-tabs {
   display: flex;
   flex-wrap: nowrap;
+  align-items: stretch;
   gap: 2px;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  padding: 2px 2px 4px;
+  margin: 10px 0 20px;
+  padding: 0;
   border: 0;
-  margin: 12px 0 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.superpower-inside-settings-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .superpower-inside-settings-root .superpower-inside-settings-tab {
+  position: relative;
   flex: 0 0 auto;
-  padding: 9px 12px;
+  height: auto;
+  min-height: 36px;
+  padding: 0 10px 10px;
+  border: 0;
+  border-radius: 6px 6px 0 0;
   background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
   box-shadow: none;
   color: var(--text-muted);
   font-size: var(--superpower-inside-type-label);
   font-weight: var(--superpower-inside-weight-label);
-  cursor: pointer;
-  height: auto;
-  min-height: 44px;
+  line-height: 24px;
   white-space: nowrap;
-  transition:
-    color var(--superpower-inside-motion-fast) var(--superpower-inside-motion-ease),
-    border-color var(--superpower-inside-motion-fast) var(--superpower-inside-motion-ease);
+  cursor: pointer;
+  transition: color var(--superpower-inside-motion-fast) var(--superpower-inside-motion-ease);
 }
 
 .superpower-inside-settings-root .superpower-inside-settings-tab:hover {
+  background: var(--background-modifier-hover);
   color: var(--text-normal);
 }
 
 .superpower-inside-settings-root .superpower-inside-settings-tab.is-active {
   color: var(--text-normal);
-  border-bottom-color: var(--interactive-accent);
+  font-weight: var(--superpower-inside-weight-section);
+}
+
+.superpower-inside-settings-root .superpower-inside-settings-tab.is-active::after {
+  content: '';
+  position: absolute;
+  inset-inline: 10px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--interactive-accent);
+}
+
+.superpower-inside-settings-root .superpower-inside-settings-tab:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+  border-radius: 6px 6px 0 0;
+}
+
+.superpower-inside-settings-tab-panels,
+.superpower-inside-settings-tab-content {
+  min-width: 0;
 }
 
 .superpower-inside-settings-tab-content {
@@ -487,88 +514,13 @@
 }
 
 .superpower-inside-settings-tab-content.is-active {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  display: block;
 }
 
-.superpower-inside-settings-tab-panels {
-  min-width: 0;
-}
-
-.superpower-inside-settings-badge {
-  display: inline-flex;
-  align-items: center;
-  min-height: 20px;
-  padding: 2px 7px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 999px;
-  background: var(--background-secondary);
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.superpower-inside-settings-action-row,
-.superpower-inside-settings-chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-
-.superpower-inside-settings-editor {
-  width: 100%;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 8px;
-  background: var(--background-secondary);
-  color: var(--text-normal);
-  resize: vertical;
-}
-
-/* 래핑: 제목은 줄 길이를 균형 있게, 설명은 고아 단어 없이. 긴 본문에는 쓰지 않습니다. */
-.superpower-inside-settings-section-title,
-.superpower-inside-settings-disclosure-title,
-.superpower-inside-settings-status-label,
-.superpower-inside-settings-action-label,
-.superpower-inside-provider-group-title,
-.superpower-inside-rag-group-title,
-.superpower-inside-rag-disclosure-title,
-.superpower-inside-rag-overview-title,
-.superpower-inside-rag-local-embedding-title {
-  text-wrap: balance;
-}
-
-.superpower-inside-settings-section-description,
-.superpower-inside-settings-disclosure-description,
-.superpower-inside-settings-status-detail,
-.superpower-inside-settings-action-detail,
-.superpower-inside-settings-notice,
-.superpower-inside-rag-disclosure-description,
-.superpower-inside-rag-status-action,
-.superpower-inside-rag-overview-detail,
-.superpower-inside-mcp-lint-status {
-  text-wrap: pretty;
-}
-
-/* 행동 라벨은 라벨 단계(500)를 씁니다. 버튼이 표면에서 가장 가벼운 글자가 되지 않게 합니다. */
-.superpower-inside-settings-workspace button,
-.superpower-inside-rag-workspace button {
-  font-weight: var(--superpower-inside-weight-label);
-}
-
-/* 설정 섹션: 공통 디자인 토큰과 평평한 내부 행 */
 .superpower-inside-settings-workspace {
-  --superpower-inside-settings-section-gap: var(--superpower-inside-section-gap);
-  --superpower-inside-settings-section-padding: var(--superpower-inside-section-padding);
-  --superpower-inside-settings-row-padding: var(--superpower-inside-row-padding);
-  --superpower-inside-settings-radius: var(--superpower-inside-surface-radius);
-  --superpower-inside-settings-border: var(--background-modifier-border);
-  --superpower-inside-settings-surface: var(--background-primary);
   display: flex;
   flex-direction: column;
-  gap: var(--superpower-inside-settings-section-gap);
+  gap: var(--superpower-inside-section-gap);
   min-width: 0;
 }
 
@@ -581,26 +533,8 @@
   background: transparent;
 }
 
-.superpower-inside-settings-workspace
-  > .superpower-inside-settings-section.superpower-inside-settings-status-section {
-  border: 0;
-  border-bottom: 1px solid var(--superpower-inside-settings-border);
-  border-radius: 0;
-  background: transparent;
-}
-
-.superpower-inside-settings-status-section > .superpower-inside-settings-section-header {
-  padding: 0 0 var(--superpower-inside-settings-row-padding);
-  border-bottom: 0;
-  background: transparent;
-}
-
-.superpower-inside-settings-status-section > .superpower-inside-settings-section-body {
-  padding: 0;
-}
-
 .superpower-inside-settings-section-header {
-  margin-bottom: var(--superpower-inside-row-padding);
+  margin: 0 0 4px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -610,25 +544,60 @@
   margin: 0;
   padding: 0;
   border: 0;
+  background: transparent;
+  box-shadow: none;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.superpower-inside-settings-section-header .setting-item-heading .setting-item-info {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .superpower-inside-settings-section-header .setting-item-control {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: 0;
+  margin-inline-start: auto;
+  padding: 0;
+}
+
+.superpower-inside-settings-section-header .setting-item-control:empty {
   display: none;
 }
 
 .superpower-inside-settings-section-header .superpower-inside-settings-section-copy {
   display: grid;
-  gap: 4px;
-  margin: 0;
+  gap: 2px;
   min-width: 0;
 }
 
 .superpower-inside-settings-section-header .superpower-inside-settings-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
   color: var(--text-normal);
   font-size: var(--superpower-inside-type-section);
   font-weight: var(--superpower-inside-weight-section);
   line-height: 1.3;
+  text-wrap: balance;
+}
+
+.superpower-inside-settings-section-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
+.superpower-inside-settings-section-icon svg {
+  width: 18px;
+  height: 18px;
 }
 
 .superpower-inside-settings-section-header .superpower-inside-settings-section-description {
@@ -645,67 +614,182 @@
   padding: 0;
 }
 
-.superpower-inside-settings-section-body > .setting-item {
+.superpower-inside-settings-section-body > .setting-item:first-child,
+.superpower-inside-settings-disclosure-content > .setting-item:first-child,
+.superpower-inside-settings-status-list > .setting-item:first-child {
+  border-top: 0;
+}
+
+/* 공통 설정 행 */
+.superpower-inside-settings-workspace .setting-item {
   margin: 0;
-  padding: var(--superpower-inside-settings-row-padding) 0;
+  padding: var(--superpower-inside-row-padding) 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  gap: 4px 24px;
+  align-items: center;
 }
 
-.superpower-inside-settings-section-body > .setting-item:first-child {
-  border-top: 0;
+.superpower-inside-settings-workspace .setting-item-info {
+  min-width: 0;
 }
 
-.superpower-inside-settings-section-body
+.superpower-inside-settings-workspace .setting-item-name {
+  color: var(--text-normal);
+  font-size: var(--superpower-inside-type-label);
+  font-weight: var(--superpower-inside-weight-label);
+  line-height: 1.4;
+}
+
+.superpower-inside-settings-workspace .setting-item-description {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--superpower-inside-type-detail);
+  font-weight: var(--superpower-inside-weight-detail);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.superpower-inside-settings-workspace
   .setting-item:not(.superpower-inside-settings-block)
   > .setting-item-control {
-  flex: 0 1 260px;
+  flex: 0 1 var(--superpower-inside-value-column);
   min-width: 0;
   flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
-.superpower-inside-settings-section-body .setting-item-control select,
-.superpower-inside-settings-section-body .setting-item-control input[type='text'],
-.superpower-inside-settings-section-body .setting-item-control input[type='number'],
-.superpower-inside-settings-section-body .setting-item-control input[type='password'] {
+.superpower-inside-settings-workspace .setting-item-control :is(input, select) {
   flex: 1 1 0;
   min-width: 0;
   width: 100%;
 }
 
+.superpower-inside-settings-workspace .setting-item-control select,
+.superpower-inside-settings-workspace .setting-item-control input[type='text'],
+.superpower-inside-settings-workspace .setting-item-control input[type='number'],
+.superpower-inside-settings-workspace .setting-item-control input[type='password'] {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--input-radius);
+  background: var(--background-modifier-form-field);
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  line-height: 1.4;
+}
+
+.superpower-inside-settings-workspace .setting-item-control select:hover,
+.superpower-inside-settings-workspace .setting-item-control input:hover {
+  border-color: var(--background-modifier-border-hover);
+}
+
+.superpower-inside-settings-workspace .setting-item-control :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+  border-color: var(--interactive-accent);
+}
+
+.superpower-inside-settings-workspace .setting-item-control input[aria-invalid='true'],
+.superpower-inside-settings-workspace .setting-item-control textarea[aria-invalid='true'] {
+  border-color: var(--text-error);
+}
+
+.superpower-inside-settings-workspace button {
+  height: auto;
+  min-height: 30px;
+  max-width: 100%;
+  padding: 0 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--superpower-inside-type-label);
+  font-weight: var(--superpower-inside-weight-label);
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.superpower-inside-settings-workspace button:hover:not(:disabled) {
+  border-color: var(--background-modifier-border-hover);
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.superpower-inside-settings-workspace button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.superpower-inside-settings-workspace button.mod-cta {
+  border-color: transparent;
+  background: var(--text-normal);
+  color: var(--background-primary);
+}
+
+.superpower-inside-settings-workspace button.mod-cta:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in oklch, var(--text-normal) 86%, var(--background-primary));
+  color: var(--background-primary);
+}
+
+.superpower-inside-settings-workspace button:focus-visible,
+.superpower-inside-settings-workspace button.mod-cta:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.superpower-inside-settings-workspace button.superpower-inside-icon-button,
+.superpower-inside-settings-workspace button.superpower-inside-settings-section-action,
+.superpower-inside-settings-workspace .setting-item-control button.clickable-icon {
+  width: 30px;
+  min-width: 30px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.superpower-inside-settings-workspace button.superpower-inside-icon-button:hover:not(:disabled),
+.superpower-inside-settings-workspace
+  button.superpower-inside-settings-section-action:hover:not(:disabled),
+.superpower-inside-settings-workspace .setting-item-control button.clickable-icon:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.superpower-inside-settings-workspace .superpower-inside-icon-button svg,
+.superpower-inside-settings-section-action svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* 공통 설정 행: 값 축 */
 .superpower-inside-settings-row {
   min-width: 0;
-  padding: var(--superpower-inside-settings-row-padding) 0;
+  padding: var(--superpower-inside-row-padding) 0;
   border: 0;
   border-radius: 0;
   background: transparent;
-}
-
-.superpower-inside-settings-section-body > .superpower-inside-settings-row:first-child,
-.superpower-inside-settings-status-list > .superpower-inside-settings-row:first-child {
-  border-top: 0;
 }
 
 .superpower-inside-settings-status-list {
   display: grid;
 }
 
-.superpower-inside-settings-status-list > .setting-item {
-  margin: 0;
-  padding: var(--superpower-inside-settings-row-padding) 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
 .superpower-inside-settings-status-row {
   appearance: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, var(--superpower-inside-value-column));
-  gap: 12px;
+  gap: 4px 24px;
   align-items: center;
   width: 100%;
   height: auto;
@@ -719,26 +803,17 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  background-color: transparent;
   box-shadow: none;
+  padding-inline: 0;
 }
 
-.superpower-inside-settings-workspace
-  .superpower-inside-settings-status-list
-  > button.superpower-inside-settings-status-row:first-child {
-  border-top: 0;
-}
-
-button.superpower-inside-settings-status-row:hover {
+.superpower-inside-settings-workspace button.superpower-inside-settings-status-row:hover {
+  border: 0;
   background: transparent;
-  color: var(--text-accent);
+  color: var(--text-normal);
 }
 
-button.superpower-inside-settings-status-row:hover .superpower-inside-settings-status-meta {
-  transform: translateX(calc(-1 * var(--superpower-inside-motion-distance)));
-}
-
-button.superpower-inside-settings-status-row:focus-visible {
+.superpower-inside-settings-workspace button.superpower-inside-settings-status-row:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 2px;
 }
@@ -746,7 +821,7 @@ button.superpower-inside-settings-status-row:focus-visible {
 .superpower-inside-settings-status-copy,
 .superpower-inside-settings-action-copy {
   display: grid;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -755,7 +830,8 @@ button.superpower-inside-settings-status-row:focus-visible {
   color: var(--text-normal);
   font-size: var(--superpower-inside-type-label);
   font-weight: var(--superpower-inside-weight-label);
-  line-height: 1.35;
+  line-height: 1.4;
+  text-wrap: balance;
 }
 
 .superpower-inside-settings-status-detail,
@@ -763,87 +839,237 @@ button.superpower-inside-settings-status-row:focus-visible {
   color: var(--text-muted);
   font-size: var(--superpower-inside-type-detail);
   font-weight: var(--superpower-inside-weight-detail);
-  line-height: 1.4;
+  line-height: 1.45;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
   white-space: normal;
+  text-wrap: pretty;
+}
+
+.superpower-inside-settings-status-detail:empty,
+.superpower-inside-settings-action-detail:empty {
+  display: none;
 }
 
 .superpower-inside-settings-status-meta {
   display: grid;
-  gap: 4px;
+  gap: 2px;
   justify-items: end;
   min-width: 0;
-  text-align: right;
-  transition: transform var(--superpower-inside-motion-fast) var(--superpower-inside-motion-ease);
+  text-align: end;
 }
 
 .superpower-inside-settings-status-state {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
   min-width: 0;
   max-width: 100%;
-  color: var(--text-muted);
+  color: var(--text-normal);
   font-size: var(--superpower-inside-type-value);
   font-weight: var(--superpower-inside-weight-value);
-  line-height: 1.3;
+  line-height: 1.35;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
-}
-
-/* 상태는 색만으로 구분하지 않습니다. 중립은 빈 원, 성공은 채운 원, 주의는 마름모, 실패는 정사각형입니다. */
-.superpower-inside-settings-status-state::before {
-  content: '';
-  display: inline-block;
-  vertical-align: middle;
-  inline-size: var(--superpower-inside-tone-mark);
-  block-size: var(--superpower-inside-tone-mark);
-  margin-inline-end: 6px;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
 }
 
 .superpower-inside-settings-status-value {
   color: var(--text-muted);
   font-size: var(--superpower-inside-type-value);
-  font-weight: var(--superpower-inside-weight-label);
-  line-height: 1.3;
+  font-weight: var(--superpower-inside-weight-value);
+  line-height: 1.35;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
-.superpower-inside-settings-status-row.is-success .superpower-inside-settings-status-state {
-  color: var(--text-success);
+/* 상태 마크: 색만이 아니라 모양으로 구분합니다. 원·원·마름모·정사각형 */
+.superpower-inside-settings-status-state::before,
+.superpower-inside-provider-disclosure-status::before,
+.superpower-inside-provider-model-capability::before,
+.superpower-inside-settings-band-mark {
+  content: '';
+  display: inline-block;
+  flex: 0 0 auto;
+  inline-size: var(--superpower-inside-tone-mark);
+  block-size: var(--superpower-inside-tone-mark);
+  vertical-align: middle;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  color: var(--text-muted);
 }
 
-.superpower-inside-settings-status-row.is-success .superpower-inside-settings-status-state::before {
-  background: currentColor;
+.superpower-inside-settings-status-row.is-success .superpower-inside-settings-status-state::before,
+.superpower-inside-provider-disclosure-status.is-ready::before,
+.superpower-inside-provider-model-capability.is-success::before,
+.superpower-inside-settings-band.is-success .superpower-inside-settings-band-mark {
+  border-color: transparent;
+  background: var(--color-green, var(--text-success));
 }
 
-.superpower-inside-settings-status-row.is-warning .superpower-inside-settings-status-state {
-  color: var(--text-warning);
-}
-
-.superpower-inside-settings-status-row.is-warning .superpower-inside-settings-status-state::before {
-  background: currentColor;
+.superpower-inside-settings-status-row.is-warning .superpower-inside-settings-status-state::before,
+.superpower-inside-provider-disclosure-status.is-needs-key::before,
+.superpower-inside-provider-disclosure-status.is-needs-url::before,
+.superpower-inside-provider-disclosure-status.is-needs-models::before,
+.superpower-inside-settings-band.is-warning .superpower-inside-settings-band-mark {
+  border-color: transparent;
   border-radius: 1px;
+  background: var(--color-orange, var(--text-warning));
   transform: rotate(45deg);
 }
 
-.superpower-inside-settings-status-row.is-danger .superpower-inside-settings-status-state {
-  color: var(--text-error);
+.superpower-inside-settings-status-row.is-danger .superpower-inside-settings-status-state::before,
+.superpower-inside-provider-disclosure-status.is-failed::before,
+.superpower-inside-provider-model-capability.is-failed::before,
+.superpower-inside-settings-band.is-danger .superpower-inside-settings-band-mark {
+  border-color: transparent;
+  border-radius: 1px;
+  background: var(--color-red, var(--text-error));
 }
 
-.superpower-inside-settings-status-row.is-danger .superpower-inside-settings-status-state::before {
-  background: currentColor;
-  border-radius: 1px;
+.superpower-inside-provider-disclosure-status.is-configured::before,
+.superpower-inside-provider-disclosure-status.is-disabled::before,
+.superpower-inside-settings-band.is-neutral .superpower-inside-settings-band-mark {
+  color: var(--text-muted);
+}
+
+/* 상태 밴드: 현재 상태와 다음 행동을 한 줄로 모읍니다. */
+.superpower-inside-settings-band {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 20px;
+  min-width: 0;
+  margin: 0;
+  padding: 2px 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.superpower-inside-settings-band-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.superpower-inside-settings-band-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.superpower-inside-settings-band-mark {
+  margin-inline-end: 0;
+}
+
+.superpower-inside-settings-band-headline {
+  color: var(--text-normal);
+  font-size: var(--superpower-inside-type-status);
+  font-weight: var(--superpower-inside-weight-section);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.superpower-inside-settings-band-meta {
+  color: var(--text-muted);
+  font-size: var(--superpower-inside-type-detail);
+  font-weight: var(--superpower-inside-weight-value);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.superpower-inside-settings-band-meta:empty {
+  display: none;
+}
+
+.superpower-inside-settings-band-detail {
+  max-width: 68ch;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--superpower-inside-type-detail);
+  font-weight: var(--superpower-inside-weight-detail);
+  line-height: 1.45;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.superpower-inside-settings-band-detail:empty {
+  display: none;
+}
+
+.superpower-inside-settings-band-extra {
+  min-width: 0;
+}
+
+.superpower-inside-settings-band-extra:empty {
+  display: none;
+}
+
+.superpower-inside-settings-band-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.superpower-inside-settings-band-actions:empty {
+  display: none;
+}
+
+.superpower-inside-settings-band-reason[hidden] {
+  display: none;
+}
+
+.superpower-inside-settings-band-reason {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--superpower-inside-type-detail);
+  font-weight: var(--superpower-inside-weight-detail);
+  line-height: 1.4;
+  text-align: end;
+}
+
+.superpower-inside-settings-band-actions .superpower-inside-settings-band-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.superpower-inside-settings-band-actions .superpower-inside-settings-band-action svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* 상태 상세 목록은 펼침 안에서만 표시합니다. */
+.superpower-inside-settings-band .superpower-inside-settings-disclosure {
+  margin-top: 2px;
+}
+
+.superpower-inside-settings-band .superpower-inside-settings-disclosure-button {
+  min-height: 28px;
+  padding: 4px 0;
+}
+
+.superpower-inside-settings-band .superpower-inside-settings-disclosure-title {
+  color: var(--text-muted);
+  font-size: var(--superpower-inside-type-detail);
+  font-weight: var(--superpower-inside-weight-label);
 }
 
 .superpower-inside-settings-action-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, var(--superpower-inside-value-column));
-  gap: 14px;
+  gap: 4px 24px;
   align-items: center;
-  margin-bottom: var(--superpower-inside-settings-row-padding);
-  padding: 0 0 var(--superpower-inside-settings-row-padding);
+  margin: 0;
+  padding: 0 0 var(--superpower-inside-row-padding);
 }
 
 .superpower-inside-settings-primary-action {
@@ -857,7 +1083,7 @@ button.superpower-inside-settings-status-row:focus-visible {
 
 .superpower-inside-settings-root .setting-item-control > button {
   height: auto;
-  min-height: 32px;
+  min-height: 30px;
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -867,32 +1093,46 @@ button.superpower-inside-settings-status-row:focus-visible {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  color: var(--text-muted);
+  padding: 4px 0;
+  color: var(--text-normal);
   font-size: var(--superpower-inside-type-detail);
   font-weight: var(--superpower-inside-weight-detail);
-  line-height: 1.4;
-  padding: 0 0 var(--superpower-inside-settings-row-padding);
+  line-height: 1.45;
+  text-wrap: pretty;
 }
 
 .superpower-inside-settings-notice-icon {
   display: inline-flex;
   flex: 0 0 auto;
   margin-top: 1px;
+  color: var(--text-muted);
 }
 
-.superpower-inside-settings-notice.is-warning {
-  color: var(--text-warning);
+.superpower-inside-settings-notice-icon svg {
+  width: 15px;
+  height: 15px;
 }
 
-.superpower-inside-settings-notice.is-danger {
-  color: var(--text-error);
+.superpower-inside-settings-notice.is-warning .superpower-inside-settings-notice-icon {
+  color: var(--color-orange, var(--text-warning));
 }
 
+.superpower-inside-settings-notice.is-danger .superpower-inside-settings-notice-icon {
+  color: var(--color-red, var(--text-error));
+}
+
+.superpower-inside-settings-notice-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 펼침 행 */
 .superpower-inside-settings-disclosure {
   min-width: 0;
 }
 
-.superpower-inside-settings-section-body > .superpower-inside-settings-disclosure:first-child {
+.superpower-inside-settings-section-body > .superpower-inside-settings-disclosure:first-child,
+.superpower-inside-settings-disclosure-content > .superpower-inside-settings-disclosure:first-child {
   border-top: 0;
 }
 
@@ -903,16 +1143,18 @@ button.superpower-inside-settings-status-row:focus-visible {
   justify-content: space-between;
   gap: 12px;
   width: 100%;
-  min-height: 44px;
-  padding: var(--superpower-inside-settings-row-padding) 0;
+  height: auto;
+  min-height: 36px;
+  padding: var(--superpower-inside-row-padding) 0;
   border: 0;
   border-radius: 0;
   background: transparent;
-  background-color: transparent;
+  box-shadow: none;
   color: var(--text-normal);
+  font: inherit;
   text-align: left;
   white-space: normal;
-  box-shadow: none;
+  cursor: pointer;
 }
 
 .superpower-inside-settings-workspace button.superpower-inside-settings-disclosure-button {
@@ -920,18 +1162,14 @@ button.superpower-inside-settings-status-row:focus-visible {
   border: 0;
   border-radius: 0;
   background: transparent;
-  background-color: transparent;
   box-shadow: none;
+  padding-inline: 0;
 }
 
-.superpower-inside-settings-disclosure-button:hover {
+.superpower-inside-settings-workspace button.superpower-inside-settings-disclosure-button:hover {
+  border: 0;
   background: transparent;
-  color: var(--text-accent);
-}
-
-.superpower-inside-settings-disclosure-button:hover .superpower-inside-settings-disclosure-icon {
-  transform: translateX(calc(-1 * var(--superpower-inside-motion-distance)));
-  color: var(--text-accent);
+  color: var(--text-normal);
 }
 
 .superpower-inside-settings-disclosure-button:focus-visible {
@@ -939,53 +1177,28 @@ button.superpower-inside-settings-status-row:focus-visible {
   outline-offset: 2px;
 }
 
-/* 누르는 동안의 피드백. 무조건 transparent인 배경을 이 규칙만 되돌립니다. */
-.superpower-inside-settings-workspace button.superpower-inside-settings-status-row:active,
-.superpower-inside-settings-workspace button.superpower-inside-settings-disclosure-button:active,
-.superpower-inside-rag-workspace
-  .superpower-inside-rag-disclosure
-  > .superpower-inside-rag-disclosure-button:active {
-  background: var(--background-modifier-hover);
-}
-
 .superpower-inside-settings-disclosure-button.is-danger,
 .superpower-inside-settings-disclosure-button.is-danger:hover {
-  color: var(--text-error);
+  color: var(--superpower-inside-danger-text);
 }
 
 .superpower-inside-settings-disclosure-copy {
   display: grid;
-  gap: 4px;
-  flex: 1;
+  gap: 2px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .superpower-inside-settings-disclosure-title {
+  color: var(--text-normal);
   font-size: var(--superpower-inside-type-label);
   font-weight: var(--superpower-inside-weight-label);
-  line-height: 1.35;
-}
-
-.superpower-inside-provider-disclosure .superpower-inside-settings-disclosure-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-}
-
-.superpower-inside-provider-title-name,
-.superpower-inside-provider-quota {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.superpower-inside-provider-quota {
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  font-weight: 400;
   line-height: 1.4;
-  font-variant-numeric: tabular-nums;
-  white-space: normal;
+  text-wrap: balance;
+}
+
+.superpower-inside-settings-disclosure-button.is-danger .superpower-inside-settings-disclosure-title {
+  color: var(--superpower-inside-danger-text);
 }
 
 .superpower-inside-settings-disclosure-description {
@@ -994,6 +1207,7 @@ button.superpower-inside-settings-status-row:focus-visible {
   font-weight: var(--superpower-inside-weight-detail);
   line-height: 1.4;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 .superpower-inside-settings-disclosure-icon {
@@ -1005,13 +1219,23 @@ button.superpower-inside-settings-status-row:focus-visible {
     color var(--superpower-inside-motion-fast) var(--superpower-inside-motion-ease);
 }
 
+.superpower-inside-settings-disclosure-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.superpower-inside-settings-disclosure-button:hover .superpower-inside-settings-disclosure-icon {
+  transform: translateX(calc(-1 * var(--superpower-inside-motion-distance)));
+  color: var(--text-normal);
+}
+
 .superpower-inside-settings-disclosure.is-open
   > .superpower-inside-settings-disclosure-button
   .superpower-inside-settings-disclosure-icon {
   transform: rotate(90deg);
+  color: var(--text-normal);
 }
 
-/* 펼친 내용은 제자리에서 드러납니다. 높이 애니메이션은 접힘 상태가 display:none이라 두지 않습니다. */
 @keyframes superpower-inside-reveal {
   from {
     opacity: 0;
@@ -1020,7 +1244,7 @@ button.superpower-inside-settings-status-row:focus-visible {
 }
 
 .superpower-inside-settings-disclosure-content {
-  padding: 0 0 var(--superpower-inside-settings-row-padding);
+  padding: 0 0 var(--superpower-inside-row-padding);
 }
 
 .superpower-inside-settings-disclosure-content:not(.is-collapsed) {
@@ -1032,15 +1256,6 @@ button.superpower-inside-settings-status-row:focus-visible {
   display: none;
 }
 
-.superpower-inside-settings-disclosure-content > .setting-item {
-  margin: 0;
-  padding: var(--superpower-inside-settings-row-padding) 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
 .superpower-inside-chat-settings-workspace textarea {
   width: 100%;
   min-width: 0;
@@ -1048,117 +1263,130 @@ button.superpower-inside-settings-status-row:focus-visible {
 }
 
 .superpower-inside-mcp-settings-workspace .superpower-inside-mcp-json-editor {
-  box-sizing: border-box;
   width: 100%;
   min-width: 0;
 }
 
 .superpower-inside-mcp-settings-workspace .superpower-inside-mcp-lint-status {
-  padding-bottom: var(--superpower-inside-settings-row-padding);
+  padding-bottom: var(--superpower-inside-row-padding);
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
 
 .superpower-inside-mcp-settings-workspace .superpower-inside-settings-disclosure-content > button {
-  margin-top: var(--superpower-inside-settings-row-padding);
+  margin-top: var(--superpower-inside-row-padding);
 }
 
+.superpower-inside-mcp-add-server {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.superpower-inside-mcp-add-server-icon {
+  display: inline-flex;
+}
+
+.superpower-inside-mcp-add-server-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* 연결 목록: 이름·한도·상태·화살표를 한 행의 축으로 정렬합니다. */
 .superpower-inside-provider-connection-list {
   display: grid;
 }
 
-.superpower-inside-provider-disclosure-status {
-  flex: 0 0 auto;
-  color: var(--text-muted);
-  font-size: var(--superpower-inside-type-value);
-  font-weight: var(--superpower-inside-weight-value);
-  line-height: 1.3;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+.superpower-inside-provider-disclosure + .superpower-inside-provider-disclosure {
+  border-top: 1px solid var(--background-modifier-border);
 }
 
-.superpower-inside-provider-disclosure-status::before {
-  content: '';
-  display: inline-block;
-  vertical-align: middle;
-  inline-size: var(--superpower-inside-tone-mark);
-  block-size: var(--superpower-inside-tone-mark);
-  margin-inline-end: 6px;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-}
-
-.superpower-inside-provider-disclosure-status.is-ready {
-  color: var(--text-success);
-}
-
-.superpower-inside-provider-disclosure-status.is-ready::before {
-  background: currentColor;
-}
-
-.superpower-inside-provider-disclosure-status.is-needs-key,
-.superpower-inside-provider-disclosure-status.is-needs-url,
-.superpower-inside-provider-disclosure-status.is-needs-models,
-.superpower-inside-provider-disclosure-status.is-failed {
-  color: var(--text-warning);
-}
-
-.superpower-inside-provider-disclosure-status.is-needs-key::before,
-.superpower-inside-provider-disclosure-status.is-needs-url::before,
-.superpower-inside-provider-disclosure-status.is-needs-models::before,
-.superpower-inside-provider-disclosure-status.is-failed::before {
-  background: currentColor;
-  border-radius: 1px;
-  transform: rotate(45deg);
-}
-
-.superpower-inside-provider-disclosure.is-open > .superpower-inside-settings-disclosure-button {
+.superpower-inside-provider-disclosure > .superpower-inside-settings-disclosure-button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 140px 96px 16px;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 0;
   background: transparent;
-  color: var(--text-accent);
   box-shadow: none;
 }
 
-.superpower-inside-provider-profile-content {
-  position: relative;
+.superpower-inside-provider-disclosure.is-open > .superpower-inside-settings-disclosure-button {
+  color: var(--text-normal);
+}
+
+.superpower-inside-provider-disclosure .superpower-inside-settings-disclosure-title {
+  font-weight: var(--superpower-inside-weight-label);
+}
+
+.superpower-inside-provider-title-name {
+  display: block;
   min-width: 0;
-  padding: 0 0 var(--superpower-inside-settings-row-padding);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.superpower-inside-provider-quota {
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.superpower-inside-provider-disclosure-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-normal);
+  font-size: var(--superpower-inside-type-value);
+  font-weight: var(--superpower-inside-weight-label);
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.superpower-inside-provider-disclosure-status.is-configured::before,
+.superpower-inside-provider-disclosure-status.is-disabled::before {
+  border-color: currentColor;
   background: transparent;
 }
 
-.superpower-inside-provider-detail-context {
-  display: flex;
-  align-items: center;
-  gap: 7px;
+.superpower-inside-provider-profile-content {
   min-width: 0;
-  padding: 10px 0 8px;
-  color: var(--text-muted);
-  font-size: var(--superpower-inside-type-label);
-  font-weight: var(--superpower-inside-weight-section);
-  line-height: 1.35;
-}
-
-.superpower-inside-provider-detail-context-icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-  color: var(--interactive-accent);
-}
-
-.superpower-inside-provider-profile-content > .superpower-inside-settings-notice {
-  padding-top: var(--superpower-inside-settings-row-padding);
+  margin: 2px 0 12px;
+  padding: 14px 16px 10px;
+  border: 0;
+  border-radius: var(--superpower-inside-surface-radius);
+  background: var(--background-secondary);
 }
 
 .superpower-inside-provider-connection-group,
 .superpower-inside-provider-model-group {
   min-width: 0;
-  padding: var(--superpower-inside-settings-row-padding) 0;
+  padding: var(--superpower-inside-row-padding) 0;
+}
+
+.superpower-inside-provider-profile-content > .superpower-inside-provider-connection-group:first-child,
+.superpower-inside-provider-profile-content > .superpower-inside-provider-model-group:first-child {
+  padding-top: 0;
 }
 
 .superpower-inside-provider-group-title {
+  padding-bottom: 4px;
   color: var(--text-normal);
   font-size: var(--superpower-inside-type-label);
   font-weight: var(--superpower-inside-weight-section);
-  line-height: 1.35;
-  padding-bottom: 4px;
+  line-height: 1.4;
+  text-wrap: balance;
 }
 
 .superpower-inside-chatgpt-login .is-hidden,
@@ -1180,15 +1408,6 @@ button.superpower-inside-settings-status-row:focus-visible {
   margin-top: var(--size-4-2);
 }
 
-.superpower-inside-provider-connection-group > .setting-item {
-  margin: 0;
-  padding: var(--superpower-inside-settings-row-padding) 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
 .superpower-inside-provider-model-group-header {
   display: flex;
   align-items: center;
@@ -1197,7 +1416,7 @@ button.superpower-inside-settings-status-row:focus-visible {
   min-width: 0;
 }
 
-.superpower-inside-provider-model-fetch-btn {
+.superpower-inside-provider-workspace .superpower-inside-provider-model-fetch-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1207,12 +1426,13 @@ button.superpower-inside-settings-status-row:focus-visible {
 }
 
 .superpower-inside-provider-workspace .superpower-inside-provider-model-add-row {
-  margin: var(--superpower-inside-settings-row-padding) 0 0;
+  margin: var(--superpower-inside-row-padding) 0 0;
 }
 
-.superpower-inside-provider-workspace .superpower-inside-settings-model-list {
+.superpower-inside-provider-disclosure .superpower-inside-provider-model-list {
+  display: grid;
   max-height: none;
-  margin-top: var(--superpower-inside-settings-row-padding);
+  margin-top: var(--superpower-inside-row-padding);
   gap: 0;
   overflow: visible;
   border: 0;
@@ -1220,28 +1440,101 @@ button.superpower-inside-settings-status-row:focus-visible {
   background: transparent;
 }
 
-.superpower-inside-provider-workspace .superpower-inside-settings-model-item {
+.superpower-inside-provider-disclosure .superpower-inside-settings-model-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   min-width: 0;
-  padding: 8px 0;
+  padding: 6px 0;
   border-radius: 0;
   cursor: default;
 }
 
-.superpower-inside-provider-workspace .superpower-inside-provider-model-name {
+.superpower-inside-provider-disclosure .superpower-inside-settings-model-item + .superpower-inside-settings-model-item {
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.superpower-inside-provider-disclosure .superpower-inside-provider-model-name {
   overflow: visible;
+  color: var(--text-normal);
+  font-family: var(--font-monospace);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.4;
   text-overflow: clip;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
+.superpower-inside-provider-disclosure .superpower-inside-provider-model-capabilities {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0;
+}
+
+.superpower-inside-provider-model-capability {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: var(--superpower-inside-type-detail);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.superpower-inside-provider-model-capability.is-success::before,
+.superpower-inside-provider-model-capability.is-failed::before {
+  border-color: transparent;
+}
+
+.superpower-inside-provider-model-capability.is-failed::before {
+  border-radius: 1px;
+}
+
+.superpower-inside-provider-disclosure .superpower-inside-provider-model-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.superpower-inside-provider-disclosure .superpower-inside-provider-model-action-btn {
+  width: 30px;
+  min-width: 30px;
+  padding: 0;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+
+.superpower-inside-provider-disclosure .superpower-inside-provider-model-action-btn:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.superpower-inside-provider-model-action-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.superpower-inside-settings-root .superpower-inside-provider-model-checked {
+  flex-basis: 100%;
+  color: var(--text-muted);
+  font-size: var(--superpower-inside-type-detail);
+}
+
 .superpower-inside-provider-profile-content > .superpower-inside-provider-validation-status {
-  grid-area: auto;
   min-height: 0;
   padding: 0;
   color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
+  font-size: var(--superpower-inside-type-detail);
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+.superpower-inside-provider-profile-content .superpower-inside-provider-group-title {
+  padding-top: 4px;
 }
 
 .superpower-inside-chat-preset-list {
@@ -1253,7 +1546,7 @@ button.superpower-inside-settings-status-row:focus-visible {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0 12px;
   align-items: center;
-  padding: var(--superpower-inside-settings-row-padding) 0;
+  padding: var(--superpower-inside-row-padding) 0;
 }
 
 .superpower-inside-chat-preset-row > .superpower-inside-settings-disclosure-button {
@@ -1261,45 +1554,70 @@ button.superpower-inside-settings-status-row:focus-visible {
   padding: 0;
 }
 
-.superpower-inside-chat-preset-row:first-child {
-  border-top: 0;
-}
-
 .superpower-inside-chat-preset-row > .superpower-inside-settings-disclosure-content {
   grid-column: 1 / -1;
-  padding: var(--superpower-inside-settings-row-padding) 0 0;
+  padding: var(--superpower-inside-row-padding) 0 0;
 }
 
 .superpower-inside-settings-danger-scope {
+  padding: var(--superpower-inside-row-padding) 0;
   color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
+  font-size: var(--superpower-inside-type-detail);
   line-height: 1.45;
   overflow-wrap: anywhere;
-  padding: var(--superpower-inside-settings-row-padding) 0;
 }
 
 .superpower-inside-settings-danger-actions {
   display: flex;
   justify-content: flex-end;
-  padding-top: var(--superpower-inside-settings-row-padding);
+  padding-top: var(--superpower-inside-row-padding);
 }
 
-.superpower-inside-settings-danger-button {
+.superpower-inside-settings-workspace .superpower-inside-settings-danger-button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border-color: var(--text-error);
-  color: var(--text-error);
+  border-color: transparent;
+  color: var(--superpower-inside-danger-text);
   min-height: 32px;
 }
 
-.superpower-inside-settings-danger-button:hover:not(:disabled) {
-  background: var(--background-modifier-error-hover);
-  color: var(--text-on-accent);
+.superpower-inside-settings-workspace .superpower-inside-settings-danger-button:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text-error) 10%, transparent);
+  color: var(--superpower-inside-danger-text);
+}
+
+.superpower-inside-settings-danger-button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.superpower-inside-settings-dependent-reason {
+  flex-basis: 100%;
+  color: var(--text-muted);
+  font-size: var(--superpower-inside-type-detail);
+  font-weight: var(--superpower-inside-weight-detail);
+  line-height: 1.4;
+  text-align: end;
+}
+
+.superpower-inside-settings-input-feedback {
+  flex-basis: 100%;
+  color: var(--superpower-inside-danger-text);
+  font-size: var(--superpower-inside-type-detail);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
+.superpower-inside-delay-unit {
+  color: var(--text-muted);
+  font-size: var(--superpower-inside-type-detail);
 }
 
 @container superpower-inside-settings (max-width: 520px) {
-  .superpower-inside-settings-heading > .setting-item-control {
+  .superpower-inside-settings-root > .superpower-inside-settings-heading > .setting-item-control {
     flex-basis: 100%;
     justify-content: flex-start;
   }
@@ -1309,95 +1627,159 @@ button.superpower-inside-settings-status-row:focus-visible {
     text-align: start;
   }
 
+  .superpower-inside-settings-band {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .superpower-inside-settings-band-actions {
+    align-items: flex-start;
+  }
+
+  .superpower-inside-settings-band-reason {
+    text-align: start;
+  }
+
   .superpower-inside-settings-status-row,
   .superpower-inside-settings-action-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .superpower-inside-settings-status-meta {
     justify-items: start;
-    min-width: 0;
-    text-align: left;
+    text-align: start;
   }
 
   .superpower-inside-settings-primary-action {
     justify-self: start;
   }
 
-  .superpower-inside-settings-section-body .setting-item {
-    display: flex;
+  .superpower-inside-settings-workspace .setting-item {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
   }
 
-  .superpower-inside-settings-section-body
+  .superpower-inside-settings-workspace .setting-item > .setting-item-info {
+    align-self: stretch;
+    width: 100%;
+    text-align: start;
+  }
+
+  .superpower-inside-settings-workspace
     .setting-item:not(.superpower-inside-settings-block)
     > .setting-item-control {
     flex: 0 1 auto;
+    width: 100%;
     justify-content: flex-start;
-    width: 100%;
   }
 
-  .superpower-inside-settings-section-body .setting-item-control select,
-  .superpower-inside-settings-section-body .setting-item-control input[type='text'],
-  .superpower-inside-settings-section-body .setting-item-control input[type='number'] {
-    min-width: 0;
-    width: 100%;
-  }
-
-  .superpower-inside-mcp-settings-workspace .superpower-inside-mcp-path-row {
-    grid-template-columns: 1fr;
-  }
-
-  .superpower-inside-mcp-settings-workspace .superpower-inside-mcp-path-actions {
+  .superpower-inside-settings-workspace .superpower-inside-settings-section-header .setting-item {
     flex-direction: row;
-    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
   }
 
-  .superpower-inside-provider-model-group-header,
-  .superpower-inside-provider-workspace .superpower-inside-settings-model-item {
+  .superpower-inside-settings-workspace
+    .superpower-inside-settings-section-header
+    .setting-item
+    > .setting-item-control {
+    flex: 0 0 auto;
+    width: auto;
+  }
+
+  .superpower-inside-mcp-settings-workspace
+    .setting-item:has(> .setting-item-control > button.superpower-inside-icon-button) {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .superpower-inside-mcp-settings-workspace
+    .setting-item:has(> .setting-item-control > button.superpower-inside-icon-button)
+    > .setting-item-control {
+    flex: 0 0 auto;
+    width: auto;
+    justify-content: flex-end;
+  }
+
+  .superpower-inside-settings-workspace .setting-item-control select,
+  .superpower-inside-settings-workspace .setting-item-control input[type='text'],
+  .superpower-inside-settings-workspace .setting-item-control input[type='number'],
+  .superpower-inside-settings-workspace .setting-item-control input[type='password'] {
+    width: 100%;
+    max-width: none;
+  }
+
+  .superpower-inside-settings-dependent-reason,
+  .superpower-inside-settings-input-feedback {
+    text-align: start;
+  }
+
+  .superpower-inside-provider-disclosure > .superpower-inside-settings-disclosure-button {
+    grid-template-columns: minmax(0, 1fr) auto 16px;
+    grid-template-areas:
+      'main main chevron'
+      'quota state chevron';
+    gap: 3px 12px;
+    min-height: 0;
+    padding: 12px 0;
+  }
+
+  .superpower-inside-provider-disclosure .superpower-inside-settings-disclosure-copy {
+    grid-area: main;
+  }
+
+  .superpower-inside-provider-disclosure .superpower-inside-provider-quota {
+    grid-area: quota;
+    text-align: start;
+  }
+
+  .superpower-inside-provider-disclosure .superpower-inside-provider-disclosure-status {
+    grid-area: state;
+    justify-content: flex-start;
+  }
+
+  .superpower-inside-provider-disclosure .superpower-inside-settings-disclosure-icon {
+    grid-area: chevron;
+    align-self: center;
+  }
+
+  .superpower-inside-provider-profile-content {
+    padding: 12px;
+  }
+
+  .superpower-inside-provider-model-group-header {
     align-items: stretch;
     flex-direction: column;
   }
 
-  .superpower-inside-provider-model-actions,
-  .superpower-inside-provider-model-capabilities {
-    margin-left: 0;
-  }
-
-  .superpower-inside-provider-model-fetch-btn {
+  .superpower-inside-provider-workspace .superpower-inside-provider-model-fetch-btn {
     width: 100%;
   }
 
-  .superpower-inside-provider-disclosure.is-open > .superpower-inside-settings-disclosure-button {
-    padding-left: 9px;
+  .superpower-inside-provider-disclosure .superpower-inside-provider-model-actions {
+    margin-left: 0;
   }
 
-  .superpower-inside-provider-profile-content {
-    padding-right: 8px;
-    padding-left: 12px;
+  .superpower-inside-settings-danger-actions {
+    justify-content: flex-start;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .superpower-inside-settings-disclosure-icon {
-    transition: none;
-  }
-
-  .superpower-inside-provider-disclosure
-    > .superpower-inside-settings-disclosure-button
-    .superpower-inside-settings-disclosure-icon {
+  .superpower-inside-settings-root *,
+  .superpower-inside-settings-root .superpower-inside-settings-disclosure-content:not(.is-collapsed) {
+    animation: none;
     transition: none;
   }
 
   .superpower-inside-settings-disclosure-button:hover .superpower-inside-settings-disclosure-icon,
-  button.superpower-inside-settings-status-row:hover .superpower-inside-settings-status-meta {
+  .superpower-inside-settings-disclosure.is-open
+    > .superpower-inside-settings-disclosure-button
+    .superpower-inside-settings-disclosure-icon {
     transform: none;
-  }
-
-  .superpower-inside-settings-disclosure-content:not(.is-collapsed) {
-    animation: none;
   }
 }
 
@@ -1716,12 +2098,6 @@ button.superpower-inside-prompt-danger-btn:disabled {
   font-size: var(--font-ui-medium);
   font-weight: 700;
   line-height: 1.3;
-}
-
-.superpower-inside-delay-unit {
-  margin-left: 6px;
-  color: var(--text-muted);
-  font-size: var(--font-ui-small);
 }
 
 .superpower-inside-embedding-pending-warning {
@@ -2107,18 +2483,6 @@ button.superpower-inside-prompt-danger-btn:disabled {
   border-top: 1px solid var(--background-modifier-border);
 }
 
-.superpower-inside-rag-controls-group button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1 1 auto;
-  min-width: 150px;
-  height: auto;
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
 .superpower-inside-rag-controls-group button[hidden] {
   display: none;
 }
@@ -2158,16 +2522,6 @@ button.superpower-inside-prompt-danger-btn:disabled {
 }
 
 /* ── Exclude Recommendation Batch ── */
-.superpower-inside-rag-recommendation-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
-  gap: 10px;
-  align-items: center;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 8px;
-  padding: 10px;
-  margin-top: 8px;
-}
 .superpower-inside-rag-recommendation-checkbox {
   margin-top: 2px;
   flex-shrink: 0;
@@ -2653,41 +3007,6 @@ button.superpower-inside-prompt-danger-btn:disabled {
 
 .superpower-inside-rag-file-types {
   margin-top: 12px;
-}
-
-.superpower-inside-rag-file-type-label {
-  color: var(--text-normal);
-  font-weight: var(--superpower-inside-weight-label);
-  overflow-wrap: anywhere;
-}
-
-.superpower-inside-rag-file-type-count {
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  margin-top: 4px;
-}
-
-.superpower-inside-rag-recommendations {
-  border-top: 1px solid var(--background-modifier-border);
-  margin-top: 14px;
-  padding-top: 12px;
-}
-
-.superpower-inside-rag-recommendations-title {
-  color: var(--text-normal);
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-
-.superpower-inside-rag-recommendation-label {
-  color: var(--text-normal);
-  font-weight: 600;
-}
-
-.superpower-inside-rag-recommendation-reason {
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  margin-top: 3px;
 }
 
 .superpower-inside-rag-recommendation-add {
@@ -6256,35 +6575,11 @@ button.superpower-inside-prompt-danger-btn:disabled {
 
 .superpower-inside-provider-profile-model-section .superpower-inside-provider-model-list {
   width: 100%;
-  max-height: 280px;
-  overflow: auto;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 8px;
-}
-
-.superpower-inside-provider-profile-model-section .superpower-inside-settings-model-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  flex-shrink: 0;
-  align-items: center;
-  min-height: 38px;
-  cursor: default;
-}
-
-.superpower-inside-provider-profile-model-section .superpower-inside-provider-model-checked,
-.superpower-inside-provider-profile-model-section .superpower-inside-settings-input-feedback {
-  grid-column: 1 / -1;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 @container superpower-inside-settings (max-width: 520px) {
-  .superpower-inside-provider-profile-model-section .superpower-inside-settings-model-item {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
   .superpower-inside-provider-profile-model-section .superpower-inside-provider-model-actions {
-    grid-column: 1 / -1;
+    margin-left: 0;
   }
 }
 
@@ -6292,47 +6587,131 @@ button.superpower-inside-prompt-danger-btn:disabled {
   margin-left: 0;
 }
 
-.superpower-inside-provider-strategy-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(120px, 1fr));
-  gap: 8px;
-  width: min(100%, 560px);
+.superpower-inside-provider-picker-modal-root {
+  width: min(520px, calc(100vw - 32px));
+  max-width: min(520px, calc(100vw - 32px));
 }
 
-.superpower-inside-provider-strategy-option {
+.superpower-inside-provider-picker-modal {
+  min-width: 0;
+}
+
+.superpower-inside-provider-picker-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.superpower-inside-provider-picker-modal-root .superpower-inside-provider-picker-option {
   display: grid;
-  gap: 2px;
-  min-height: 52px;
-  padding: 8px 10px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 8px;
-  background: var(--background-primary);
+  grid-template-columns: 20px minmax(0, 1fr) 16px;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  height: auto;
+  min-height: 40px;
+  margin: 0;
+  padding: 8px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   color: var(--text-normal);
+  font: inherit;
   text-align: left;
+  white-space: normal;
   cursor: pointer;
 }
 
-.superpower-inside-provider-strategy-option:hover {
-  border-color: var(--interactive-accent);
+.superpower-inside-provider-picker-modal-root .superpower-inside-provider-picker-option:hover {
+  border-color: var(--background-modifier-border);
   background: var(--background-modifier-hover);
+  color: var(--text-normal);
 }
 
-.superpower-inside-provider-strategy-option.is-selected {
-  border-color: var(--interactive-accent);
-  box-shadow: inset 3px 0 0 var(--interactive-accent);
+.superpower-inside-provider-picker-modal-root .superpower-inside-provider-picker-option:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+  border-radius: 4px;
 }
 
-.superpower-inside-provider-strategy-name {
-  font-weight: 700;
-  font-size: var(--font-ui-small);
-}
-
-.superpower-inside-provider-strategy-detail {
-  overflow: hidden;
+.superpower-inside-provider-picker-icon,
+.superpower-inside-provider-picker-chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
   color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  text-overflow: ellipsis;
+}
+
+.superpower-inside-provider-picker-icon svg,
+.superpower-inside-provider-picker-chevron svg {
+  width: 16px;
+  height: 16px;
+}
+
+.superpower-inside-provider-picker-copy {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.superpower-inside-provider-picker-name {
+  min-width: 0;
+  color: var(--text-normal);
+  font-size: var(--superpower-inside-type-label);
+  font-weight: var(--superpower-inside-weight-label);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.superpower-inside-provider-picker-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: var(--superpower-inside-type-detail);
+  font-weight: var(--superpower-inside-weight-detail);
+  line-height: 1.3;
   white-space: nowrap;
+}
+
+.superpower-inside-provider-picker-badge::before {
+  content: '';
+  display: inline-block;
+  inline-size: 4px;
+  block-size: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.superpower-inside-provider-picker-badge.is-recommended {
+  color: var(--text-normal);
+}
+
+.superpower-inside-provider-picker-badge.is-recommended::before {
+  background: var(--interactive-accent);
+}
+
+.superpower-inside-provider-picker-chevron {
+  transition: transform var(--superpower-inside-motion-fast) var(--superpower-inside-motion-ease);
+}
+
+.superpower-inside-provider-picker-option:hover .superpower-inside-provider-picker-chevron {
+  transform: translateX(2px);
+  color: var(--text-normal);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .superpower-inside-provider-picker-chevron {
+    transition: none;
+  }
+
+  .superpower-inside-provider-picker-option:hover .superpower-inside-provider-picker-chevron {
+    transform: none;
+  }
 }
 
 .superpower-inside-provider-section-title {
@@ -6424,7 +6803,7 @@ button.superpower-inside-prompt-danger-btn:disabled {
 .superpower-inside-provider-import-title {
   color: var(--text-normal);
   font-size: var(--font-ui-large);
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .superpower-inside-provider-import-desc {
@@ -6482,12 +6861,11 @@ button.superpower-inside-prompt-danger-btn:disabled {
 }
 
 .superpower-inside-provider-import-model-id {
-  overflow: hidden;
   color: var(--text-normal);
   font-size: var(--font-ui-small);
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .superpower-inside-provider-import-model-meta,
@@ -6553,430 +6931,168 @@ button.superpower-inside-prompt-danger-btn:disabled {
   line-height: 1.4;
 }
 
-/* 검색 설정: 공통 디자인 토큰과 평평한 내부 행 */
+/* 검색 설정: 공통 설정 토큰 */
 .superpower-inside-rag-workspace {
-  --superpower-inside-rag-section-gap: var(--superpower-inside-section-gap);
-  --superpower-inside-rag-section-padding: var(--superpower-inside-section-padding);
-  --superpower-inside-rag-row-padding: var(--superpower-inside-row-padding);
-  --superpower-inside-rag-radius: var(--superpower-inside-surface-radius);
-  --superpower-inside-rag-border: var(--background-modifier-border);
-  --superpower-inside-rag-surface: var(--background-primary);
-  display: flex;
-  flex-direction: column;
-  gap: var(--superpower-inside-rag-section-gap);
   min-width: 0;
-  container-type: inline-size;
-  container-name: superpower-inside-rag;
-}
-
-.superpower-inside-rag-section {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-.superpower-inside-rag-section-header {
-  margin-bottom: var(--superpower-inside-row-padding);
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-
-.superpower-inside-rag-section-copy {
-  display: grid;
-  gap: 4px;
-}
-
-.superpower-inside-rag-section-title {
-  margin: 0;
-  color: var(--text-normal);
-  font-size: var(--font-ui-medium);
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.superpower-inside-rag-section-description,
-.superpower-inside-rag-group-description {
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-.superpower-inside-rag-section-body {
-  min-width: 0;
-  padding: 0;
 }
 
 .superpower-inside-rag-group {
   min-width: 0;
-  padding: var(--superpower-inside-rag-row-padding) 0;
+  padding: var(--superpower-inside-row-padding) 0;
 }
 
-.superpower-inside-rag-section-body > .superpower-inside-rag-group:first-child {
+.superpower-inside-rag-group:first-child {
   padding-top: 0;
-  border-top: 0;
 }
 
 .superpower-inside-rag-group-title {
-  margin-bottom: var(--superpower-inside-rag-row-padding);
+  margin-bottom: 4px;
   color: var(--text-normal);
   font-size: var(--superpower-inside-type-label);
   font-weight: var(--superpower-inside-weight-section);
-  line-height: 1.35;
+  line-height: 1.4;
+  text-wrap: balance;
 }
 
 .superpower-inside-rag-group-description {
-  margin-top: 3px;
-}
-.superpower-inside-rag-group > .setting-item {
-  margin: 0;
-  padding: var(--superpower-inside-rag-row-padding) 0;
-  border-top: 0;
-  border-right: 0;
-  border-bottom: 0;
-  border-left: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.superpower-inside-rag-row {
-  min-width: 0;
-  padding: var(--superpower-inside-rag-row-padding) 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-.superpower-inside-rag-status-grid {
-  display: block;
-}
-
-.superpower-inside-rag-status-grid > .superpower-inside-rag-row:first-child,
-.superpower-inside-rag-section-body > .superpower-inside-rag-row:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-
-.superpower-inside-rag-overview-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, var(--superpower-inside-value-column));
-  align-items: start;
-  gap: 16px;
-  min-width: 0;
-  padding-right: 0;
-  padding-left: 0;
-}
-
-.superpower-inside-rag-overview-status {
-  width: fit-content;
-  max-width: 100%;
-  font-size: var(--superpower-inside-type-label);
-  font-weight: var(--superpower-inside-weight-value);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.superpower-inside-rag-overview-status::before {
-  content: '';
-  display: inline-block;
-  vertical-align: middle;
-  inline-size: var(--superpower-inside-tone-mark);
-  block-size: var(--superpower-inside-tone-mark);
-  margin-inline-end: 6px;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-}
-
-.superpower-inside-rag-status-action {
-  margin-top: 0;
-  padding-bottom: var(--superpower-inside-rag-row-padding);
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  line-height: 1.4;
-}
-
-.superpower-inside-rag-primary-actions {
-  display: grid;
-  gap: 10px;
-  padding-top: var(--superpower-inside-rag-row-padding);
-}
-
-.superpower-inside-rag-primary-actions .superpower-inside-rag-controls-group button {
-  flex: 0 1 auto;
-  min-width: 150px;
-}
-
-.superpower-inside-rag-disclosure {
-  min-width: 0;
-}
-
-.superpower-inside-rag-section-body > .superpower-inside-rag-disclosure:first-child {
-  border-top: 0;
-}
-
-.superpower-inside-rag-workspace
-  .superpower-inside-rag-disclosure
-  > .superpower-inside-rag-disclosure-button {
-  appearance: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  min-height: 44px;
-  padding: var(--superpower-inside-rag-row-padding) 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  background-color: transparent;
-  color: var(--text-normal);
-  text-align: left;
-  box-shadow: none;
-}
-
-.superpower-inside-rag-workspace
-  .superpower-inside-rag-disclosure
-  > .superpower-inside-rag-disclosure-button:hover {
-  background: transparent;
-  color: var(--text-accent);
-}
-
-.superpower-inside-rag-workspace
-  .superpower-inside-rag-disclosure
-  > .superpower-inside-rag-disclosure-button:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: 2px;
-}
-
-.superpower-inside-rag-disclosure-copy {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.superpower-inside-rag-disclosure-title {
-  font-size: var(--superpower-inside-type-label);
-  font-weight: var(--superpower-inside-weight-label);
-  line-height: 1.35;
-}
-
-.superpower-inside-rag-disclosure-description {
   color: var(--text-muted);
   font-size: var(--superpower-inside-type-detail);
   font-weight: var(--superpower-inside-weight-detail);
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
-.superpower-inside-rag-disclosure-icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-  color: var(--text-muted);
-  transition:
-    transform var(--superpower-inside-motion-normal) var(--superpower-inside-motion-ease),
-    color var(--superpower-inside-motion-fast) var(--superpower-inside-motion-ease);
-}
-
-.superpower-inside-rag-workspace
-  .superpower-inside-rag-disclosure
-  > .superpower-inside-rag-disclosure-button:hover
-  .superpower-inside-rag-disclosure-icon {
-  transform: translateX(calc(-1 * var(--superpower-inside-motion-distance)));
-  color: var(--text-accent);
-}
-
-.superpower-inside-rag-disclosure.is-open
-  > .superpower-inside-rag-disclosure-button
-  .superpower-inside-rag-disclosure-icon {
-  transform: rotate(90deg);
-}
-
-.superpower-inside-rag-disclosure-content {
-  padding: 0 0 var(--superpower-inside-rag-row-padding);
-}
-
-.superpower-inside-rag-disclosure-content:not(.is-collapsed) {
-  animation: superpower-inside-reveal var(--superpower-inside-motion-normal)
-    var(--superpower-inside-motion-ease);
-}
-
-.superpower-inside-rag-disclosure-content.is-collapsed {
-  display: none;
-}
-.superpower-inside-rag-action-availability,
-.superpower-inside-rag-performance-summary,
-.superpower-inside-rag-guidance,
-.superpower-inside-rag-workspace .superpower-inside-model-description {
-  margin: 0;
-  padding: var(--superpower-inside-rag-row-padding) 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
   line-height: 1.45;
-}
-
-.superpower-inside-rag-local-embedding-note {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 9px;
-  align-items: flex-start;
-  margin: 0;
-  padding: var(--superpower-inside-rag-row-padding) 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-.superpower-inside-rag-action-availability {
-  color: var(--text-warning);
-}
-
-.superpower-inside-rag-action-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  margin-top: 0;
-}
-
-.superpower-inside-rag-action-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-
-.superpower-inside-rag-action-group-title {
-  padding: var(--superpower-inside-rag-row-padding) 0 6px;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  font-weight: 700;
-}
-
-.superpower-inside-rag-action-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-
-.superpower-inside-rag-action-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
-  gap: 16px;
-  align-items: center;
-}
-
-.superpower-inside-rag-action-copy {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-
-.superpower-inside-rag-action-label {
-  color: var(--text-normal);
-  font-size: var(--font-ui-small);
-  font-weight: 650;
-}
-
-.superpower-inside-rag-action-desc {
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  line-height: 1.4;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
-.superpower-inside-rag-action-row button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 132px;
-  min-height: 34px;
-  white-space: normal;
-}
-
-.superpower-inside-rag-action-row.is-danger button:not(:disabled) {
-  border-color: var(--text-error);
-  color: var(--text-error);
-}
-
-.superpower-inside-stats-grid,
 .superpower-inside-rag-file-type-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 0 12px;
+  gap: 0 24px;
+  margin-top: 4px;
+}
+
+.superpower-inside-rag-file-type-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 0;
+}
+
+.superpower-inside-rag-file-type-label {
+  min-width: 0;
+  color: var(--text-normal);
+  font-size: var(--superpower-inside-type-label);
+  overflow-wrap: anywhere;
+}
+
+.superpower-inside-rag-file-type-count {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-size: var(--superpower-inside-type-detail);
+  font-weight: var(--superpower-inside-weight-value);
+  font-variant-numeric: tabular-nums;
+}
+
+.superpower-inside-rag-recommendations {
   margin-top: 8px;
 }
 
-.superpower-inside-rag-metric,
-.superpower-inside-rag-file-type-row {
-  min-width: 0;
-  padding: var(--superpower-inside-rag-row-padding) 0;
+.superpower-inside-rag-recommendations-title {
+  margin-bottom: 2px;
+  color: var(--text-muted);
+  font-size: var(--superpower-inside-type-detail);
+  font-weight: var(--superpower-inside-weight-label);
 }
 
-.superpower-inside-rag-update-row,
 .superpower-inside-rag-recommendation-row {
-  padding: var(--superpower-inside-rag-row-padding) 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 6px 0;
 }
 
-@container superpower-inside-rag (max-width: 560px) {
-  .superpower-inside-rag-overview-row,
-  .superpower-inside-rag-action-row {
-    display: flex;
-    align-items: stretch;
-    flex-direction: column;
-  }
+.superpower-inside-rag-recommendation-body {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
 
-  .superpower-inside-rag-overview-actions,
-  .superpower-inside-rag-action-row button,
-  .superpower-inside-rag-primary-actions .superpower-inside-rag-controls-group button {
-    width: 100%;
-  }
+.superpower-inside-rag-recommendation-label {
+  color: var(--text-normal);
+  font-size: var(--superpower-inside-type-label);
+  overflow-wrap: anywhere;
+}
 
-  .superpower-inside-rag-workspace .setting-item {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 10px;
-  }
+.superpower-inside-rag-recommendation-reason {
+  color: var(--text-muted);
+  font-size: var(--superpower-inside-type-detail);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
 
-  .superpower-inside-rag-workspace
-    .setting-item:not(.superpower-inside-settings-block)
-    > .setting-item-control {
-    flex: 0 1 auto;
-    width: 100%;
+.superpower-inside-rag-empty-state {
+  padding: 4px 0;
+  color: var(--text-muted);
+  font-size: var(--superpower-inside-type-detail);
+  line-height: 1.45;
+}
+
+.superpower-inside-rag-primary-actions,
+.superpower-inside-rag-controls-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.superpower-inside-rag-controls-group button {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.superpower-inside-rag-search-quality-section .setting-item {
+  align-items: center;
+}
+
+.superpower-inside-mcp-path-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: start;
+  padding: var(--superpower-inside-row-padding) 0;
+}
+
+.superpower-inside-mcp-path-row label {
+  color: var(--text-normal);
+  font-size: var(--superpower-inside-type-label);
+  font-weight: var(--superpower-inside-weight-label);
+}
+
+.superpower-inside-mcp-path-row textarea {
+  width: 100%;
+  min-width: 0;
+}
+
+.superpower-inside-mcp-path-row > [role='status'] {
+  color: var(--text-muted);
+  font-size: var(--superpower-inside-type-detail);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.superpower-inside-mcp-path-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@container superpower-inside-settings (max-width: 520px) {
+  .superpower-inside-mcp-path-actions {
     justify-content: flex-start;
-  }
-
-  .superpower-inside-rag-workspace .setting-item-control select,
-  .superpower-inside-rag-workspace .setting-item-control input[type='text'],
-  .superpower-inside-rag-workspace .setting-item-control input[type='number'] {
-    width: 100%;
-    max-width: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .superpower-inside-rag-disclosure-icon {
-    transition: none;
-  }
-
-  .superpower-inside-rag-workspace
-    .superpower-inside-rag-disclosure
-    > .superpower-inside-rag-disclosure-button:hover
-    .superpower-inside-rag-disclosure-icon {
-    transform: none;
-  }
-
-  .superpower-inside-rag-disclosure-content:not(.is-collapsed) {
-    animation: none;
   }
 }
 
@@ -6984,31 +7100,6 @@ button.superpower-inside-prompt-danger-btn:disabled {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.superpower-inside-mcp-path-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
-  align-items: start;
-}
-
-.superpower-inside-mcp-path-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-@media (max-width: 640px) {
-  .superpower-inside-provider-model-controls,
-  .superpower-inside-mcp-path-row {
-    grid-template-columns: 1fr;
-  }
-
-  .superpower-inside-mcp-path-actions {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
 }
 
 /* 채팅 응답: 답변을 먼저 읽고 세부 정보는 탭에서 확인 */
@@ -7785,46 +7876,64 @@ button.superpower-inside-prompt-danger-btn:disabled {
   }
 }
 .superpower-inside-settings-save-state {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  justify-content: flex-end;
+  gap: 5px;
+  justify-content: flex-start;
   margin: 0;
   color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  font-weight: var(--font-normal);
-  text-align: end;
+  font-size: var(--superpower-inside-type-detail);
+  font-weight: var(--superpower-inside-weight-detail);
+  line-height: 1.4;
+  text-align: start;
 }
 
-.superpower-inside-settings-save-state[data-save-state='error'],
-.superpower-inside-settings-input-feedback {
-  color: var(--text-error);
+.superpower-inside-settings-save-state::before {
+  content: '';
+  display: inline-block;
+  flex: 0 0 auto;
+  inline-size: var(--superpower-inside-tone-mark);
+  block-size: var(--superpower-inside-tone-mark);
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+
+.superpower-inside-settings-save-state[data-save-state='saved']::before {
+  border-color: transparent;
+  background: var(--color-green, var(--text-success));
+}
+
+.superpower-inside-settings-save-state[data-save-state='error'] {
+  color: var(--superpower-inside-danger-text);
+}
+
+.superpower-inside-settings-save-state[data-save-state='error']::before {
+  border-color: transparent;
+  border-radius: 1px;
+  background: var(--color-red, var(--text-error));
+}
+
+.superpower-inside-settings-save-state button {
+  height: auto;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 5px;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--superpower-inside-weight-label);
+  line-height: 1.2;
+}
+
+.superpower-inside-settings-save-state button:hover {
+  background: var(--background-modifier-hover);
 }
 
 .superpower-inside-settings-root .has-input-feedback {
   flex-wrap: wrap;
-}
-
-.superpower-inside-settings-root .superpower-inside-provider-model-action-btn {
-  width: auto;
-  min-width: 30px;
-  gap: 6px;
-  padding-inline: 8px;
-}
-
-.superpower-inside-settings-root .superpower-inside-provider-model-checked {
-  flex-basis: 100%;
-  color: var(--text-muted);
-  font-size: var(--font-ui-small);
-}
-
-@container superpower-inside-settings (max-width: 520px) {
-  .superpower-inside-settings-root .setting-item-control input[type='password'] {
-    width: auto;
-    flex: 1 1 0;
-    min-width: 0;
-  }
 }
 
 .superpower-inside-settings-block {
@@ -7854,10 +7963,10 @@ button.superpower-inside-prompt-danger-btn:disabled {
 
 .superpower-inside-settings-prompt-preview {
   margin: 0;
-  padding: var(--superpower-inside-settings-row-padding)
-    var(--superpower-inside-settings-section-padding);
-  border-left: 2px solid var(--superpower-inside-settings-border);
-  background: var(--background-primary-alt);
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--background-secondary);
   color: var(--text-muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -7865,110 +7974,9 @@ button.superpower-inside-prompt-danger-btn:disabled {
   line-height: 1.65;
 }
 
-.superpower-inside-local-models {
-  margin: 0;
-}
-
-.superpower-inside-local-models-detail {
-  padding-block: var(--superpower-inside-row-padding);
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-.superpower-inside-local-models .setting-item.superpower-inside-local-model-row {
-  align-items: flex-start;
-  gap: 16px;
-  margin: 0;
-  padding: var(--superpower-inside-row-padding) 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.superpower-inside-settings-section-body
-  .setting-item.superpower-inside-local-model-row
-  > .setting-item-control {
-  flex: 0 0 auto;
-  align-self: flex-start;
-}
-
-.superpower-inside-local-model-status,
-.superpower-inside-local-model-amount {
-  margin-top: var(--superpower-inside-row-padding);
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  overflow-wrap: anywhere;
-}
-
-.superpower-inside-local-model-amount {
-  font-variant-numeric: tabular-nums;
-}
-
-.superpower-inside-local-model-error {
-  color: var(--text-error);
-}
-
-.superpower-inside-local-model-caution {
-  margin-bottom: var(--superpower-inside-row-padding);
-  color: var(--color-orange, var(--text-warning));
-  font-size: var(--font-ui-smaller);
-  overflow-wrap: anywhere;
-}
-
-.superpower-inside-local-model-progress {
-  display: block;
-  appearance: none;
-  width: 100%;
-  height: 4px;
-  margin-top: var(--superpower-inside-row-padding);
-  border: 0;
-  background: var(--background-modifier-border);
-  accent-color: var(--interactive-accent);
-}
-
-.superpower-inside-local-model-progress::-webkit-progress-bar {
-  background: var(--background-modifier-border);
-}
-
-.superpower-inside-local-model-progress::-webkit-progress-value {
-  background: var(--interactive-accent);
-}
-
-.superpower-inside-local-models [hidden] {
-  display: none;
-}
-
-@container superpower-inside-settings (max-width: 520px) {
-  .superpower-inside-settings-section-body .setting-item.superpower-inside-local-model-row {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-
-  .superpower-inside-settings-section-body
-    .setting-item.superpower-inside-local-model-row
-    > .setting-item-control {
-    width: 100%;
-    justify-content: flex-end;
-  }
-}
-
-.superpower-inside-settings-input-feedback {
-  flex-basis: 100%;
-  font-size: var(--font-ui-small);
-  overflow-wrap: anywhere;
-}
-
 .superpower-inside-settings-root input[aria-invalid='true'],
 .superpower-inside-settings-root textarea[aria-invalid='true'] {
   border-color: var(--text-error);
-}
-
-.superpower-inside-mcp-path-row label {
-  font-weight: var(--font-semibold);
 }
 
 .superpower-inside-settings-root button:focus-visible,
@@ -8485,79 +8493,21 @@ button.superpower-inside-prompt-danger-btn:disabled {
   color: var(--text-muted);
 }
 
-/* Provider picker and wire-format labels */
-.superpower-inside-provider-picker-desc {
-  margin: 0 0 var(--superpower-inside-row-padding);
-  color: var(--text-muted);
-  font-size: var(--font-ui-small);
-  line-height: 1.5;
-}
-
-.superpower-inside-provider-picker-grid {
-  width: 100%;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-}
-
-.superpower-inside-provider-picker-option {
-  align-content: start;
-  gap: 6px;
-  min-height: 72px;
-}
-
-.superpower-inside-provider-picker-heading {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  min-width: 0;
-}
-
-.superpower-inside-provider-picker-icon {
-  display: inline-flex;
-  color: var(--text-muted);
-}
-
-.superpower-inside-provider-picker-detail {
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  line-height: 1.4;
-  overflow: visible;
-  text-overflow: clip;
-  white-space: normal;
-}
-
-.superpower-inside-provider-picker-badge,
+/* Wire-format labels */
 .superpower-inside-provider-model-format {
   display: inline-flex;
   align-items: center;
+  flex: none;
   min-height: 18px;
+  margin-left: 2px;
   padding: 1px 6px;
   border: 1px solid var(--background-modifier-border);
-  border-radius: 999px;
+  border-radius: 4px;
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
   font-weight: var(--superpower-inside-weight-value);
   line-height: 1.2;
   white-space: nowrap;
-  flex: none;
-}
-
-.superpower-inside-provider-picker-badge.is-recommended {
-  border-color: var(--interactive-accent);
-  color: var(--text-accent);
-}
-
-.superpower-inside-provider-picker-badge.is-legacy {
-  border-style: dashed;
-}
-
-.superpower-inside-provider-model-format {
-  flex: none;
-  margin-left: 2px;
-}
-
-.superpower-inside-provider-picker-heading .superpower-inside-provider-strategy-name {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 /* 채팅·검색·설정이 같은 관측값과 펼침 DOM을 공유합니다. */

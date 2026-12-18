@@ -27,27 +27,6 @@ function createControlsHarness(overrides: {
     getStatus: () => { state: string; indexedDocuments: number };
   } | null;
 } = {}) {
-  const clicks = new Map<string, () => void>();
-  const buttons = new Map<string, { disabled: boolean }>();
-  const container = {
-    setText: () => undefined,
-    createDiv: () => container,
-    createEl: (
-      _tag: string,
-      options: { text: string },
-      setup: (button: unknown) => void,
-    ) => {
-      const button = {
-        disabled: false,
-        title: '',
-        addEventListener: (_event: string, listener: () => void) =>
-          clicks.set(options.text, listener),
-      };
-      buttons.set(options.text, button);
-      setup(button);
-      return button;
-    },
-  };
   const service = overrides.service === undefined
     ? {
         rebuild: vi.fn(() => Promise.resolve()),
@@ -70,21 +49,33 @@ function createControlsHarness(overrides: {
   };
   const tab = new SuperpowerInsideSettingTab({} as never, plugin as never);
   const access = tab as unknown as {
-    buildControlsSection(element: unknown): void;
+    runReindexAll(button: unknown): void;
+    updateRagControlStates(): void;
     getRagStatus(): Promise<unknown>;
+    reindexAllButton: unknown;
+    ragStatusBand: unknown;
   };
-  return { container, clicks, buttons, service, plugin, tab, access };
+  const createButton = () => ({
+    disabled: false,
+    title: '',
+    textContent: t('settingsAuto169'),
+    addClass: () => undefined,
+    removeClass: () => undefined,
+    setText: (_text: string) => undefined,
+  });
+  return { service, plugin, tab, access, createButton };
 }
 
 describe('lexical 색인 제어', () => {
   it('전체 재인덱싱 버튼은 lexical 서비스의 rebuild를 호출하고 결과를 보고한다', async () => {
     feedback.mockClear();
     const harness = createControlsHarness();
-    harness.access.buildControlsSection(harness.container);
-    await Promise.resolve();
-    const label = t('settingsAuto169');
-    expect(harness.buttons.get(label)?.disabled).toBe(false);
-    harness.clicks.get(label)?.();
+    const button = harness.createButton();
+    harness.access.reindexAllButton = button;
+    harness.access.ragStatusBand = null;
+    harness.access.updateRagControlStates();
+    expect(button.disabled).toBe(false);
+    harness.access.runReindexAll(button);
     const result = await (feedback.mock.results[0]?.value as Promise<ActionFeedbackResult>);
     expect(harness.service?.rebuild).toHaveBeenCalledOnce();
     expect(result?.status).toBe('success');
@@ -93,11 +84,13 @@ describe('lexical 색인 제어', () => {
   it('색인 중에는 재인덱싱 버튼을 비활성화하고 rebuild를 호출하지 않는다', async () => {
     feedback.mockClear();
     const harness = createControlsHarness({ isRagIndexing: () => true });
-    harness.access.buildControlsSection(harness.container);
-    await Promise.resolve();
-    const label = t('settingsAuto169');
-    expect(harness.buttons.get(label)?.disabled).toBe(true);
-    harness.clicks.get(label)?.();
+    const button = harness.createButton();
+    harness.access.reindexAllButton = button;
+    harness.access.ragStatusBand = null;
+    harness.access.updateRagControlStates();
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe(t('ragAutoUpdateAlreadyRunning'));
+    harness.access.runReindexAll(button);
     const result = await (feedback.mock.results[0]?.value as Promise<ActionFeedbackResult>);
     expect(harness.service?.rebuild).not.toHaveBeenCalled();
     expect(result?.status).toBe('noop');

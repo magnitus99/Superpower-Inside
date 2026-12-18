@@ -1,6 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
 const root = resolve(__dirname, '..');
@@ -9,76 +8,507 @@ const settingsSource = readFileSync(resolve(root, 'src/settings.ts'), 'utf8');
 const mainSource = readFileSync(resolve(root, 'main.ts'), 'utf8');
 const logViewPath = resolve(root, 'src/logs/view.ts');
 
-describe('설정 화면 리디자인 구조', () => {
-  it('채팅·임베딩 모델 제거 버튼을 저장과 확인을 수행하는 동작에 연결한다', () => {
-    const start = settingsSource.indexOf('private buildProviderProfileModelSection(');
-    const end = settingsSource.indexOf('private openProviderModelImportModal(', start);
-    const source = settingsSource.slice(start, end);
+const method = (start: string, end: string): string => {
+  const startIndex = settingsSource.indexOf(start);
+  if (startIndex < 0) return '';
+  const endIndex = settingsSource.indexOf(end, startIndex + start.length);
+  return settingsSource.slice(startIndex, endIndex < 0 ? undefined : endIndex);
+};
+
+describe('설정 화면 Quiet Ledger 계약', () => {
+  it('공통 토큰은 24/16/8 간격과 상태 헤드라인·오류 텍스트 혼합 토큰을 사용한다', () => {
+    expect(styles).toMatch(/--superpower-inside-section-gap:\s*24px/);
+    expect(styles).toMatch(/--superpower-inside-section-padding:\s*16px/);
+    expect(styles).toMatch(/--superpower-inside-row-padding:\s*8px/);
+    expect(styles).toMatch(/--superpower-inside-surface-radius:\s*8px/);
+    expect(styles).toContain('--superpower-inside-type-status: var(--font-ui-medium);');
+    expect(styles).toContain(
+      '--superpower-inside-danger-text: color-mix(in oklch, var(--text-error) 80%, var(--text-normal));',
+    );
+    expect(styles).not.toContain('--superpower-inside-rag-section-gap');
+  });
+
+  it('설정 루트는 패널 콘텐츠 폭을 컨테이너로 삼고 520px에서 한 열로 전환한다', () => {
+    expect(styles).toMatch(
+      /\.superpower-inside-settings-root\s*\{[^}]*container-type:\s*inline-size;[^}]*container-name:\s*superpower-inside-settings/s,
+    );
+    expect(styles).toContain('@container superpower-inside-settings (max-width: 520px)');
+    expect(styles).not.toContain('@container superpower-inside-rag');
+    expect(styles).toContain('--superpower-inside-value-column: 260px');
+  });
+
+  it('최상위 섹션과 상태 밴드는 한 경계만 두고 카드 테두리를 만들지 않는다', () => {
+    expect(styles).toMatch(
+      /\.superpower-inside-settings-section\s*\{[^}]*border:\s*0;[^}]*background:\s*transparent/s,
+    );
+    expect(styles).toMatch(
+      /\.superpower-inside-settings-band\s*\{[^}]*border-bottom:\s*1px solid var\(--background-modifier-border\)/s,
+    );
+    expect(styles).toMatch(
+      /\.superpower-inside-provider-profile-content\s*\{[^}]*border:\s*0;[^}]*background:\s*var\(--background-secondary\)/s,
+    );
+    expect(settingsSource).toContain('private createSettingsStatusBand(');
+  });
+
+  it('수평 탭은 글자를 줄이지 않고 바 안에서만 스크롤하며 선택된 탭만 밑줄로 표시한다', () => {
+    expect(styles).toMatch(
+      /\.superpower-inside-settings-tabs\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*border:\s*0;[^}]*overflow-x:\s*auto;/s,
+    );
+    expect(styles).toMatch(
+      /\.superpower-inside-settings-tab\.is-active::after\s*\{[^}]*background:\s*var\(--interactive-accent\)/s,
+    );
+    expect(styles).toMatch(
+      /\.superpower-inside-settings-tab:focus-visible\s*\{[^}]*outline-offset:\s*-2px/s,
+    );
+    expect(settingsSource).toContain(
+      "button.scrollIntoView({ block: 'nearest', inline: 'nearest' })",
+    );
+  });
+
+  it('주 행동은 잉크 반전을 쓰고 강조색은 선택·포커스·활성 탭에 남긴다', () => {
+    expect(styles).toMatch(
+      /button\.mod-cta\s*\{[^}]*background:\s*var\(--text-normal\);[^}]*color:\s*var\(--background-primary\)/s,
+    );
+    expect(styles).toMatch(
+      /button\.mod-cta:hover:not\(:disabled\)\s*\{[^}]*background:\s*color-mix/s,
+    );
+    expect(styles).toContain('.superpower-inside-settings-root button:focus-visible');
+  });
+
+  it('상태 마크는 원·채운 원·마름모·정사각형으로 구분하고 문구 색은 읽기 쉬운 본문색을 유지한다', () => {
+    expect(styles).toMatch(
+      /\.superpower-inside-settings-status-state::before[\s\S]*border:\s*1\.5px solid currentColor;/,
+    );
+    expect(styles).toMatch(
+      /\.is-warning \.superpower-inside-settings-status-state::before[\s\S]*transform:\s*rotate\(45deg\)/,
+    );
+    expect(styles).toMatch(
+      /\.is-danger \.superpower-inside-settings-status-state::before[\s\S]*border-radius:\s*1px/,
+    );
+    expect(styles).toMatch(
+      /\.superpower-inside-settings-status-state\s*\{[^}]*color:\s*var\(--text-normal\)/s,
+    );
+  });
+
+  it('설정 행과 펼침 영역은 값 축·줄바꿈·최소 높이를 공통으로 사용한다', () => {
+    expect(styles).toContain('flex: 0 1 var(--superpower-inside-value-column);');
+    expect(styles).toMatch(
+      /\.superpower-inside-settings-status-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) minmax\(0,\s*var\(--superpower-inside-value-column\)\)/s,
+    );
+    expect(styles).toMatch(
+      /\.superpower-inside-settings-disclosure-button\s*\{[^}]*white-space:\s*normal/s,
+    );
+    expect(styles).toMatch(
+      /\.superpower-inside-provider-disclosure > \.superpower-inside-settings-disclosure-button\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) 140px 96px 16px/s,
+    );
+  });
+
+  it('연결 행은 좁은 폭에서 이름과 한도·상태를 두 줄로 재배치한다', () => {
+    expect(styles).toContain("'main main chevron'");
+    expect(styles).toContain("'quota state chevron'");
+    expect(styles).toMatch(
+      /\.superpower-inside-provider-disclosure \.superpower-inside-provider-quota\s*\{[^}]*grid-area:\s*quota/s,
+    );
+  });
+
+  it('settings.ts는 범용 섹션·아이콘·헤더 액션·상태 밴드·펼침 helper를 제공한다', () => {
+    expect(settingsSource).toContain('private createSettingsSection(');
+    expect(settingsSource).toContain('private createSettingsStatusBand(');
+    expect(settingsSource).toContain('private createSettingsStatusRow(');
+    expect(settingsSource).toContain('private createSettingsDisclosure(');
+    expect(settingsSource).toContain('icon?: string;');
+    expect(settingsSource).toContain(
+      'action?: { label: string; icon: string; onClick: () => void };',
+    );
+    expect(settingsSource).toContain('superpower-inside-settings-section-icon');
+    expect(settingsSource).toContain('superpower-inside-settings-section-action');
+    expect(settingsSource).toContain('superpower-inside-settings-band-headline');
+    expect(settingsSource).toContain('superpower-inside-settings-band-reason');
+    expect(settingsSource).toContain("'aria-expanded': 'false'");
+    expect(settingsSource).toContain("setIcon(icon, 'chevron-right')");
+  });
+
+  it('General 탭은 상태 → 기본 설정 → 진단 → 고급 및 복구 순서로 읽힌다', () => {
+    const source = method('private buildGeneralTab(', 'private buildGeneralStatusSection');
+    const order = [
+      'buildGeneralStatusSection',
+      'buildGeneralBasicsSection',
+      'buildChatTraceSection',
+      'buildGeneralAdvancedSection',
+    ].map((name) => source.indexOf(name));
+    expect(order.every((position) => position >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(method('private buildGeneralBasicsSection(', 'private buildChatTraceSection')).toContain(
+      "icon: 'sliders-horizontal'",
+    );
+    expect(method('private buildChatTraceSection(', 'private buildGeneralAdvancedSection')).toContain(
+      "icon: 'bug'",
+    );
+    expect(
+      method('private buildGeneralAdvancedSection(', 'private buildPluginDataResetSection'),
+    ).toContain("icon: 'wrench'");
+  });
+
+  it('General 상태는 첫 attention만 primary action으로 표시하고 준비 중에는 검색 탭으로 안내한다', () => {
+    const source = method('private renderGeneralStatus(', 'private buildGeneralBasicsSection');
+    expect(source).toContain('const primaryAttention = snapshot.attentionItems[0]');
+    expect(source).toContain('createSettingsStatusBand');
+    expect(source).toContain("snapshot.retrievalReadiness === 'preparing'");
+    expect(source).toContain("t('chatReadinessRagIndexing')");
+    expect(source).toContain("label: t('tabRag')");
+    expect(source).toContain("icon: 'scan-search'");
+    expect(source).toContain("this.switchTab('rag')");
+    expect(source).not.toContain('for (const item of snapshot.attentionItems)');
+    expect(source.indexOf('const primaryAttention')).toBeLessThan(
+      source.indexOf("t('chatReadinessRagIndexing')"),
+    );
+  });
+
+  it('General 상태는 같은 snapshot의 heartbeat에서 재렌더하지 않고 reset 시 signature를 지운다', () => {
+    const renderSource = method('private renderGeneralStatus(', 'private buildGeneralBasicsSection');
+    const helperSource = method('private getGeneralStatusSignature(', 'private ');
+    const resetSource = method('private resetRagDomReferences(', 'display(): void');
+    expect(renderSource).toContain('this.getGeneralStatusSignature(snapshot)');
+    expect(renderSource).toContain('this.generalStatusSignature === signature');
+    expect(renderSource).toContain('this.generalStatusSignature = signature');
+    expect(helperSource).toContain('attentionItems');
+    expect(helperSource).toContain('metrics');
+    expect(helperSource).toContain('retrievalReadiness');
+    expect(helperSource).not.toContain('providerRows');
+    expect(resetSource).toContain('this.generalStatusSignature = null');
+  });
+
+  it('General 기본 설정은 언어·기본 모델·업데이트 알림만 두고 중복 설명을 표시하지 않는다', () => {
+    const source = method('private buildGeneralBasicsSection', 'private buildChatTraceSection');
+    expect(source).toContain("t('language')");
+    expect(source).toContain("t('defaultModel')");
+    expect(source).toContain("t('settingsUpdateNoticeLabel')");
+    expect(source).toContain('noticeEnabled');
+    expect(source).not.toContain("t('generalBasicsDesc')");
+    expect(source).not.toContain("t('languageDesc')");
+    expect(source).not.toContain("t('defaultModelDesc')");
+  });
+
+  it('General 진단·고급·초기화는 점진 공개와 확인 단계를 유지한다', () => {
+    const source = method('private buildChatTraceSection(', 'private async handlePluginDataReset');
+    expect(source).toContain("'general-diagnostics'");
+    expect(source).toContain("'general-auto-save-details'");
+    expect(source).toContain("'general-danger-zone'");
+    expect(source).toContain('pluginDataResetWarning');
+    expect(settingsSource).toContain('handlePluginDataReset(button)');
+    expect(settingsSource).toContain(
+      "confirmWithModal(this.app, t('pluginDataResetSecondConfirm'))",
+    );
+  });
+
+  it('General 상태는 refresh bus에서 전체 탭 대신 상태 밴드만 갱신한다', () => {
+    const renderSource = method(
+      'private renderSettingsView(',
+      'private unregisterRefreshBusSubscriptions',
+    );
+    const refreshSource = method(
+      'private refreshGeneralStatusSection(',
+      'private repopulateDefaultModelDropdown',
+    );
+    for (const domain of ['rag', 'models', 'mcp']) {
+      const start = renderSource.indexOf(`bus.on('${domain}'`);
+      const next = renderSource.indexOf('bus.on(', start + 1);
+      const callback = renderSource.slice(start, next < 0 ? undefined : next);
+      expect(callback).toContain('this.refreshGeneralStatusSection()');
+    }
+    expect(refreshSource).toContain('this.generalStatusBody');
+    expect(refreshSource).toContain('statusBody.isConnected');
+    expect(refreshSource).not.toContain('this.buildGeneralTab');
+  });
+
+  it('채팅 탭은 상태 → 응답 기본값 → 대화 저장 → 도구 사용 → 고급 순서로 읽힌다', () => {
+    const source = method('private buildChatTab(', 'private buildChatStatusSection');
+    const order = [
+      'buildChatStatusSection',
+      'buildChatPromptSection',
+      'buildChatStorageSection',
+      'buildChatToolsSection',
+    ].map((name) => source.indexOf(name));
+    expect(order.every((position) => position >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(source).toContain("'chat-advanced'");
+    expect(source).toContain('superpower-inside-chat-settings-workspace');
+  });
+
+  it('채팅 상태 밴드는 저장된 기본 모델의 실제 사용 가능 여부를 점검하고 누락 시 연결로 안내한다', () => {
+    const source = method('private renderChatStatus(', 'private buildChatPromptSection');
+    expect(source).toContain('resolveChatModelPlan');
+    expect(source).toContain('modelPlan.selectedModel');
+    expect(source).toContain('this.plugin.settings.chat.defaultModel');
+    expect(source).toContain('createSettingsStatusBand');
+    expect(source).toContain("t('chatReadinessModelMissing')");
+    expect(source).toContain("t('chatReadinessModelMissingDetail')");
+    expect(source).toContain("this.switchTab('providers')");
+    expect(source).toContain("t('settingsStatusDetails')");
+  });
+
+  it('채팅 프리셋·저장 지연·도구 세부 설정은 공통 disclosure로 점진 공개한다', () => {
+    const source = method('private buildChatStatusSection', 'private buildMCPTab');
+    expect(source).toContain('createSettingsStatusRow');
+    expect(source).toContain("'chat-prompt-shortcuts'");
+    expect(source).toContain("'chat-storage-details'");
+    expect(source).toContain("'chat-tool-details'");
+    expect(source).toContain('createSettingsNotice');
+    expect(source).toContain("value === 'always-auto'");
+    expect(source).toContain('openPromptLibraryModal');
+    expect(source).toContain('autoSaveDebounceMs');
+    expect(source).toContain('mcpMentionOnly');
+    expect(styles).toMatch(
+      /\.superpower-inside-chat-preset-row > \.superpower-inside-settings-disclosure-content\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/s,
+    );
+  });
+
+  it('빠른 시작은 이름으로 미리보기를 펼치고 적용 행동과 초기화 영역을 구분한다', () => {
+    const source = method('private buildChatPromptSection(', 'private applyChatPromptPreset');
+    expect(source).toContain('getChatPromptPresets().entries()');
+    expect(source).toContain("className: 'superpower-inside-chat-preset-row'");
+    expect(source).toContain("t('settingsPresetPreview') + ': ' + preset.label");
+    expect(source).toContain('preview.content.before(button)');
+    expect(source).toContain("'chat-prompt-reset'");
+    expect(source).toContain("confirmWithModal(this.app, t('settingsResetPromptConfirm'))");
+    expect(source).toContain('.addTextArea((text) =>');
+  });
+
+  it('MCP 탭은 상태 밴드 → 서버 → 환경 순서로 읽고 서버 추가·편집·삭제 아이콘을 사용한다', () => {
+    const source = method('private buildMCPTab(', 'private buildDetailedMcpError');
+    expect(source).toContain('superpower-inside-mcp-status');
+    expect(source).toContain("icon: 'server'");
+    expect(source).toContain("icon: 'terminal'");
+    expect(source).toContain("'mcp-environment-details'");
+    expect(source).toContain("setIcon(addServerIcon, 'plus')");
+    expect(source).toContain(".setIcon('pencil')");
+    expect(source).toContain(".setIcon('trash-2')");
+    expect(source).toContain("text: t('settingsMcpJsonFormatHelp')");
+    expect(source).toContain(
+      "'superpower-inside-mcp-json-format-help superpower-inside-mcp-lint-status'",
+    );
+    expect(source).not.toContain("t('mcpServersSectionDesc')");
+    expect(source).not.toContain('superpower-inside-mcp-collapsible-header');
+    const positions = [
+      'superpower-inside-mcp-status',
+      "t('mcpServersSectionTitle')",
+      "t('mcpEnvironmentSectionTitle')",
+    ].map((text) => source.indexOf(text));
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  });
+
+  it('MCP 상태 밴드는 하나의 재연결 행동과 보이는 비활성 사유를 제공한다', () => {
+    const source = method('private renderMCPStatus(', 'private unregisterMcpStatusEvent');
+    expect(source).toContain('createSettingsStatusBand');
+    expect(source).toContain('new RefreshAction');
+    expect(source).toContain("setIcon(refreshIcon, 'refresh-cw')");
+    expect(source).toContain("t('mcpReconnect')");
+    expect(source).toContain('band.reasonEl.setText(disabledReason)');
+    expect(source).toContain('createSettingsStatusRow');
+    expect(source).not.toContain('superpower-inside-mcp-status-box');
+    expect(source).not.toContain('superpower-inside-mcp-status-dot');
+  });
+
+  it('고급 응답 설정은 플러그인 인식 경고·토글·한계 안내를 공통 섹션과 notice로 표현한다', () => {
+    const source = method('private buildAdvancedTab(', 'private buildProviderStatusSection');
+    expect(source).toContain('superpower-inside-advanced-settings-workspace');
+    expect(source).toContain("icon: 'puzzle'");
+    expect(source).toContain('shouldShowPluginAwareContext7Warning');
+    expect(source.match(/createSettingsNotice/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(source).toContain('pluginAwareGenerationLimitNotice');
+    expect(source).not.toContain('createSettingsStatusRow');
+    expect(source).not.toContain('superpower-inside-settings-help');
+  });
+
+  it('RAG 탭은 상태 밴드 → 검색 설정 → 검색 품질 순서로 공통 섹션을 사용한다', () => {
+    const source = method('private buildRAGTab(', 'private buildRagStatusPanel');
+    const order = [
+      'buildRagStatusPanel',
+      'buildRagFoundationSection',
+      'buildSearchQualitySection',
+    ].map((name) => source.indexOf(name));
+    expect(source).toContain('superpower-inside-rag-workspace');
+    expect(order.every((position) => position >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(source).not.toContain('superpower-inside-rag-dashboard');
+  });
+
+  it('RAG 상태 밴드는 lexical 스냅샷·공유 readiness·문서 수·재인덱싱 버튼을 쓴다', () => {
+    const source = method('private buildRagStatusPanel(', 'private runReindexAll');
+    expect(source).toContain('createSettingsStatusBand');
+    expect(source).toContain("t('settingsAuto169')");
+    expect(source).toContain("icon: 'refresh-cw'");
+    expect(source).toContain('this.reindexAllButton = band.actionButton');
+    const renderSource = method('private renderRagStatusBody(', 'private runReindexAll');
+    expect(renderSource).toContain('this.plugin.getLexicalIndexService?.()?.getStatus()');
+    expect(renderSource).toContain('this.plugin.getRetrievalReadiness()');
+    expect(renderSource).toContain("t('ragOverviewReady')");
+    expect(renderSource).toContain("t('chatReadinessRagNotReady')");
+    expect(renderSource).toContain("t('chatReadinessRagIndexing')");
+    expect(renderSource).toContain('band.headline.setText');
+    expect(renderSource).toContain('band.meta.setText');
+    expect(renderSource).toContain('setSettingsBandTone');
+    expect(renderSource).not.toContain('resolveProviderModelRef(');
+  });
+
+  it('RAG 재인덱싱은 lexical 서비스만 재구축하고 상태 갱신에서 버튼 DOM을 유지한다', () => {
+    const source = method('private runReindexAll(', 'private updateRagControlStates');
+    expect(source).toContain('runActionWithFeedback');
+    expect(source).toContain('service.rebuild()');
+    expect(source).toContain('this.plugin.isRagIndexing()');
+    expect(source).toContain("t('settingsAuto170')");
+    expect(source).toContain('this.updateRagStats()');
+    const controls = method('private updateRagControlStates(', 'private async getRagStatus');
+    expect(controls).toContain('button.disabled = indexing || !hasIndexer');
+    expect(controls).toContain('reasonEl.setText(reason)');
+    expect(controls).toContain('reasonEl.hidden = !reason');
+    expect(method('private resetRagDomReferences(', 'display(): void')).toContain(
+      'this.reindexAllButton = null',
+    );
+    expect(settingsSource).not.toContain('private buildControlsSection(');
+  });
+
+  it('RAG 갱신은 현재 연결된 상태 밴드만 갱신하고 IndexedDB 통계를 다시 읽지 않는다', () => {
+    const updateSource = method(
+      'private updateRagIndexingProgress(',
+      'private buildExcludeListSetting',
+    );
+    const subscriptionSource = method("bus.on('rag', (result) => {", '\n        }),');
+    expect(updateSource).toContain('this.renderRagStatusBody()');
+    expect(updateSource).toContain('this.updateRagControlStates()');
+    expect(updateSource).not.toContain('this.getRagStatus()');
+    expect(updateSource).not.toContain('ragStatusTimestamp');
+    expect(subscriptionSource).toContain('this.updateRagIndexingProgress()');
+    expect(settingsSource).not.toContain('ragStatusTimestamp');
+  });
+
+  it('검색 설정은 제외 편집 다음에 대상 파일 형식을 두고 최소 점수 기본값을 아이콘 버튼으로 되돌린다', () => {
+    const foundation = method('private buildRagFoundationSection(', 'private buildRagStatusPanel');
+    expect(foundation).toMatch(/buildExcludeOptionsSection[\s\S]*buildTargetFileTypesSection/);
+    expect(settingsSource).toContain('currentRevision !== revision');
+    expect(settingsSource).toContain('isExcludedPathRust(file.path, [path]) === true');
+    const quality = method('private buildSearchQualitySection(', 'private buildChatTab');
+    expect(quality).toContain("t('searchQualityDefault'");
+    expect(quality).toContain('DEFAULT_SEARCH_QUALITY.minScore');
+    expect(quality).toContain("button.setIcon('rotate-ccw')");
+    expect(quality).toContain("button.extraSettingsEl.addClass('superpower-inside-icon-button')");
+    expect(quality).toContain('minScoreInputEl.value = String(DEFAULT_SEARCH_QUALITY.minScore)');
+    expect(quality).not.toContain('enableBM25');
+    expect(quality).not.toContain('bm25Weight');
+  });
+
+  it('검색 대상 파일 형식·제외 추천·빈 상태는 공통 토큰으로 표시한다', () => {
+    expect(settingsSource).toContain('private buildTargetFileTypesSection(');
+    expect(styles).toContain('.superpower-inside-rag-file-type-grid');
+    expect(styles).toContain('.superpower-inside-rag-recommendation-row');
+    expect(styles).toContain('.superpower-inside-rag-empty-state');
+  });
+
+  it('Providers 탭은 상태 밴드 → 연결 목록 → 한도 조회 순서로 읽는다', () => {
+    const source = method('private buildProvidersTab(', 'private buildRAGTab');
+    expect(source).toContain('superpower-inside-provider-workspace');
+    expect(source.indexOf('buildProviderStatusSection')).toBeLessThan(
+      source.indexOf('buildProviderConnectionsSection'),
+    );
+    expect(source.indexOf('buildProviderConnectionsSection')).toBeLessThan(
+      source.indexOf('buildProviderQuotaSection'),
+    );
+  });
+
+  it('Providers 상태 밴드는 주의 항목을 우선 표시하고 연결 추가를 헤더 아이콘으로 유지한다', () => {
+    const source = method(
+      'private buildProviderStatusSection(',
+      'private buildProviderConnectionsSection',
+    );
+    expect(source).toContain('createSettingsStatusBand');
+    expect(source).toContain('const firstAttention = profiles.find');
+    expect(source).toContain("t('providerContinueSetup')");
+    expect(source).toContain("icon: 'arrow-right'");
+    expect(source).toContain('openProviderPicker');
+    expect(source).not.toContain('createSettingsActionRow');
+    expect(source).not.toContain('superpower-inside-provider-summary-bar');
+  });
+
+  it('연결 목록은 헤더 아이콘 액션과 한 번에 하나만 펼치는 disclosure를 사용한다', () => {
+    const section = method(
+      'private buildProviderConnectionsSection(',
+      'private buildProviderProfileDisclosure',
+    );
+    expect(section).toContain("icon: 'plug'");
+    expect(section).toContain("icon: 'plus'");
+    expect(section).toContain('openProviderPicker');
+    const card = method(
+      'private buildProviderProfileDisclosure(',
+      'private buildProviderConnectionSettings',
+    );
+    expect(card).toContain('createSettingsDisclosure');
+    expect(card).toContain('this.expandedProviderProfileId === profile.id ? null : profile.id');
+    expect(card).toContain('this.refreshProviderProfileDisclosures(containerEl)');
+    expect(card).toContain('superpower-inside-provider-title-name');
+    expect(card).toContain('superpower-inside-provider-quota');
+    expect(card).toContain('superpower-inside-provider-disclosure-status');
+    expect(card).not.toContain('superpower-inside-provider-detail-context');
+    expect(card).not.toContain("t('providerDetailContextLabel')");
+    expect(card).not.toContain('superpower-inside-provider-shell');
+  });
+
+  it('Provider 연결 설정은 중복 설명 없이 키 마스킹·표시 토글·보안 안내를 유지한다', () => {
+    const source = method(
+      'private buildProviderConnectionSettings(',
+      'private renderProviderProfileAttention',
+    );
+    expect(source).toContain("text.inputEl.type = 'password'");
+    expect(source).toContain('this.appendProviderKeyStateNotice(group, profile)');
+    expect(source).toContain("t('securityWarning')");
+    expect(source).toContain("button.setIcon('eye').setTooltip(showLabel)");
+    expect(source).toContain("t('providerBaseUrl')");
+    expect(source).not.toContain("t('providerOllamaApiKeyDesc')");
+    expect(source).not.toContain("t('geminiAuthModeDesc')");
+    expect(source).not.toContain("t('providerOpenCodePlanDesc')");
+  });
+
+  it('Provider 모델 관리는 수동 ID 추가와 원격 가져오기 버튼을 분리하고 아이콘으로 테스트·제거한다', () => {
+    const source = method(
+      'private buildProviderProfileModelSection(',
+      'private openProviderModelImportModal',
+    );
+    expect(source).toContain('superpower-inside-provider-model-fetch-btn');
+    expect(source).toContain("setIcon(fetchButton, 'download')");
+    expect(source).toContain('superpower-inside-provider-model-add-row');
+    expect(source).toContain('addButton.disabled = !input.value.trim()');
+    expect(source).toContain("setIcon(verifyButton, 'sparkles')");
+    expect(source).toContain("setIcon(removeButton, 'x')");
     expect(source).toContain("removeButton.addEventListener('click'");
     expect(source).toContain('this.removeProviderProfileModel(profile, model.id, removeButton)');
-  });
-  it('YAML 제외 영역에서 토글 명령의 현재 핫키와 기본 설정 화면 진입을 제공한다', () => {
-    const start = settingsSource.indexOf('private buildFrontmatterExclusions(');
-    const end = settingsSource.indexOf('private buildSearchQualitySection(', start);
-    const source = settingsSource.slice(start, end);
-    expect(source).toContain('getDocumentExclusionHotkeyLabel');
-    expect(source).toContain('openDocumentExclusionHotkeys');
-    expect(source).toContain("t('documentExclusionHotkeyUnset')");
-    expect(source).toContain("t('documentExclusionHotkeyUnavailable')");
-    expect(source).not.toContain('saveSettings(');
-    expect(mainSource).toContain('id: TOGGLE_DOCUMENT_EXCLUSION_COMMAND_ID');
-    expect(mainSource).toContain('toggleDocumentExclusion(this.app, file)');
-    expect(mainSource).toContain("if (!file || file.extension !== 'md') return false;");
-    const commandStart = mainSource.indexOf('id: TOGGLE_DOCUMENT_EXCLUSION_COMMAND_ID');
-    const commandEnd = mainSource.indexOf("id: 'open-ai-chat'", commandStart);
-    expect(mainSource.slice(commandStart, commandEnd)).not.toContain('hotkeys:');
-  });
-  it('YAML 제외 문서 목록은 읽기 전용이고 문서 변경 시 새로고침한다', () => {
-    const start = settingsSource.indexOf('private buildFrontmatterExclusions(');
-    const end = settingsSource.indexOf('private buildSearchQualitySection(', start);
-    const source = settingsSource.slice(start, end);
-    expect(source).toContain('getFrontmatterExcludedFiles');
-    expect(source).toContain("'aria-live': 'polite'");
-    expect(source).not.toContain('removeButton');
-    expect(source).not.toContain('.modify(');
-    for (const event of ['create', 'modify', 'delete', 'rename'])
-      expect(source).toContain(`this.app.vault.on('${event}', render)`);
-    expect(source).toContain('this.app.vault.offref(ref)');
-    expect(settingsSource).toContain('this.frontmatterExclusionRenderer?.()');
-  });
-  it('공통 섹션 제목은 Obsidian heading을 쓰고 저장 상태는 화면 제목 옆에 둔다', () => {
-    const start = settingsSource.indexOf('private createSettingsSection(');
-    const end = settingsSource.indexOf('private createSettingsStatusRow(', start);
-    const section = settingsSource.slice(start, end);
-    expect(section).toContain('new Setting(header)');
-    expect(section).toContain('.setHeading()');
-    expect(section).toContain("setAttribute('aria-level', '3')");
-    expect(section).not.toContain('copy.createDiv(');
-    expect(settingsSource).toContain('this.saveStateEl = heading.controlEl.createDiv(');
+    expect(source).not.toContain('settingsLastChecked');
+    expect(source).toContain('getProviderConnectionSetupWarning(profile)');
+    const composerSource = source.slice(
+      source.indexOf('superpower-inside-provider-model-add-row'),
+      source.indexOf('superpower-inside-settings-model-list'),
+    );
+    expect(composerSource).not.toContain('fetchProviderModelsForStrategy');
   });
 
-  it('수평 탭은 Obsidian 기본 버튼의 그림자와 둥근 테두리를 제거한다', () => {
+  it('Provider 모델 가져오기는 체크박스 포커스를 유지하고 완료 안내를 남긴 뒤 목록을 갱신한다', () => {
+    const modal = method(
+      'class ProviderModelImportModal extends Modal',
+      '\nexport class SuperpowerInsideSettingTab',
+    );
+    expect(modal).toContain("this.setTitle(t('providerImportModelsTitle'))");
+    expect(modal).toContain('private refreshSelectionSummary(');
+    expect(modal).toContain("'aria-live': 'polite'");
+    const importSource = method(
+      'private openProviderModelImportModal(',
+      'private async verifyProviderProfileModel',
+    );
+    expect(importSource).toContain("new Notice(t('providerImportAdded'");
+    expect(importSource).toContain('profile.models = previousModels');
     expect(
-      /\.superpower-inside-settings-root \.superpower-inside-settings-tab\s*\{[^}]*border-radius:\s*0;[^}]*box-shadow:\s*none/s.test(
-        styles,
-      ),
-    ).toBe(true);
+      importSource.indexOf('await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false })'),
+    ).toBeLessThan(importSource.indexOf('this.notifyProviderModelsChanged()'));
   });
 
-  it('모델 검사 시각과 오류는 전체 행에 배치하고 좁은 폭의 행동은 다음 줄로 옮긴다', () => {
-    expect(styles).toMatch(
-      /\.superpower-inside-provider-profile-model-section \.superpower-inside-settings-model-item\s*\{[^}]*flex-shrink:\s*0/s,
-    );
-    expect(styles).toMatch(
-      /\.superpower-inside-provider-profile-model-section \.superpower-inside-provider-model-checked,\s*\.superpower-inside-provider-profile-model-section \.superpower-inside-settings-input-feedback\s*\{[^}]*grid-column:\s*1\s*\/\s*-1;[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*anywhere/s,
-    );
-    expect(styles).toMatch(
-      /@container superpower-inside-settings \(max-width: 520px\)\s*\{\s*\.superpower-inside-provider-profile-model-section \.superpower-inside-settings-model-item\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) auto/s,
-    );
-    expect(styles).toMatch(
-      /@container superpower-inside-settings \(max-width: 520px\)\s*\{[^]*?\.superpower-inside-provider-profile-model-section \.superpower-inside-provider-model-actions\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/s,
-    );
-  });
   it('ChatGPT는 브라우저 로그인 행을 제공하고 API 키와 중계 URL 입력을 숨긴다', () => {
     const start = settingsSource.indexOf(
       "if (profile.strategy === 'openAIChatGPT') {",
@@ -93,814 +523,25 @@ describe('설정 화면 리디자인 구조', () => {
     expect(login).toContain('await login.completed');
     expect(login).toContain("'aria-live': 'polite'");
   });
-  it('설정과 검색은 조밀한 행과 명확한 섹션 간격을 같은 토큰으로 사용한다', () => {
-    expect(styles).toMatch(/--superpower-inside-section-gap:\s*24px/);
-    expect(styles).toMatch(/--superpower-inside-section-padding:\s*16px/);
-    expect(styles).toMatch(/--superpower-inside-row-padding:\s*8px/);
-    expect(styles).toMatch(/--superpower-inside-surface-radius:\s*8px/);
-    for (const prefix of ['settings', 'rag']) {
-      expect(styles).toContain(
-        `--superpower-inside-${prefix}-section-gap: var(--superpower-inside-section-gap)`,
-      );
-      expect(styles).toContain(
-        `--superpower-inside-${prefix}-radius: var(--superpower-inside-surface-radius)`,
-      );
-    }
-  });
 
-  it('섹션은 제목과 간격으로 구분하고 상태 요약에만 경계 하나를 둔다', () => {
-    expect(
-      /\.superpower-inside-settings-section-header\s*\{[^}]*border:\s*0;[^}]*background:\s*transparent/s.test(
-        styles,
-      ),
-    ).toBe(true);
-    for (const prefix of ['settings', 'rag']) {
-      expect(
-        new RegExp(`\\.superpower-inside-${prefix}-section-body\\s*\\{[^}]*padding:\\s*0;`).test(
-          styles,
-        ),
-      ).toBe(true);
-      expect(styles).toMatch(
-        new RegExp(
-          `\\.superpower-inside-${prefix}-section\\s*\\{[^}]*border:\\s*0;[^}]*background:\\s*transparent`,
-        ),
-      );
-    }
-    expect(
-      /\.superpower-inside-rag-group-title\s*\{[^}]*margin-bottom:\s*var\(--superpower-inside-rag-row-padding\)/.test(
-        styles,
-      ),
-    ).toBe(true);
-  });
-
-  it('수평 탭은 글자를 줄이지 않고 바 안에서만 스크롤하며 선택을 드러낸다', () => {
-    expect(styles).toMatch(
-      /\.superpower-inside-settings-tabs\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*overflow-x:\s*auto;[^}]*border:\s*0/s,
+  it('Provider 연결 입력은 DOM 전체를 교체하지 않고 상태 표현만 갱신한다', () => {
+    const connection = method(
+      'private buildProviderConnectionSettings(',
+      'private renderProviderProfileAttention',
     );
-    expect(settingsSource).toContain(
-      "button.scrollIntoView({ block: 'nearest', inline: 'nearest' })",
+    const refresh = method(
+      'private refreshProviderProfilePresentation(',
+      'private invalidateProviderProfileVerification',
     );
-    expect(styles).not.toMatch(
-      /\.superpower-inside-chat-assistant-response-tab\s*\{[^}]*font-size:\s*11px/s,
-    );
-  });
-
-  it('동일 그룹 내부 행과 펼침 영역은 중복 선을 만들지 않는다', () => {
-    for (const selector of [
-      '.superpower-inside-settings-section-body > .setting-item',
-      '.superpower-inside-settings-row',
-      '.superpower-inside-settings-disclosure',
-      '.superpower-inside-settings-disclosure-content > .setting-item',
-      '.superpower-inside-local-models .setting-item.superpower-inside-local-model-row',
-    ]) {
-      const start = styles.indexOf(`${selector} {`);
-      const rule = styles.slice(start, styles.indexOf('}', start));
-      expect(start).toBeGreaterThanOrEqual(0);
-      expect(rule).not.toMatch(/border-(?:top|bottom):\s*1px/);
-    }
-  });
-
-  it('긴 복구 행동은 네이티브 버튼 높이와 줄바꿈 제한을 해당 영역에서 해제한다', () => {
-    expect(styles).toMatch(
-      /\.superpower-inside-settings-primary-action\s*\{[^}]*height:\s*auto;[^}]*white-space:\s*normal/s,
-    );
-    expect(styles).toMatch(
-      /\.superpower-inside-rag-controls-group button\s*\{[^}]*height:\s*auto;[^}]*white-space:\s*normal/s,
-    );
-  });
-
-  it('연결 행은 설명이 남은 폭을 채워 이름 길이와 무관하게 상태와 화살표를 정렬한다', () => {
-    expect(
-      /\.superpower-inside-settings-disclosure-copy\s*\{[^}]*flex:\s*1;[^}]*min-width:\s*0;/.test(
-        styles,
-      ),
-    ).toBe(true);
-    expect(
-      /\.superpower-inside-provider-disclosure-status\s*\{[^}]*flex:\s*0 0 auto;/.test(styles),
-    ).toBe(true);
-  });
-
-  it('설정 루트가 폭을 제공해 탭과 저장 상태에도 좁은 폭 규칙이 적용된다', () => {
-    expect(
-      /\.superpower-inside-settings-root\s*\{[^}]*container-type:\s*inline-size;[^}]*container-name:\s*superpower-inside-settings/s.test(
-        styles,
-      ),
-    ).toBe(true);
-    expect(styles).toContain('flex: 0 1 260px;');
-    expect(styles).toContain('flex: 0 1 auto;');
-  });
-
-  it('다섯 탭의 현재 상태는 공통 요약 영역으로 표시한다', () => {
-    expect(settingsSource.match(/superpower-inside-settings-status-section/g)).toHaveLength(5);
-    expect(styles).toMatch(
-      /\.superpower-inside-settings-section\.superpower-inside-settings-status-section\s*\{[^}]*border:\s*0;[^}]*border-bottom:\s*1px/s,
-    );
-  });
-
-  it('RAG 상태 패널은 lexical 색인 서비스와 공유 준비 상태를 사용한다', () => {
-    const start = settingsSource.indexOf('private renderRagStatusBody(): void {');
-    const end = settingsSource.indexOf('private buildControlsSection(', start);
-    const source = settingsSource.slice(start, end);
-    expect(start).toBeGreaterThanOrEqual(0);
-    expect(source).toContain('this.plugin.getLexicalIndexService?.()?.getStatus()');
-    expect(source).toContain('this.plugin.getRetrievalReadiness()');
-    expect(source).toContain("t('chatReadinessRagNotReady')");
-    expect(source).toContain("t('chatReadinessRagIndexing')");
-    expect(source).toContain('createSettingsStatusRow');
-  });
-
-  it('임베딩 provider·모델 선택 UI를 설정 화면에서 제거한다', () => {
-    expect(settingsSource).not.toContain('private buildEmbeddingProviderSection(');
-    expect(settingsSource).not.toContain('buildLocalEmbeddingModelSettings(');
-    expect(settingsSource).not.toContain('buildEmbeddingGemmaCaution(');
-    expect(settingsSource).not.toContain('deleteLocalEmbeddingModel(');
-    expect(settingsSource).not.toContain('local-embedding');
-    expect(settingsSource).not.toContain('rag.embeddingProvider');
-    expect(settingsSource).not.toContain('rag.embeddingModel');
-  });
-
-  it('제거된 BM25·청크·자동 업데이트·성능 보호 설정을 UI에 노출하지 않는다', () => {
-    for (const removed of [
-      'private buildIndexingOptionsSection(',
-      'rag.chunkSize',
-      'rag.autoUpdateEnabled',
-      'rag.autoUpdateIntervalMin',
-      'rag.enableBM25',
-      'rag.bm25Weight',
-      'rag.performanceGuardEnabled',
-      'rag.performanceTuningMode',
-      'rag.maxEmbeddingBatchSize',
-      'getRagSetupWarning',
-      'renderRagUnavailableState',
-    ]) {
-      expect(settingsSource).not.toContain(removed);
-    }
-  });
-
-  it('기본 모델 파일은 카드 대신 평평한 행으로 표시하고 적용 버튼은 내용 폭을 따른다', () => {
-    expect(styles).toMatch(
-      /\.superpower-inside-local-models \.setting-item\.superpower-inside-local-model-row\s*\{[^}]*margin:\s*0;[^}]*border-radius:\s*0;[^}]*background:\s*transparent;[^}]*box-shadow:\s*none/s,
-    );
-    expect(styles).toMatch(
-      /\.superpower-inside-rag-controls\.superpower-inside-embedding-pending-actions button\s*\{[^}]*flex:\s*0 1 auto;[^}]*min-width:\s*0/s,
-    );
-  });
-
-  it('검색 품질은 최소 점수 기본값을 표시하고 기본값으로 초기화한다', () => {
-    const start = settingsSource.indexOf('private buildSearchQualitySection(');
-    const end = settingsSource.indexOf('private buildChatTab(', start);
-    const section = settingsSource.slice(start, end);
-    expect(start).toBeGreaterThanOrEqual(0);
-    expect(section.match(/t\('searchQualityDefault'/g)).toHaveLength(1);
-    expect(section).toContain('this.plugin.settings.rag.minScore = DEFAULT_SEARCH_QUALITY.minScore');
-    expect(section).toContain('this.debouncedRagSave()');
-    expect(section).toContain('this.buildSearchQualitySection(containerEl)');
-    expect(section).not.toContain('enableBM25');
-    expect(section).not.toContain('bm25Weight');
-  });
-  it('검색 대상 형식은 제외 설정 바로 다음에 표시하고 규칙 변경 시 갱신한다', () => {
-    const start = settingsSource.indexOf('private buildRagFoundationSection(');
-    const end = settingsSource.indexOf('private buildRagStatusPanel(', start);
-    const foundation = settingsSource.slice(start, end);
-    expect(start).toBeGreaterThanOrEqual(0);
-    expect(end).toBeGreaterThan(start);
-    expect(foundation).toMatch(/buildExcludeOptionsSection[\s\S]*buildTargetFileTypesSection/);
-    expect(settingsSource).toContain('currentRevision !== revision');
-    expect(settingsSource).toContain('this.fileScopeRenderer?.()');
-    expect(settingsSource).not.toContain("path.includes('*')");
-    expect(settingsSource).toContain('isExcludedPathRust(file.path, [path]) === true');
-  });
-  it('활성 탭 패널은 공통 flex 레이아웃을 사용한다', () => {
-    expect(styles).toMatch(
-      /\.superpower-inside-settings-tab-content\.is-active\s*\{[\s\S]*display:\s*flex/,
-    );
-    expect(styles).toMatch(/\.superpower-inside-settings-tabs\s*\{[\s\S]*flex-wrap:\s*wrap/);
-    expect(styles).toMatch(/\.superpower-inside-settings-tab\s*\{[\s\S]*flex:\s*0\s+0\s+auto/);
-    expect(styles).toMatch(
-      /\.superpower-inside-settings-status-detail,[\s\S]*white-space:\s*normal/,
-    );
-    expect(styles).toMatch(
-      /\.superpower-inside-settings-disclosure-button\s*\{[\s\S]*white-space:\s*normal/,
-    );
-  });
-
-  it('settings.ts는 범용 설정 section과 disclosure helper를 제공한다', () => {
-    expect(settingsSource).toContain('private createSettingsSection(');
-    expect(settingsSource).toContain('private createSettingsStatusRow(');
-    expect(settingsSource).toContain('private createSettingsDisclosure(');
-    expect(settingsSource).toContain('superpower-inside-settings-tab-panels');
-    expect(settingsSource).toContain("'aria-expanded': 'false'");
-    expect(settingsSource).toContain("'aria-controls': contentId");
-    expect(settingsSource).toContain("setIcon(icon, 'chevron-right')");
-  });
-
-  it('General 탭은 상태, 기본 설정, 진단, 고급 및 복구 순서로 읽힌다', () => {
-    const methodStart = settingsSource.indexOf('private buildGeneralTab(containerEl: HTMLElement)');
-    const methodEnd = settingsSource.indexOf('\n  private buildGeneralStatusSection', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-    const expectedOrder = [
-      'buildGeneralStatusSection',
-      'buildGeneralBasicsSection',
-      'buildChatTraceSection',
-      'buildGeneralAdvancedSection',
-    ];
-
-    expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(methodSource).toContain('superpower-inside-settings-workspace');
-    const positions = expectedOrder.map((name) => methodSource.indexOf(name));
-    expect(positions.every((position) => position >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((a, b) => a - b));
-  });
-
-  it('설정 맨 앞에서 새 버전 안내를 보여주고 하루에 한 번만 릴리스를 확인한다', () => {
-    const viewStart = settingsSource.indexOf('private renderSettingsView(): void {');
-    const viewEnd = settingsSource.indexOf('private unregisterRefreshBusSubscriptions', viewStart);
-    const view = settingsSource.slice(viewStart, viewEnd);
-    expect(viewStart).toBeGreaterThanOrEqual(0);
-    expect(view.indexOf('superpower-inside-settings-update')).toBeGreaterThanOrEqual(0);
-    expect(view.indexOf('superpower-inside-settings-update')).toBeLessThan(
-      view.indexOf('superpower-inside-settings-tabs'),
-    );
-    expect(view).toContain('this.refreshUpdateNotice()');
-    expect(settingsSource).toContain('updateChecker?.available');
-    expect(settingsSource).toContain("setIcon(icon, 'download')");
-    const noticeStart = settingsSource.indexOf('refreshUpdateNotice(): void {');
-    const notice = settingsSource.slice(
-      noticeStart,
-      settingsSource.indexOf('private refreshGeneralStatusSection', noticeStart),
-    );
-    expect(noticeStart).toBeGreaterThanOrEqual(0);
-    expect(notice).toContain('settingsUpdateTitle');
-    expect(notice).toContain('settingsUpdateDetail');
-    expect(notice).toContain('is-visible');
-    // 설정 안내는 토스트 토글과 무관하게 항상 표시됩니다.
-    expect(notice).not.toContain('noticeEnabled');
-    // Essentials에 토스트 토글이 업데이트 확인기에 연결되어 있어야 합니다.
-    const basicsStart = settingsSource.indexOf('private buildGeneralBasicsSection');
-    const basics = settingsSource.slice(
-      basicsStart,
-      settingsSource.indexOf('\n  private handlePluginDataReset', basicsStart),
-    );
-    expect(basicsStart).toBeGreaterThanOrEqual(0);
-    expect(basics).toContain('settingsUpdateNoticeLabel');
-    expect(basics).toContain('noticeEnabled');
-    expect(basics).toContain('setNoticeEnabled');
-
-    const startMethod = mainSource.indexOf('private startPluginUpdateCheck(');
-    const startMethodEnd = mainSource.indexOf('\n  private startDeferredStartupTasks', startMethod);
-    const start = mainSource.slice(startMethod, startMethodEnd);
-    expect(startMethod).toBeGreaterThanOrEqual(0);
-    expect(start).toContain('new PluginUpdateChecker(');
-    expect(start).toContain('UPDATE_CHECK_INTERVAL_MS');
-    expect(start).toContain('settingsTab.refreshUpdateNotice()');
-    expect(mainSource).toContain('this.updateChecker?.dispose()');
-
-    expect(styles).toMatch(/\.superpower-inside-settings-update \{[^}]*display: none;/u);
-    expect(styles).toMatch(
-      /[\s\S]*\.superpower-inside-settings-update \{[^}]*color: var\(--text-warning\);/u,
-    );
-    expect(styles).toContain('.superpower-inside-settings-update.is-visible');
-  });
-
-  it('General 탭은 metric dashboard와 수동 새로고침을 제거한다', () => {
-    const methodStart = settingsSource.indexOf('private buildGeneralTab(containerEl: HTMLElement)');
-    const methodEnd = settingsSource.indexOf('\n  private buildGeneralStatusSection', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(methodSource).not.toContain('renderOverviewMetrics');
-    expect(methodSource).not.toContain('superpower-inside-overview-metrics');
-    expect(methodSource).not.toContain('superpower-inside-overview-refresh');
-    expect(styles).not.toContain('.superpower-inside-overview-metrics');
-  });
-
-  it('General 상태는 첫 attention만 primary action으로 표시한다', () => {
-    const methodStart = settingsSource.indexOf('private renderGeneralStatus(');
-    const methodEnd = settingsSource.indexOf('\n  private buildGeneralBasicsSection', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(methodSource).toContain('const primaryAttention = snapshot.attentionItems[0]');
-    expect(methodSource).toContain('createSettingsActionRow');
-    expect(methodSource).not.toContain('for (const item of snapshot.attentionItems)');
-    expect(settingsSource).toContain('options.value !== options.statusLabel');
-  });
-
-  it('General 상태는 공유 검색 준비 상태로 준비 완료 대신 진행 안내와 이동 동선을 보여준다', () => {
-    const methodStart = settingsSource.indexOf('private renderGeneralStatus(');
-    const methodEnd = settingsSource.indexOf('\n  private buildGeneralBasicsSection', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(methodSource).toContain("snapshot.retrievalReadiness === 'preparing'");
-    expect(methodSource).toContain("t('chatReadinessRagIndexing')");
-    expect(methodSource).toContain("t('chatReadinessRagIndexingDetail')");
-    expect(methodSource).toContain("this.switchTab('rag')");
-    expect(methodSource).toContain("actionLabel: t('tabRag')");
-    expect(methodSource).not.toContain('this.plugin.isRagIndexing()');
-    expect(methodSource).not.toContain("t('generalIndexingInProgressTitle')");
-    // 조치 필요 항목이 있으면 준비 중 안내보다 먼저 보여주고, 준비 완료 문구는 마지막에 남습니다.
-    expect(methodSource.indexOf('const primaryAttention')).toBeLessThan(
-      methodSource.indexOf("t('chatReadinessRagIndexing')"),
-    );
-    expect(methodSource.indexOf("t('chatReadinessRagIndexing')")).toBeLessThan(
-      methodSource.indexOf("t('generalAllReady')"),
-    );
-  });
-
-  it('수동 인덱싱은 lexical 색인을 재구축하고 old RAG 자동 인덱싱 machinery를 포함하지 않는다', () => {
-    const manualStart = mainSource.indexOf("id: 'reindex-vault'");
-    const manualEnd = mainSource.indexOf('const settingsTab = new SuperpowerInsideSettingTab', manualStart);
-    const manual = mainSource.slice(manualStart, manualEnd);
-    expect(manualStart).toBeGreaterThanOrEqual(0);
-    expect(manualEnd).toBeGreaterThan(manualStart);
-    expect(manual).toContain('const service = this.getOrCreateLexicalIndex();');
-    expect(manual).toContain('await service.rebuild();');
-    expect(manual).toContain("t('vaultIndexingStarted')");
-    expect(manual).toContain("t('vaultIndexingDone'");
-
-    expect(mainSource).not.toContain('private async autoIndex(');
-    expect(mainSource).not.toContain('setupAutoUpdate');
-    expect(mainSource).not.toContain('readAutomaticRecoveryPendingState(');
-    expect(mainSource).not.toContain('beginPreparation');
-    expect(mainSource).not.toContain('endPreparation');
-  });
-
-  it('General의 세부 설정, 진단, 전체 초기화는 disclosure로 점진 공개한다', () => {
-    const methodStart = settingsSource.indexOf('private buildGeneralBasicsSection');
-    const methodEnd = settingsSource.indexOf('\n  private handlePluginDataReset', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(methodSource).toContain('createSettingsDisclosure(');
-    expect(methodSource).toContain("'general-auto-save-details'");
-    expect(methodSource).toContain("'general-diagnostics'");
-    expect(methodSource).toContain("'general-danger-zone'");
-    expect(methodSource).toContain('pluginDataResetWarning');
-    expect(methodSource).toContain('handlePluginDataReset(button)');
-  });
-
-  it('General 상태는 refresh bus 이벤트에서 전체 탭 대신 상태 section만 갱신한다', () => {
-    const renderStart = settingsSource.indexOf('private renderSettingsView(): void');
-    const renderEnd = settingsSource.indexOf(
-      '\n  private unregisterRefreshBusSubscriptions',
-      renderStart,
-    );
-    const renderSource = settingsSource.slice(renderStart, renderEnd);
-    const refreshStart = settingsSource.indexOf('private refreshGeneralStatusSection(): void');
-    const refreshEnd = settingsSource.indexOf(
-      '\n  private repopulateDefaultModelDropdown',
-      refreshStart,
-    );
-    const refreshSource = settingsSource.slice(refreshStart, refreshEnd);
-
-    expect(renderSource).toContain("bus.on('rag'");
-    expect(renderSource).toContain("bus.on('models'");
-    expect(renderSource).toContain("bus.on('mcp'");
-    for (const domain of ['rag', 'models', 'mcp']) {
-      const start = renderSource.indexOf(`bus.on('${domain}'`);
-      const next = renderSource.indexOf('bus.on(', start + 1);
-      const callback = renderSource.slice(start, next < 0 ? undefined : next);
-      expect(callback).toContain('this.refreshGeneralStatusSection()');
-    }
-    const ragStart = renderSource.indexOf("bus.on('rag'");
-    const ragEnd = renderSource.indexOf('bus.on(', ragStart + 1);
-    const ragCallback = renderSource.slice(ragStart, ragEnd);
-    const progressGuard = 'if (this.plugin.isRagIndexing() || this.plugin.getSearchStatusSnapshot?.()?.indexing?.work)';
-    expect(ragCallback).toContain(progressGuard);
-    expect(ragCallback.indexOf('this.refreshGeneralStatusSection()')).toBeLessThan(
-      ragCallback.indexOf(progressGuard),
-    );
-    expect(refreshSource).toContain('this.generalStatusBody');
-    expect(refreshSource).toContain('statusBody.isConnected');
-    expect(refreshSource).not.toContain('this.buildGeneralTab');
-  });
-
-  it('General 상태는 같은 snapshot의 heartbeat에서 재렌더하지 않고 reset 시 signature를 지운다', () => {
-    const renderStart = settingsSource.indexOf('private renderGeneralStatus(');
-    const renderEnd = settingsSource.indexOf('\n  private buildGeneralBasicsSection', renderStart);
-    const renderSource = settingsSource.slice(renderStart, renderEnd);
-    const helperStart = settingsSource.indexOf('private getGeneralStatusSignature(');
-    const helperEnd = settingsSource.indexOf('\n  private ', helperStart + 1);
-    const helperSource = settingsSource.slice(helperStart, helperEnd);
-    const resetStart = settingsSource.indexOf('private resetRagDomReferences(): void');
-    const resetEnd = settingsSource.indexOf('\n  display(): void', resetStart);
-    const resetSource = settingsSource.slice(resetStart, resetEnd);
-    const runtimeStart = settingsSource.indexOf('private buildOverviewRuntimeState(');
-    const runtimeEnd = settingsSource.indexOf('\n  private buildProvidersTab', runtimeStart);
-    const runtimeSource = settingsSource.slice(runtimeStart, runtimeEnd);
-
-    expect(renderSource).toContain('this.getGeneralStatusSignature(snapshot)');
-    expect(renderSource).toContain('this.generalStatusSignature === signature');
-    expect(renderSource).toContain('this.generalStatusSignature = signature');
-    expect(renderSource).toContain('return;');
-    for (const key of [
-      'attentionItems',
-      'metrics',
-      'providerRows',
-      'mcpRows',
-      'retrievalReadiness',
-    ]) {
-      expect(helperSource).toContain(key);
-    }
-    expect(resetSource).toContain('this.generalStatusSignature = null');
-    expect(runtimeSource).toContain('resolveSettingsRetrievalReadiness(');
-    expect(runtimeSource).toContain('this.plugin.getRetrievalReadiness()');
-    // 준비 중을 '준비됨'으로 낮추면 채팅 준비 표시와 어긋나므로 그대로 전달합니다.
-    expect(runtimeSource).not.toContain('ragRuntimeStarted');
-  });
-
-  it('Chat 탭은 현재 동작, 응답 기본값, 저장, 도구 사용 순서로 읽힌다', () => {
-    const methodStart = settingsSource.indexOf('private buildChatTab(containerEl: HTMLElement)');
-    const methodEnd = settingsSource.indexOf('\n  private buildChatStatusSection', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-    const expectedOrder = [
-      'buildChatStatusSection',
-      'buildChatPromptSection',
-      'buildChatStorageSection',
-      'buildChatToolsSection',
-    ];
-
-    expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(methodSource).toContain('superpower-inside-settings-workspace');
-    expect(methodSource).toContain('superpower-inside-chat-settings-workspace');
-    expect(methodSource).not.toContain('createSettingsPanel');
-    const positions = expectedOrder.map((name) => methodSource.indexOf(name));
-    expect(positions.every((position) => position >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((a, b) => a - b));
-  });
-
-  it('Chat의 프리셋, 저장 지연, 도구 재시도는 공통 disclosure로 점진 공개한다', () => {
-    const methodStart = settingsSource.indexOf('private buildChatStatusSection');
-    const methodEnd = settingsSource.indexOf('\n  private buildMCPTab', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(methodSource).toContain('createSettingsStatusRow');
-    expect(methodSource).toContain("'chat-prompt-shortcuts'");
-    expect(methodSource).toContain("'chat-storage-details'");
-    expect(methodSource).toContain("'chat-tool-details'");
-    expect(methodSource).toContain('createSettingsNotice');
-    expect(methodSource).toContain("value === 'always-auto'");
-    expect(methodSource).toContain('openPromptLibraryModal');
-    expect(methodSource).toContain('autoSaveDebounceMs');
-    expect(methodSource).toContain('mcpMentionOnly');
-  });
-
-  it('Chat 현재 동작은 저장된 기본 모델이 실제 사용 가능한지 점검한다', () => {
-    const methodStart = settingsSource.indexOf('private buildChatStatusSection');
-    const methodEnd = settingsSource.indexOf('\n  private buildChatPromptSection', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(methodSource).toContain('resolveChatModelPlan');
-    expect(methodSource).toContain('modelPlan.selectedModel');
-    expect(methodSource).toContain('this.plugin.settings.chat.defaultModel');
-    expect(methodSource).toContain("t('defaultModel')");
-    expect(methodSource).toContain("t('chatReadinessModelMissingDetail')");
-    expect(methodSource).not.toContain("t('chatStatusModelFallbackDetail')");
-  });
-
-  it('빠른 시작은 이름으로 미리보기를 펼치고 적용 행동과 초기화 영역을 구분한다', () => {
-    const start = settingsSource.indexOf('private buildChatPromptSection(');
-    const end = settingsSource.indexOf('\n  private applyChatPromptPreset(', start);
-    const source = settingsSource.slice(start, end);
-
-    expect(source).toContain('getChatPromptPresets().entries()');
-    expect(styles).toMatch(
-      /\.superpower-inside-settings-workspace button\.superpower-inside-settings-disclosure-button\s*\{[^}]*height:\s*auto;/s,
-    );
-    expect(source).toContain("className: 'superpower-inside-chat-preset-row'");
-    expect(source).toContain("t('settingsPresetPreview') + ': ' + preset.label");
-    expect(source).toContain('preview.content.before(button)');
-    expect(source).not.toContain('superpower-inside-chat-preset-copy');
-    expect(source).toContain("'chat-prompt-reset'");
-    expect(source).toContain('new Setting(reset.content)');
-    expect(source).toContain("confirmWithModal(this.app, t('settingsResetPromptConfirm'))");
-    expect(styles).toMatch(
-      /\.superpower-inside-chat-preset-row\s*>\s*\.superpower-inside-settings-disclosure-content\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/s,
-    );
-    expect(styles).toMatch(
-      /\.superpower-inside-settings-prompt-preview\s*\{[^}]*padding:[^}]*line-height:/s,
-    );
-  });
-
-  it('MCP 탭은 현재 연결, 서버 설정, 실행 환경 순서의 공통 section을 사용한다', () => {
-    const methodStart = settingsSource.indexOf('private buildMCPTab(containerEl: HTMLElement)');
-    const methodEnd = settingsSource.indexOf('\n  private buildDetailedMcpError', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(methodSource).toContain('superpower-inside-settings-workspace');
-    expect(methodSource).toContain('superpower-inside-mcp-settings-workspace');
-    expect(methodSource).not.toContain('createSettingsPanel');
-    expect(methodSource).toContain("'mcp-environment-details'");
-    expect(methodSource).not.toContain('superpower-inside-mcp-collapsible-header');
-    expect(methodSource).not.toContain("text: '▶'");
-    const positions = [
-      "t('mcpStatusSectionTitle')",
-      "t('mcpServersSectionTitle')",
-      "t('mcpEnvironmentSectionTitle')",
-    ].map((text) => methodSource.indexOf(text));
-    expect(positions.every((position) => position >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((a, b) => a - b));
-  });
-
-  it('MCP 연결 상태와 서버별 오류는 공통 status row와 하나의 재연결 행동을 사용한다', () => {
-    const methodStart = settingsSource.indexOf('private renderMCPStatus(containerEl: HTMLElement)');
-    const methodEnd = settingsSource.indexOf('\n  private unregisterMcpStatusEvent', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(methodSource).toContain('createSettingsStatusRow');
-    expect(methodSource).toContain('new RefreshAction');
-    expect(methodSource).toContain("setButtonText(t('mcpReconnect'))");
-    expect(methodSource).not.toContain('superpower-inside-mcp-status-box');
-    expect(methodSource).not.toContain('superpower-inside-mcp-status-dot');
-  });
-
-  it('Advanced 탭은 플러그인 인식 상태와 한계를 공통 status와 notice로 표현한다', () => {
-    const methodStart = settingsSource.indexOf(
-      'private buildAdvancedTab(containerEl: HTMLElement)',
-    );
-    const methodEnd = settingsSource.indexOf('\n  private buildProviderProfilesTab', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(methodSource).toContain('superpower-inside-settings-workspace');
-    expect(methodSource).toContain('superpower-inside-advanced-settings-workspace');
-    expect(methodSource).toContain('createSettingsSection');
-    expect(methodSource).toContain('createSettingsStatusRow');
-    expect(methodSource.match(/createSettingsNotice/g)?.length).toBeGreaterThanOrEqual(2);
-    expect(methodSource).toContain('shouldShowPluginAwareContext7Warning');
-    expect(methodSource).not.toContain('createSettingsPanel');
-    expect(methodSource).not.toContain('superpower-inside-settings-help');
-    expect(methodSource).not.toContain('superpower-inside-settings-warning');
-  });
-
-  it('RAG 인덱스 상태는 lexical 서비스의 동기 스냅샷을 사용하고 embedding 안내를 표시하지 않는다', () => {
-    const renderStart = settingsSource.indexOf('private renderRagStatusBody(): void {');
-    const renderEnd = settingsSource.indexOf('private buildControlsSection(', renderStart);
-    const statusSource = settingsSource.slice(renderStart, renderEnd);
-    expect(renderStart).toBeGreaterThanOrEqual(0);
-    expect(statusSource).toContain('getLexicalIndexService');
-    expect(statusSource).toContain('getStatus()');
-    expect(statusSource).toContain('getRetrievalReadiness');
-    expect(statusSource).toContain('createSettingsStatusRow');
-    expect(settingsSource).not.toContain("t('ragOverviewFixEmbedding')");
-    expect(settingsSource).not.toContain("t('ragOverviewCheckProvider')");
-  });
-
-  it('RAG 탭은 상태·검색 기반·검색 품질 순서로 공통 섹션을 배치한다', () => {
-    const methodStart = settingsSource.indexOf('private buildRAGTab(containerEl: HTMLElement)');
-    const methodEnd = settingsSource.indexOf('\n  private buildRagStatusPanel', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-    const expectedOrder = [
-      'buildRagStatusPanel',
-      'buildRagFoundationSection',
-      'buildSearchQualitySection',
-    ];
-
-    expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(methodEnd).toBeGreaterThan(methodStart);
-    expect(methodSource).toContain('superpower-inside-rag-workspace');
-    expect(methodSource).not.toContain('superpower-inside-rag-dashboard');
-    expect(methodSource).not.toContain('superpower-inside-rag-settings-stack');
-    expect(methodSource).not.toContain('buildEmbeddingProviderSection');
-
-    const positions = expectedOrder.map((name) => methodSource.indexOf(name));
-    expect(positions.every((position) => position >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((a, b) => a - b));
-  });
-
-  it('RAG 탭은 공통 section, group, disclosure helper로 디자인 언어를 통일한다', () => {
-    const methodStart = settingsSource.indexOf('private buildRAGTab(containerEl: HTMLElement)');
-    const methodEnd = settingsSource.indexOf('\n  private buildRagStatusPanel', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(methodSource).not.toContain("createEl('details'");
-    expect(settingsSource).toContain('private createRagSection(');
-    expect(settingsSource).toContain('private createRagGroup(');
-    expect(settingsSource).toContain('private createRagDisclosure(');
-    expect(settingsSource).toContain('return this.createSettingsSection(');
-    expect(settingsSource).toContain('return this.createSettingsDisclosure(');
-    expect(settingsSource).toContain("'aria-expanded': 'false'");
-    expect(settingsSource).toContain("'aria-controls': contentId");
-    expect(settingsSource).toContain("setIcon(icon, 'chevron-right')");
-    expect(styles).toContain('--superpower-inside-rag-section-gap');
-    expect(styles).toContain('.superpower-inside-rag-section');
-    expect(styles).toContain('.superpower-inside-rag-row');
-    expect(styles).toContain('.superpower-inside-rag-disclosure');
-    expect(styles).toContain('.superpower-inside-settings-section');
-    expect(styles).toContain('.superpower-inside-settings-row');
-    expect(styles).toContain('.superpower-inside-settings-disclosure');
-    expect(styles).toContain('container-type: inline-size');
-    expect(styles).toContain('@container superpower-inside-rag');
-  });
-
-  it('RAG 인덱싱 상태와 필요한 행동은 하나의 운영 섹션에 배치한다', () => {
-    const statusStart = settingsSource.indexOf('private buildRagStatusPanel(');
-    const statusEnd = settingsSource.indexOf('\n  private renderRagStatusBody', statusStart);
-    const statusSource = settingsSource.slice(statusStart, statusEnd);
-    const methodStart = settingsSource.indexOf('private buildControlsSection(');
-    const methodEnd = settingsSource.indexOf('\n  private updateRagControlStates', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(statusStart).toBeGreaterThanOrEqual(0);
-    expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(statusSource).toContain('buildControlsSection(section.body)');
-    expect(methodSource).not.toContain('superpower-inside-rag-section');
-    expect(methodSource).toContain('superpower-inside-rag-primary-actions');
-    expect(methodSource).toContain('superpower-inside-rag-controls-group');
-    expect(methodSource).toContain('this.reindexAllButton = btn');
-    expect(methodSource).toContain('service.rebuild()');
-    expect(methodSource).toContain('runActionWithFeedback');
-    const resetStart = settingsSource.indexOf('private resetRagDomReferences(): void');
-    const resetEnd = settingsSource.indexOf('\n  display()', resetStart);
-    expect(settingsSource.slice(resetStart, resetEnd)).toContain('this.reindexAllButton = null');
-    expect(styles).toContain('.superpower-inside-rag-primary-actions');
-    expect(styles).toContain('.superpower-inside-rag-controls-group button[hidden]');
-  });
-
-  it('RAG 준비 상태는 lexical 서비스 상태와 공유 readiness를 사용한다', () => {
-    const methodStart = settingsSource.indexOf('private renderRagStatusBody(): void {');
-    const methodEnd = settingsSource.indexOf('private buildControlsSection(', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-    expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(methodSource).toContain("t('ragOverviewReady')");
-    expect(methodSource).toContain("t('chatReadinessRagNotReady')");
-    expect(methodSource).toContain("t('chatReadinessRagIndexing')");
-    expect(methodSource).toContain('createSettingsStatusRow');
-    expect(methodSource).not.toContain('resolveProviderModelRef(');
-  });
-
-  it('RAG 상태 결과는 현재 연결된 설정 DOM에만 반영한다', () => {
-    const methodStart = settingsSource.indexOf('private renderRagStatusBody(): void {');
-    const methodEnd = settingsSource.indexOf('private buildControlsSection(', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-    const updateStart = settingsSource.indexOf('updateRagStats(indexingDetail?: string): void');
-    const updateEnd = settingsSource.indexOf('\n  private buildExcludeListSetting', updateStart);
-    const updateSource = settingsSource.slice(updateStart, updateEnd);
-
-    expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(updateStart).toBeGreaterThanOrEqual(0);
-    expect(methodSource).toContain('if (!body?.isConnected) return;');
-    expect(updateSource).toContain('this.ragStatusTimestamp?.isConnected');
-    expect(settingsSource).toContain('private resetRagDomReferences(): void');
-  });
-
-  it('RAG 인덱싱 진행 이벤트는 IndexedDB 통계를 다시 읽지 않고 상태 텍스트만 갱신한다', () => {
-    const subscriptionStart = settingsSource.indexOf("bus.on('rag', (result) => {");
-    const subscriptionEnd = settingsSource.indexOf('\n        }),', subscriptionStart);
-    const subscriptionSource = settingsSource.slice(subscriptionStart, subscriptionEnd);
-    const methodStart = settingsSource.indexOf('private updateRagIndexingProgress(');
-    const methodEnd = settingsSource.indexOf('\n  updateRagStats(', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(subscriptionStart).toBeGreaterThanOrEqual(0);
-    expect(subscriptionSource).toContain('this.plugin.isRagIndexing()');
-    expect(subscriptionSource).toContain('this.updateRagIndexingProgress()');
-    expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(methodSource).toContain('this.updateRagControlStates()');
-    expect(methodSource).toContain('this.renderRagStatusBody()');
-    expect(methodSource).not.toContain('this.getRagStatus()');
-    expect(methodSource).not.toContain('this.updateRagStatsSection()');
-    expect(methodSource).not.toContain('this.updateRagUpdateList()');
-    expect(styles).toContain('.superpower-inside-rag-overview-progress');
-  });
-
-  it('RAG 상태 요약과 진행 갱신은 공유 readiness와 action 우선순위를 따른다', () => {
-    const summaryStart = settingsSource.indexOf('private renderRagStatusBody(): void {');
-    const summaryEnd = settingsSource.indexOf('\n  private buildControlsSection(', summaryStart);
-    const summarySource = settingsSource.slice(summaryStart, summaryEnd);
-    const readiness = 'const readiness = this.plugin.getRetrievalReadiness();';
-
-    expect(summarySource).toContain(readiness);
-    expect(summarySource).toContain("readiness === 'ready'");
-    expect(summarySource).toContain("readiness === 'degraded'");
-    expect(summarySource).toContain("readiness === 'preparing'");
-    expect(summarySource).toContain("t('chatReadinessRagNotReady')");
-    expect(summarySource).toContain("t('chatReadinessRagNotReadyDetail')");
-    expect(summarySource).toContain("t('chatReadinessRagIndexing')");
-    expect(summarySource).toContain("'danger'");
-    expect(summarySource).toContain("'neutral'");
-    expect(summarySource).toContain("t('ragOverviewReady')");
-  });
-
-  it('Providers 탭은 현재 상태와 연결 목록 순서로 공통 workspace를 사용한다', () => {
-    const methodStart = settingsSource.indexOf(
-      'private buildProvidersTab(containerEl: HTMLElement)',
-    );
-    const methodEnd = settingsSource.indexOf('\n  private buildRAGTab', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(methodSource).toContain('superpower-inside-settings-workspace');
-    expect(methodSource).toContain('superpower-inside-provider-workspace');
-    expect(methodSource).toContain('buildProviderStatusSection');
-    expect(methodSource).toContain('buildProviderConnectionsSection');
-    expect(methodSource.indexOf('buildProviderStatusSection')).toBeLessThan(
-      methodSource.indexOf('buildProviderConnectionsSection'),
-    );
-  });
-
-  it('Providers 상태는 첫 attention만 primary action으로 표시하고 추가 행동을 유지한다', () => {
-    const methodStart = settingsSource.indexOf('private buildProviderStatusSection(');
-    const methodEnd = settingsSource.indexOf(
-      '\n  private buildProviderConnectionsSection',
-      methodStart,
-    );
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(methodSource).toContain('createSettingsSection');
-    expect(methodSource).toContain('createSettingsStatusRow');
-    expect(methodSource).toContain('createSettingsActionRow');
-    expect(methodSource).toContain('const firstAttention = profiles.find');
-    expect(methodSource).toContain('openProviderPicker');
-    expect(methodSource).not.toContain('superpower-inside-provider-summary-bar');
-  });
-
-  it('Provider 목록은 공통 disclosure로 동시에 하나만 펼친다', () => {
-    const cardStart = settingsSource.indexOf('private buildProviderProfileDisclosure(');
-    const cardEnd = settingsSource.indexOf('\n  private getProviderProfileStatusLabel', cardStart);
-    const cardSource = settingsSource.slice(cardStart, cardEnd);
-
-    expect(cardSource).toContain('createSettingsDisclosure');
-    expect(cardSource).toContain(
-      'this.expandedProviderProfileId === profile.id ? null : profile.id',
-    );
-    expect(cardSource).toContain('this.refreshProviderProfileDisclosures(containerEl)');
-    expect(cardSource).toContain("'aria-expanded'");
-    expect(cardSource).not.toContain('superpower-inside-provider-shell');
-    expect(cardSource).not.toContain('superpower-inside-provider-hero');
-  });
-
-  it('Provider 모델 관리는 수동 추가 composer와 원격 가져오기 액션을 분리한다', () => {
-    const methodStart = settingsSource.indexOf('private buildProviderProfileModelSection');
-    const methodEnd = settingsSource.indexOf(
-      '\n  private openProviderModelImportModal',
-      methodStart,
-    );
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(methodSource).toContain('superpower-inside-provider-model-group');
-    expect(methodSource).toContain('superpower-inside-provider-model-group-header');
-    expect(methodSource).toContain('superpower-inside-provider-model-fetch-btn');
-    expect(methodSource).toContain('superpower-inside-provider-model-add-row');
-    expect(methodSource).toContain('superpower-inside-provider-model-add-input');
-    expect(methodSource).toContain('superpower-inside-provider-model-add-btn');
-    expect(methodSource).toContain('addButton.disabled = !input.value.trim()');
-    expect(methodSource).toContain('getProviderConnectionSetupWarning(profile)');
-    expect(methodSource).toContain("input.addEventListener('input'");
-    expect(methodSource).toContain("input.addEventListener('keydown'");
-
-    const controlsStart = methodSource.indexOf('superpower-inside-provider-model-add-row');
-    const listStart = methodSource.indexOf('superpower-inside-settings-model-list');
-    const composerSource = methodSource.slice(controlsStart, listStart);
-
-    expect(composerSource).not.toContain('fetchProviderModelsForStrategy');
-    expect(styles).toContain('.superpower-inside-provider-model-group');
-    expect(styles).toContain('.superpower-inside-provider-model-group-header');
-    expect(styles).toContain('.superpower-inside-provider-model-add-row');
-    expect(styles).toContain('.superpower-inside-provider-model-add-btn:disabled');
-  });
-
-  it('Provider 모델 가져오기는 체크박스 포커스를 유지하고 제목을 접근 가능하게 제공한다', () => {
-    const modalStart = settingsSource.indexOf('class ProviderModelImportModal extends Modal');
-    const modalEnd = settingsSource.indexOf(
-      '\nexport class SuperpowerInsideSettingTab',
-      modalStart,
-    );
-    const modalSource = settingsSource.slice(modalStart, modalEnd);
-    const changeStart = modalSource.indexOf("checkbox.addEventListener('change'");
-    const changeEnd = modalSource.indexOf('\n      const copy =', changeStart);
-    const changeSource = modalSource.slice(changeStart, changeEnd);
-
-    expect(modalStart).toBeGreaterThanOrEqual(0);
-    expect(modalSource).toContain("this.setTitle(t('providerImportModelsTitle'))");
-    expect(modalSource).toContain('private refreshSelectionSummary(');
-    expect(modalSource).toContain("'aria-live': 'polite'");
-    expect(modalSource).toContain("'aria-atomic': 'true'");
-    expect(changeStart).toBeGreaterThanOrEqual(0);
-    expect(changeSource).toContain('this.refreshSelectionSummary(filtered.length)');
-    expect(changeSource).not.toContain('this.renderList()');
-  });
-
-  it('Provider disclosure는 연결, 모델, 위험 작업 순서와 API key 마스킹을 유지한다', () => {
-    const methodStart = settingsSource.indexOf('private buildProviderProfileDisclosure(');
-    const methodEnd = settingsSource.indexOf(
-      '\n  private getProviderProfileStatusLabel',
-      methodStart,
-    );
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(methodSource).toContain('buildProviderConnectionSettings');
-    expect(methodSource).toContain('buildProviderProfileModelSection');
-    expect(methodSource).toContain("'provider-danger'");
-    expect(methodSource).toContain("t('providerModelCountLine'");
-    expect(methodSource).toContain("text.inputEl.type = 'password'");
-    expect(methodSource).toContain("const showLabel = t('providerApiKeyShow')");
-    expect(methodSource).toContain('setTooltip(showLabel)');
-    expect(settingsSource).toContain("confirmWithModal(this.app, t('providerRemoveConfirm'");
-    expect(styles).toContain('.superpower-inside-provider-profile-content');
-    expect(styles).toContain('@container superpower-inside-settings (max-width: 520px)');
+    expect(connection).toContain('refreshProviderProfilePresentation');
+    expect(connection).not.toContain("addEventListener('blur'");
+    expect(refresh).toContain('superpower-inside-provider-disclosure-status');
+    expect(refresh).toContain('superpower-inside-provider-profile-attention');
+    expect(refresh).toContain('refreshProviderStatusSection');
+    expect(refresh).toContain('status.dataset.providerTone !== tone');
+    expect(refresh).toContain('attention.dataset.providerTone !== tone');
+    expect(refresh).not.toContain('refreshProvidersTab');
+    expect(refresh).not.toContain('renderSettingsView');
   });
 
   it('API 키는 저장 경로에서만 보안 저장소에 기록되고 설정 파일에는 원문이 남지 않는다', () => {
@@ -910,136 +551,63 @@ describe('설정 화면 리디자인 구조', () => {
     expect(mainSource).toContain('hydrateProviderApiKeys(this.app, this.settings)');
     expect(mainSource).not.toContain('saveData(this.settings)');
     expect(mainSource).not.toContain('saveLocalSettings(this.app, this.settings)');
-
-    const connectionStart = settingsSource.indexOf('private buildProviderConnectionSettings(');
-    const connectionEnd = settingsSource.indexOf('\n  private ', connectionStart + 10);
-    const connectionSource = settingsSource.slice(connectionStart, connectionEnd);
-
-    expect(connectionStart).toBeGreaterThanOrEqual(0);
-    expect(connectionSource).toContain("text.inputEl.type = 'password'");
-    expect(connectionSource).toContain('this.appendProviderKeyStateNotice(group, profile)');
   });
 
-  it('Provider 연결 입력은 DOM 전체를 교체하지 않고 상태 표현만 갱신한다', () => {
-    const connectionStart = settingsSource.indexOf('private buildProviderConnectionSettings(');
-    const connectionEnd = settingsSource.indexOf(
-      '\n  private renderProviderProfileAttention',
-      connectionStart,
+  it('Provider 저장 성공 뒤에만 모델 변경 알림을 발행한다', () => {
+    const save = method('private saveSettingsWithFeedback(', 'hide(): void');
+    expect(save.indexOf('await this.plugin.saveSettings(options)')).toBeLessThan(
+      save.indexOf('this.notifyProviderModelsChanged()'),
     );
-    const connectionSource = settingsSource.slice(connectionStart, connectionEnd);
-    const refreshStart = settingsSource.indexOf('private refreshProviderProfilePresentation(');
-    const refreshEnd = settingsSource.indexOf(
-      '\n  private invalidateProviderProfileVerification',
-      refreshStart,
+    expect(save.indexOf('this.notifyProviderModelsChanged()')).toBeLessThan(
+      save.indexOf('} catch'),
     );
-    const refreshSource = settingsSource.slice(refreshStart, refreshEnd);
-
-    expect(connectionStart).toBeGreaterThanOrEqual(0);
-    expect(connectionSource).toContain('refreshProviderProfilePresentation');
-    expect(connectionSource).not.toContain("addEventListener('blur'");
-    expect(refreshStart).toBeGreaterThanOrEqual(0);
-    expect(refreshSource).toContain('superpower-inside-provider-disclosure-status');
-    expect(refreshSource).toContain('superpower-inside-provider-profile-attention');
-    expect(refreshSource).toContain('refreshProviderStatusSection');
-    expect(refreshSource).toContain('status.dataset.providerTone !== tone');
-    expect(refreshSource).toContain('attention.dataset.providerTone !== tone');
-    expect(refreshSource).not.toContain('refreshProvidersTab');
-    expect(refreshSource).not.toContain('renderSettingsView');
-    expect(settingsSource).not.toContain('scheduleProviderTabRefresh');
-  });
-
-  it('Provider 모델 변경 알림은 저장 성공 이후에만 발행한다', () => {
-    const saveStart = settingsSource.indexOf('private saveSettingsWithFeedback(');
-    const saveEnd = settingsSource.indexOf('\n  hide(): void', saveStart);
-    const saveSource = settingsSource.slice(saveStart, saveEnd);
-    const importStart = settingsSource.indexOf('private openProviderModelImportModal(');
-    const importEnd = settingsSource.indexOf(
-      '\n  private async verifyProviderProfileModel',
-      importStart,
-    );
-    const importSource = settingsSource.slice(importStart, importEnd);
-
-    expect(saveStart).toBeGreaterThanOrEqual(0);
-    expect(saveSource.indexOf('await this.plugin.saveSettings(options)')).toBeLessThan(
-      saveSource.indexOf('this.notifyProviderModelsChanged()'),
-    );
-    expect(saveSource.indexOf('this.notifyProviderModelsChanged()')).toBeLessThan(
-      saveSource.indexOf('} catch'),
-    );
-    expect(saveSource).not.toContain('finally');
+    expect(save).not.toContain('finally');
     expect(settingsSource).toContain('private debouncedProviderSave(reinitRag = true)');
-    expect(settingsSource).toContain('this.debouncedSave({ reinitRag })');
-    expect(importStart).toBeGreaterThanOrEqual(0);
-    expect(importSource).toContain('onSubmit: async (modelIds) =>');
-    expect(importSource).toContain(
-      'await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false })',
+    const verify = method(
+      'private async verifyProviderProfileModel(',
+      'private getProfileApiKeyVisibilityKey',
     );
-    expect(importSource).toContain('profile.models = previousModels');
-    expect(
-      importSource.indexOf('await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false })'),
-    ).toBeLessThan(importSource.indexOf('this.notifyProviderModelsChanged()'));
-    expect(settingsSource).toContain('onSubmit: (modelIds: string[]) => Promise<boolean>');
-    const verifyStart = settingsSource.indexOf('private async verifyProviderProfileModel(');
-    const verifyEnd = settingsSource.indexOf(
-      '\n  private getProfileApiKeyVisibilityKey',
-      verifyStart,
-    );
-    const verifySource = settingsSource.slice(verifyStart, verifyEnd);
-    expect(verifySource).toContain('const persistVerification = async');
-    expect(verifySource).toContain('getProviderConnectionSetupWarning(profile)');
-    expect(verifySource).toContain('profileState.chatSupported');
-    expect(verifySource).not.toContain('profileState.embeddingSupported');
-    expect(verifySource).toContain(
-      'await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false })',
-    );
-    expect(verifySource).toContain('profile.models = previousModels');
-
-    const subscriptionStart = settingsSource.indexOf("bus.on('models', () => {");
-    const subscriptionEnd = settingsSource.indexOf('\n        }),', subscriptionStart);
-    const subscriptionSource = settingsSource.slice(subscriptionStart, subscriptionEnd);
-    const repopulateStart = settingsSource.indexOf('private repopulateDefaultModelDropdown()');
-    const repopulateEnd = settingsSource.indexOf(
-      '\n  private createSettingsSection',
-      repopulateStart,
-    );
-    const repopulateSource = settingsSource.slice(repopulateStart, repopulateEnd);
-    expect(subscriptionSource).toContain('this.repopulateDefaultModelDropdown()');
-    expect(repopulateSource).not.toContain("refreshBus.emit('models'");
+    expect(verify).toContain('const persistVerification = async');
+    expect(verify).toContain('profileState.chatSupported');
+    expect(verify).toContain('profile.models = previousModels');
+    expect(verify).not.toContain('profileState.embeddingSupported');
   });
 
-  it('RAG 상태 경고는 임베딩 provider 대신 lexical 준비 상태만 확인한다', () => {
-    expect(settingsSource).not.toContain('private getRagSetupWarning()');
-    expect(settingsSource).not.toContain('private diagnoseRAGInitFailure(');
-    expect(settingsSource).not.toContain('embeddingModelRef');
-    expect(settingsSource).toContain('private async getRagStatus()');
-    expect(settingsSource).toContain('this.plugin.getRagRuntimeState()');
-    expect(settingsSource).toContain('this.plugin.ensureRagRuntimeInitialized()');
+  it('저장 상태는 제목 옆 보조 문구와 재시도 버튼을 제공하고 상태별 마크를 쓴다', () => {
+    const renderSource = method('private renderSaveState(', 'private refreshChatStatusSection');
+    expect(renderSource).toContain("'settingsSaveRetry'");
+    expect(renderSource).toContain("setAttribute('data-save-state', this.saveState)");
+    expect(styles).toMatch(
+      /\.superpower-inside-settings-save-state::before[\s\S]*border:\s*1\.5px solid currentColor/,
+    );
+    expect(styles).toMatch(
+      /\.superpower-inside-settings-save-state\[data-save-state='saved'\]::before[\s\S]*background:\s*var\(--color-green/,
+    );
+    expect(styles).toMatch(
+      /\.superpower-inside-settings-save-state\[data-save-state='error'\]\s*\{[^}]*color:\s*var\(--superpower-inside-danger-text\)/s,
+    );
   });
 
-  it('펼친 Provider는 선택 헤더와 연결된 상세 문맥을 시각적으로 구분한다', () => {
-    const methodStart = settingsSource.indexOf('private buildProviderProfileDisclosure(');
-    const methodEnd = settingsSource.indexOf(
-      '\n  private getProviderProfileStatusLabel',
-      methodStart,
-    );
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(methodSource).toContain('superpower-inside-provider-detail-context');
-    expect(methodSource).toContain('superpower-inside-provider-detail-context-icon');
-    expect(methodSource).toContain("t('providerDetailContextLabel')");
-    expect(styles).toMatch(
-      /\.superpower-inside-provider-disclosure\.is-open\s*>\s*\.superpower-inside-settings-disclosure-button/,
-    );
-    expect(styles).toMatch(
-      /\.superpower-inside-provider-profile-content\s*\{[^}]*background:\s*transparent/s,
-    );
-    expect(styles).toContain('.superpower-inside-provider-detail-context');
-    expect(styles).toMatch(
-      /@container superpower-inside-settings \(max-width: 520px\)[\s\S]*\.superpower-inside-provider-profile-content/,
-    );
-    expect(styles).toMatch(
-      /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.superpower-inside-provider-disclosure/,
-    );
+  it('YAML 제외 영역은 토글 명령 핫키·기본 설정 화면 진입·읽기 전용 목록 갱신을 유지한다', () => {
+    const source = method('private buildFrontmatterExclusions(', 'private buildSearchQualitySection');
+    expect(source).toContain('getDocumentExclusionHotkeyLabel');
+    expect(source).toContain('openDocumentExclusionHotkeys');
+    expect(source).toContain("t('documentExclusionHotkeyUnset')");
+    expect(source).toContain("t('documentExclusionHotkeyUnavailable')");
+    expect(source).toContain('getFrontmatterExcludedFiles');
+    expect(source).toContain("'aria-live': 'polite'");
+    expect(source).not.toContain('removeButton');
+    expect(source).not.toContain('.modify(');
+    for (const event of ['create', 'modify', 'delete', 'rename']) {
+      expect(source).toContain(`this.app.vault.on('${event}', render)`);
+    }
+    expect(source).toContain('this.app.vault.offref(ref)');
+    expect(source).not.toContain('saveSettings(');
+    expect(mainSource).toContain('id: TOGGLE_DOCUMENT_EXCLUSION_COMMAND_ID');
+    expect(mainSource).toContain('toggleDocumentExclusion(this.app, file)');
+    const commandStart = mainSource.indexOf('id: TOGGLE_DOCUMENT_EXCLUSION_COMMAND_ID');
+    const commandEnd = mainSource.indexOf("id: 'open-ai-chat'", commandStart);
+    expect(mainSource.slice(commandStart, commandEnd)).not.toContain('hotkeys:');
   });
 
   it('설정 탭은 키보드 이동과 tab/tabpanel 관계를 제공한다', () => {
@@ -1047,37 +615,44 @@ describe('설정 화면 리디자인 구조', () => {
     expect(settingsSource).toContain("role: 'tab'");
     expect(settingsSource).toContain("'aria-controls': panelId");
     expect(settingsSource).toContain("role: 'tabpanel'");
-    expect(settingsSource).toContain(
-      "'aria-labelledby': `superpower-inside-settings-tab-${tab.id}`",
-    );
+    expect(settingsSource).toContain("'aria-labelledby': `superpower-inside-settings-tab-${tab.id}`");
     expect(settingsSource).toContain("event.key === 'ArrowRight'");
     expect(settingsSource).toContain("event.key === 'ArrowLeft'");
     expect(settingsSource).toContain("event.key === 'Home'");
     expect(settingsSource).toContain("event.key === 'End'");
   });
 
-  it('integrated logs are owned by Agent Diagnostics instead of a standalone Obsidian view', () => {
+  it('분리된 로그 화면은 없고 Agent Diagnostics가 소유한다', () => {
     expect(settingsSource).not.toContain("| 'logs'");
     expect(settingsSource).not.toContain("id: 'logs'");
     expect(settingsSource).not.toContain('buildLogsTab(');
-    expect(settingsSource).not.toContain("switchTab('logs')");
-    expect(settingsSource).not.toContain('loggingDebugPanelTitle');
-    expect(settingsSource).not.toContain('openLogView');
-
     expect(existsSync(logViewPath)).toBe(false);
     expect(mainSource).not.toContain('LOG_VIEW_TYPE');
     expect(mainSource).not.toContain('LogView');
-    expect(mainSource).not.toContain('registerView(LOG_VIEW_TYPE');
-    expect(mainSource).not.toContain("addRibbonIcon('scroll-text'");
-    expect(mainSource).not.toContain("id: 'open-log-view'");
-    expect(mainSource).not.toContain('openLogView');
-
   });
 
-
-  it('로그 레벨별 색상 클래스가 CSS에 정의되어 있다', () => {
+  it('로그 레벨 색상 클래스가 CSS에 정의되어 있다', () => {
     for (const level of ['trace', 'debug', 'info', 'notice', 'warn', 'error', 'fatal']) {
       expect(styles).toContain(`.superpower-inside-log-entry--${level}`);
+    }
+  });
+
+  it('설정 화면에서 제거된 임베딩·BM25·자동 업데이트·성능 보호 UI를 되살리지 않는다', () => {
+    for (const removed of [
+      'private buildEmbeddingProviderSection(',
+      'rag.embeddingProvider',
+      'rag.embeddingModel',
+      'rag.chunkSize',
+      'rag.enableBM25',
+      'rag.bm25Weight',
+      'rag.performanceGuardEnabled',
+      'rag.performanceTuningMode',
+      'rag.maxEmbeddingBatchSize',
+      'getRagSetupWarning',
+      'renderRagUnavailableState',
+      'private buildIndexingOptionsSection(',
+    ]) {
+      expect(settingsSource).not.toContain(removed);
     }
   });
 });
