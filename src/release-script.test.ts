@@ -29,10 +29,9 @@ describe('로컬 배포 경로 검증', () => {
   it('review는 원본 대신 staging 자산과 이동한 생성물의 무결성을 검사한다', () => {
     const review = readFileSync(resolve(root, 'scripts/validate-obsidian-review.mjs'), 'utf8');
     expect(review).toContain("path.join(root, ARTIFACT_PATHS.plugin, 'main.js')");
-    expect(review).toContain('`${ARTIFACT_PATHS.generated}/embeddinggemma-assets.ts`');
     expect(review).toContain('`${ARTIFACT_PATHS.generated}/rag-wasm/rag_wasm.d.ts`');
     expect(review).toContain('staged release asset differs from source');
-    expect(review).toContain('ARTIFACT_PATHS.plugin, asset.file');
+    expect(review).toContain('path.join(root, ARTIFACT_PATHS.plugin, asset)');
     expect(review).not.toContain("path.join(root, 'main.js')");
   });
 });

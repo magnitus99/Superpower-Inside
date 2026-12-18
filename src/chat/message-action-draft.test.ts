@@ -4,7 +4,6 @@ import type { ChatMessageWithMeta, SourceValidationWarning } from './types';
 import { prepareChatProviderForModel } from '../llm/provider-resolution';
 import { resolveProviderCapability } from '../llm/provider-capabilities';
 import type { LLMProvider } from '../llm/providers';
-import { RAGQueryEngine } from '../rag/query';
 import * as indexedSearch from '../search/indexed-search-deps';
 import { getRagCandidateFiles } from '../utils/vault';
 import { reviewIndexedVault, type IndexedVaultReviewResult } from '../agent/indexed-vault-review';
@@ -221,25 +220,53 @@ describe('메시지 행동의 작성 중 질문 보존', () => {
   });
 });
 
-describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
-  it('이전 실행의 컨텍스트 준비는 새 실행의 검색 기록에 연결되지 않는다', () => {
-    const observer = { run: { token: 1, controller: new AbortController() }, record: vi.fn() };
-    const nextObserver = { run: { token: 2, controller: new AbortController() }, record: vi.fn() };
-    const engine = new RAGQueryEngine(null, null);
-    const view = Object.create(ChatView.prototype) as {
-      getChatQueryEngine(captured: typeof observer | null): unknown;
-    };
-    Object.assign(view, {
-      plugin: { ragEngine: engine },
-      activeRun: nextObserver.run,
-      retrievalObserver: nextObserver,
-    });
-    expect(view.getChatQueryEngine(observer)).toBe(engine);
-    expect(view.getChatQueryEngine(null)).toBe(engine);
-    expect(observer.record).not.toHaveBeenCalled();
-    expect(nextObserver.record).not.toHaveBeenCalled();
-  });
+function fakeLexicalService(
+  paths: readonly string[],
+  documents: ReadonlyArray<{ path: string; score?: number; startLine?: number; endLine?: number }>,
+) {
+  const records = paths.map((path) => ({
+    path,
+    mtime: 1,
+    size: 1,
+    contentHash: `hash-${path}`,
+    status: 'ok' as const,
+    title: path,
+    headings: [path],
+    tags: [],
+    aliases: [],
+    updatedAt: 1,
+  }));
+  return {
+    getRecords: () => records,
+    getIndexedPaths: () => [...paths],
+    getStatus: () => ({
+      state: 'ready' as const,
+      indexedDocuments: paths.length,
+      indexedPassages: documents.length,
+      failedDocuments: 0,
+      totalCandidates: paths.length,
+      lastError: null,
+      lastInitializeMs: null,
+      lastSyncMs: null,
+      restoreDecision: 'none' as const,
+      snapshotBytes: null,
+      deferredDocuments: 0,
+    }),
+    search: () =>
+      Promise.resolve({
+        documents: documents.map((doc) => ({
+          path: doc.path,
+          score: doc.score ?? 1,
+          startLine: doc.startLine ?? 1,
+          endLine: doc.endLine ?? doc.startLine ?? 1,
+          facets: ['question'],
+        })),
+        inventory: { terms: [], phrases: [] },
+      }),
+  } as unknown as import('../rag/lexical-index-service').LexicalIndexService;
+}
 
+describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
   function createView(maxToolRounds = 0) {
     vi.stubGlobal('HTMLElement', class {});
     vi.stubGlobal('window', globalThis);
@@ -313,7 +340,7 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
       validateAssistantSources: () => [],
       saveCurrentSession: vi.fn(),
       summarizeCurrentSessionTitle: vi.fn(),
-      formatErrorDetail: () => '합성 실패',
+      formatErrorDetail: (_k: string, _m: string, detail: string) => detail,
       cancelRunningToolCalls: () => [],
     });
     return { view, stream, context, chat, storedMessages };
@@ -747,24 +774,16 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
     vi.mocked(getRagCandidateFiles).mockResolvedValueOnce([
       { path: matchedPath }, { path: 'Synthetic/Other.md' },
     ] as import('obsidian').TFile[]);
-    const queryBm25Exhaustive = vi.fn(() =>
-      Promise.resolve([{ path: matchedPath, score: 3, rank: 1 }]),
+    const service = fakeLexicalService(
+      [matchedPath, 'Synthetic/Other.md'],
+      [{ path: matchedPath, score: 3, startLine: 1, endLine: 1 }],
     );
     const plugin = (view as unknown as { plugin: Record<string, unknown> }).plugin;
     Object.assign(view, {
       plugin: {
         ...plugin,
         prepareRagForChat: vi.fn(),
-        ragEngine: {
-          query: () => Promise.resolve([]),
-          queryBm25Exhaustive,
-        },
-        documentCorpus: {
-          getIndexedFilePaths: () =>
-            Promise.resolve([matchedPath, 'Synthetic/Other.md']),
-          getEntriesByFilePaths: () => Promise.resolve([]),
-          getFileIndexRecords: () => Promise.resolve([]),
-        },
+        getLexicalIndexService: () => service,
       },
     });
     vi.mocked(reviewIndexedVault).mockResolvedValue(createReviewResult());
@@ -1090,54 +1109,53 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
       { path: 'Synthetic/Hybrid.md' },
     ] as import('obsidian').TFile[]);
     const corpus = {
-      getIndexedFilePaths: () => Promise.resolve(['Synthetic/Hybrid.md']),
       getEntriesByFilePaths: vi.fn(() => Promise.resolve([])),
       getFileIndexRecords: () => Promise.resolve([]),
     };
-    const query = vi.fn().mockResolvedValue([
-      {
-        entry: { metadata: { startLine: 4, endLine: 6 } },
-        sourcePath: 'Synthetic/Hybrid.md',
-        combinedScore: 0.8,
-        bm25Score: 2,
-        vectorScore: 0,
-        retrievalSources: ['bm25'],
-      },
-    ]);
-    Object.assign(view, {
-      plugin: {
-        settings: { pluginAwareEnabled: false, chat: { defaultModel: 'ollama:synthetic' } },
-        getRetrievalReadiness: () => 'ready',
-        prepareRagForChat: vi.fn(),
-        documentCorpus: corpus,
-        ragEngine: { query },
-        logger: { warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-      },
-      updateMessage: vi.fn(),
-    });
-    vi.mocked(reviewIndexedVault).mockImplementationOnce(async (options) => {
-      await options.corpus?.getEntriesByFilePaths(options.indexedPaths);
-      return createReviewResult({
-        content: '합성 해석',
-        citations: [],
-        totalFiles: 1,
-        processedFiles: 1,
-        rejectedFiles: 0,
-        providerTransfer: { sentFiles: 1 },
-        coverageNotice: '합성 집계',
-        engineUnavailable: false,
+    const source = {
+      corpus,
+      getIndexedPaths: () => Promise.resolve(['Synthetic/Hybrid.md']),
+      reviewPaths: ['Synthetic/Hybrid.md'],
+      candidates: [
+        { path: 'Synthetic/Hybrid.md', startLine: 4, endLine: 6, score: 0.8, rank: 1, source: 'lexical' as const },
+      ],
+      exhaustiveReview: true,
+      inventory: { indexedCount: 1, unreviewedCount: 0, notIndexedCount: 0 },
+      revisionReader: vi.fn(),
+      sourceReader: vi.fn(),
+    };
+    const pluginBase = (view as unknown as { plugin: Record<string, unknown> }).plugin;
+    Object.assign(view, { plugin: { ...pluginBase, prepareRagForChat: vi.fn(), getLexicalIndexService: () => null } });
+    const collect = vi.spyOn(indexedSearch, 'collectIndexedSearchSource').mockResolvedValue(source);
+    try {
+      vi.mocked(reviewIndexedVault).mockImplementationOnce(async (options) => {
+        await options.corpus?.getEntriesByFilePaths(options.indexedPaths);
+        return createReviewResult({
+          content: 'synthetic answer',
+          citations: [],
+          totalFiles: 1,
+          processedFiles: 1,
+          rejectedFiles: 0,
+          providerTransfer: { sentFiles: 1 },
+          coverageNotice: 'synthetic notice',
+          engineUnavailable: false,
+        });
       });
-    });
-    await view.handleSend('합성 검색 질문');
-    const options = vi.mocked(reviewIndexedVault).mock.calls.at(-1)?.[0];
-    expect(corpus.getEntriesByFilePaths).toHaveBeenCalledWith(['Synthetic/Hybrid.md']);
-    expect(options?.candidates?.[0]).toMatchObject({
-      path: 'Synthetic/Hybrid.md',
-      startLine: 4,
-      rank: 1,
-      source: 'bm25',
-    });
-    expect(typeof options?.revisionReader).toBe('function');
+      await view.handleSend('synthetic search question');
+      const options = vi.mocked(reviewIndexedVault).mock.calls.at(-1)?.[0];
+      expect(collect).toHaveBeenCalledOnce();
+      expect(corpus.getEntriesByFilePaths).toHaveBeenCalledWith(['Synthetic/Hybrid.md']);
+      expect(options?.corpus).toBe(corpus);
+      expect(options?.candidates?.[0]).toMatchObject({
+        path: 'Synthetic/Hybrid.md',
+        startLine: 4,
+        rank: 1,
+        source: 'lexical',
+      });
+      expect(typeof options?.revisionReader).toBe('function');
+    } finally {
+      collect.mockRestore();
+    }
   });
 
   it('준비 과정과 최종 응답의 실제 사용량을 같은 답변에 연결한다', async () => {
@@ -1320,12 +1338,10 @@ describe('전수 검수 뒤 승인 대기 재개', () => {
         settings: { pluginAwareEnabled: false, chat: { mcpMentionOnly: true } },
         getRetrievalReadiness: () => 'ready',
         prepareRagForChat: vi.fn().mockResolvedValue(undefined),
-        documentCorpus: {
-          getIndexedFilePaths: () => Promise.resolve(['Current/Fresh.md']),
-          getEntriesByFilePaths: () => Promise.resolve([]),
-          getFileIndexRecords: () => Promise.resolve([]),
-        },
-        ragEngine: null,
+        getLexicalIndexService: () =>
+          fakeLexicalService(['Current/Fresh.md'], [
+            { path: 'Current/Fresh.md', score: 1, startLine: 1, endLine: 1 },
+          ]),
       },
       messages: storedMessages,
       runTokenSequence: 0,

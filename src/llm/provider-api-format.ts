@@ -182,7 +182,7 @@ export function buildOpenCodeModelsUrl(baseUrl?: string): string {
 }
 
 export function providerStrategyUsesEditableBaseUrl(strategy: ProviderStrategyKey): boolean {
-  return strategy !== 'openAIChatGPT' && strategy !== 'ternlight' && strategy !== 'opencode';
+  return strategy !== 'openAIChatGPT' && strategy !== 'opencode';
 }
 
 export function isLocalOllamaBaseUrl(baseUrl: string | undefined): boolean {

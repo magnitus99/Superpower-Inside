@@ -14,13 +14,6 @@ import { DEFAULT_SETTINGS, type SuperpowerInsideSettings } from '../settings';
 import { resolveChatModelState } from './chat-model-state';
 
 describe('채팅 모델 표시 상태', () => {
-  it('임베딩 전용 프로필은 채팅 프로바이더 수에서 제외한다', () => {
-    const state = resolveChatModelState(createSettings('profile:ternlight:ternlight-base'));
-
-    expect(state.enabledProviderCount).toBe(1);
-    expect(state.availableModelCount).toBe(1);
-    expect(state.selectedModel).toBe('');
-  });
 
   it('삭제되거나 비활성화된 기본 모델을 다른 프로바이더로 조용히 바꾸지 않는다', () => {
     const state = resolveChatModelState(createSettings('profile:missing:offline'));
@@ -56,20 +49,6 @@ function createSettings(defaultModel: string): SuperpowerInsideSettings {
     chat: { ...structuredClone(DEFAULT_SETTINGS.chat), defaultModel },
     providerProfiles: [
       {
-        id: 'ternlight',
-        name: 'Ternlight',
-        strategy: 'ternlight',
-        apiKey: '',
-        enabled: true,
-        models: [
-          {
-            id: 'ternlight-base',
-            kind: 'embedding',
-            verification: { chatStatus: 'unknown', embeddingStatus: 'success' },
-          },
-        ],
-      },
-      {
         id: 'chat',
         name: 'Chat',
         strategy: 'openAICompatible',
@@ -80,7 +59,7 @@ function createSettings(defaultModel: string): SuperpowerInsideSettings {
           {
             id: 'auto',
             kind: 'general',
-            verification: { chatStatus: 'success', embeddingStatus: 'unknown' },
+            verification: { chatStatus: 'success' },
           },
         ],
       },

@@ -221,7 +221,7 @@ describe('압축 내장 WASM 생성·복원 계약', () => {
     const built = await build({
       stdin: {
         contents:
-          'export { rankTopKPairsRust, planVectorStoreAddRust } from "./src/rag/rust-core";',
+          'export { tokenizeRust, planSourceReferencesRust } from "./src/rag/rust-core";',
         resolveDir: root,
       },
       bundle: true,
@@ -243,8 +243,8 @@ describe('압축 내장 WASM 생성·복원 계약', () => {
       TextEncoder,
       atob: () => 'corrupt',
     });
-    expect(core.rankTopKPairsRust([1, 0], [[1, 0]], 1)).toBeNull();
-    expect(core.planVectorStoreAddRust(['a'], ['a', 'b'])).toBeNull();
+    expect(core.tokenizeRust('synthetic text')).toBeNull();
+    expect(core.planSourceReferencesRust('[[Synthetic]]')).toBeNull();
   });
 
   it('gzip 크기 예산을 넘는 실제 WASM은 생성하지 않는다', () => {

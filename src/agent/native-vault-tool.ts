@@ -134,7 +134,7 @@ export interface NativeVaultStatsResult extends NativeVaultResultBase {
   action: 'stats';
   fileCount: number;
   totalBytes: number;
-  processing?: import('../rag/source-processing').SourceProcessingSummary;
+  processing?: import('../rag/source-processing-types').SourceProcessingSummary;
 }
 
 export type NativeVaultToolResult =

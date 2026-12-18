@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { prepareLiteralReview } from './literal-review';
 import type { IndexedVaultReviewOptions } from './indexed-vault-review';
-import type { LiteralInventoryHandle, LiteralInventorySummary } from '../rag/literal-inventory';
+import type { LiteralInventoryHandle, LiteralInventorySummary } from './literal-inventory-contract';
 
 function fixture() {
   const summary: LiteralInventorySummary = { matchMode: 'nfkc-unicode-lower-line-substring-v1', generationId: 'synthetic', receipt: { version: 1, incarnation: crypto.randomUUID(), mutation: crypto.randomUUID() }, sources: 1, needles: [{ needle: 'needle', normalizedNeedle: 'needle', documents: 0, matchingLines: 0, occurrences: 0 }], pageCount: 0 };

@@ -1,7 +1,7 @@
 import { describeIndexingProgress, type ChatKeywordIndexState, type ChatRetrievalReadiness } from '../chat/chat-readiness';
 import { t } from '../i18n';
 import type { RagIndexingProgressSummary } from './indexing-progress';
-import type { RagStatusSummary } from './status';
+import type { RagStatusSummary } from './status-summary';
 
 /** 검색 화면이 같은 순간의 준비 상태와 색인 숫자를 함께 읽기 위한 스냅샷입니다. */
 export interface SearchStatusSnapshot {

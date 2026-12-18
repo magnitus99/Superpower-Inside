@@ -83,14 +83,14 @@ For recurring work, use presets for research, study, meetings, writing, reflecti
 
 Connect **ChatGPT browser sign-in, Google Gemini, OpenCode, Claude, Ollama, OpenRouter, an OpenAI API key, or a custom endpoint**, then pick a model. ChatGPT sign-in is the default; OpenAI API keys are marked legacy. OpenCode and custom endpoints can serve models over the Responses, Chat Completions, Anthropic Messages, or native Gemini API, and each model is routed to a format it supports. Google Gemini supports a Google account sign-in or a Google AI Studio API key. ChatGPT browser sign-in and Gemini Google account sign-in use their subscription endpoints; other connections let you change the API root for a proxy or compatible server. Ollama uses its native API; change the endpoint URL to use a local server or Ollama Cloud. Access and limits depend on your account.
 
-Search and chat have separate data choices. **Local search and PDF OCR run on your device.** Remote chat and remote embeddings can send material to the chosen provider. To keep chat content on your device too, use a local chat provider and check the external tools you enable.
+Search and chat have separate data choices. **Local lexical search and PDF OCR run on your device.** Remote chat and product-led query expansion can send material or the user's question to the chosen provider. Query expansion sends only the question and facet terms, never vault content. To keep chat content on your device too, use a local chat provider and check the external tools you enable.
 
 API keys and ChatGPT credentials are stored in **Obsidian's secret storage on this device**, separately from vault-synced plugin settings. Configure credentials on each device where you use the plugin.
 
 <details>
 <summary><strong>Local search and data controls</strong></summary>
 
-- **Meaning-based search:** choose Ternlight for short English notes or EmbeddingGemma 300M for multilingual material. Prepare the model files in settings and let indexing finish. Changing the embedding model rebuilds the index. Keyword search and built-in vault tools are available without an embedding index.
+- **Local lexical search:** search runs against a single local lexical index and does not require an embedding model. Text documents are indexed first; large extractable documents are prepared in the background. When you ask in chat, the selected chat model may expand the query (question text and facet terms only) to suggest translations and related terms, with a deterministic local fallback. The search screen uses the local query plan without model calls.
 - **Local storage:** search indexes and the PDF OCR cache stay in the vault's local browser storage. Indexed-vault review evaluates the allowed index on this device, re-checks the selected passages against the current files within a bounded review budget, and sends the verified evidence excerpts and review counts to the selected chat provider instead of the full text of every allowed document. A large collection takes more time and provider usage. Chat messages, referenced passages, and tool results may also be sent to configured providers or tools.
 - **Exclusions:** use `superpower-inside-exclude: true` in a note's top-level YAML or the document exclusion command. Path exclusions and sensitive-file safeguards also apply. Extension exclusions affect search and indexing; a direct reference can still read a supported file within the other safeguards and size limits.
 - **Responses and stopping:** indexed-vault answers appear after review and source checks finish. Other chat answers can stream. Stopping a run closes the active connection; the provider may continue inference after disconnection.
@@ -101,7 +101,7 @@ API keys and ChatGPT credentials are stored in **Obsidian's secret storage on th
 <details>
 <summary><strong>Connection and manual installation</strong></summary>
 
-- **ChatGPT:** choose **ChatGPT — browser OAuth** (the default), then **Sign in with ChatGPT**. Finish browser sign-in, fetch or add an available model, and run its generation test. Use a separate embedding connection, such as a built-in local model, for meaning-based search.
+- **ChatGPT:** choose **ChatGPT — browser OAuth** (the default), then **Sign in with ChatGPT**. Finish browser sign-in, fetch or add an available model, and run its generation test. Search uses the installed local lexical index; no separate embedding connection is needed.
 - **Google Gemini:** choose **Google Gemini**, then use a Google AI Studio API key or **Google account sign-in**. Google account sign-in uses Cloud Code Assist and may require a linked Google Cloud project.
 - **OpenCode:** choose **OpenCode** and enter your Console API key. The default endpoint is `https://opencode.ai/inference`; for the Go plan use `https://opencode.ai/inference/go`. Pick a default API format if you want, but imported models can use their own supported format.
 - **Ollama:** choose **Ollama** and set the endpoint to `http://localhost:11434` or `https://ollama.com`. Remote endpoints need an API key.
@@ -150,7 +150,7 @@ https://github.com/user-attachments/assets/c73dac24-3e09-4ec2-9c82-1d71b8d182a6
 
 ### 자료를 연결하는 일은 대화 안에서
 
-키워드·의미 검색으로 관련 구간을 찾고, 내장 볼트 도구로 앞뒤 내용을 읽거나 노트 링크를 따라갈 수 있습니다. 구간마다 직접 복사해 붙이지 않고 후속 질문을 이어 가세요. 내장 도구는 볼트를 읽으며, 결과를 저장하거나 삽입하는 작업은 사용자가 선택합니다.
+로컬 lexical 검색으로 관련 구간을 찾고, 내장 볼트 도구로 앞뒤 내용을 읽거나 노트 링크를 따라갈 수 있습니다. 채팅에서는 선택한 모델이 질문 텍스트와 검색 facet만 사용해 번역어·관련어 확장을 제안할 수 있으며, 실패하면 결정적 로컬 계획으로 대체합니다. 구간마다 직접 복사해 붙이지 않고 후속 질문을 이어 가세요. 내장 도구는 볼트를 읽으며, 결과를 저장하거나 삽입하는 작업은 사용자가 선택합니다.
 
 볼트 검색이 활성화된 질문은 허용 범위의 색인 문서를 검토한 뒤 답변합니다. 검색 순위는 먼저 읽을 순서에만 쓰며, 나머지 색인 문서를 검토에서 제외하지 않습니다. 각 원문 구간을 채택하거나 제외한 이유를 판단하고, 채택한 인용은 원문과 대조합니다. 답변에는 해당 출처를 연결합니다. 검토를 끝내지 못하면 일반 지식으로 답을 채우지 않고 실패를 알립니다.
 
@@ -197,14 +197,14 @@ PDF 본문이 있으면 그것을 사용합니다. 스캔은 내 기기에서 �
 
 **ChatGPT 브라우저 로그인·Google Gemini·OpenCode·Claude·Ollama·OpenRouter·OpenAI API 키·사용자 지정 엔드포인트**를 연결하고 모델을 선택하세요. ChatGPT 브라우저 로그인이 기본이며, OpenAI API 키는 레거시로 표시됩니다. OpenCode와 사용자 지정 엔드포인트는 Responses·Chat Completions·Anthropic Messages·Gemini 네이티브 형식을 지원하고 모델별로 지원 형식을 자동 선택합니다. Google Gemini는 Google 계정 로그인 또는 Google AI Studio API 키를 지원합니다. ChatGPT 브라우저 로그인과 Gemini Google 계정 로그인은 구독 endpoint를 사용하고, 나머지 연결은 프록시나 호환 서버를 위해 API 루트를 바꿀 수 있습니다. Ollama는 네이티브 API를 사용하며 endpoint를 바꿔 로컬 서버나 Ollama Cloud에 연결할 수 있습니다. 모델 접근 권한과 사용 한도는 계정에 따라 다릅니다.
 
-검색과 채팅의 데이터 처리 위치는 각각 선택합니다. **로컬 검색과 PDF OCR은 내 기기에서 실행됩니다.** 원격 채팅과 원격 임베딩은 선택한 제공자에게 자료를 보낼 수 있습니다. 채팅 내용도 기기 안에 두려면 로컬 채팅 제공자를 사용하고, 활성화한 외부 도구도 확인하세요.
+검색과 채팅의 데이터 처리 위치는 각각 선택합니다. **로컬 lexical 검색과 PDF OCR은 내 기기에서 실행됩니다.** 원격 채팅과 제품 주도 질의 확장은 선택한 제공자에게 자료 또는 사용자 질문을 보낼 수 있습니다. 질의 확장은 질문과 검색 facet만 전송하며 볼트 본문·경로는 보내지 않습니다. 채팅 내용도 기기 안에 두려면 로컬 채팅 제공자를 사용하고, 활성화한 외부 도구도 확인하세요.
 
 API 키와 ChatGPT 자격 증명은 볼트와 동기화되는 플러그인 설정과 분리해 **이 기기의 Obsidian 보안 저장소**에 보관합니다. 사용하는 기기마다 자격 증명을 설정하세요.
 
 <details>
 <summary><strong>로컬 검색과 데이터 제어</strong></summary>
 
-- **의미 검색:** 짧은 영어 노트에는 Ternlight, 다국어 자료에는 EmbeddingGemma 300M을 선택할 수 있습니다. 설정에서 모델 파일을 준비하고 인덱싱을 마치세요. 임베딩 모델을 바꾸면 인덱스를 다시 만듭니다. 키워드 검색과 내장 볼트 도구는 임베딩 인덱스 없이 사용할 수 있습니다.
+- **로컬 lexical 검색:** 임베딩 모델 없이 단일 로컬 lexical 색인으로 검색합니다. 텍스트 문서를 먼저 색인하고 큰 추출 문서는 백그라운드에서 준비합니다. 채팅에서는 선택한 모델이 질문 텍스트와 facet만으로 번역어·관련어 확장을 제안할 수 있고, 실패하면 결정적 로컬 계획으로 대체합니다. 검색 화면은 모델 호출 없이 로컬 계획만 사용합니다.
 - **로컬 저장:** 검색 인덱스와 PDF OCR 캐시는 해당 볼트의 로컬 브라우저 저장소에 남습니다. 색인 볼트 검토는 이 기기에서 허용된 색인 범위를 평가하고, 선택된 구절을 검토 예산 안에서 현재 원문과 다시 대조한 뒤 검증된 근거 발췌와 검토 집계를 선택한 채팅 제공자에게 보냅니다. 허용된 모든 문서의 전체 본문을 보내지는 않습니다. 자료가 많으면 시간과 제공자 사용량이 늘어납니다. 채팅 메시지·참조 구간·도구 결과도 설정한 제공자나 도구로 전송될 수 있습니다.
 - **자료 제외:** 노트 맨 위 YAML에 `superpower-inside-exclude: true`를 넣거나 문서 제외 명령을 사용하세요. 경로 제외와 민감 파일 보호도 적용됩니다. 확장자 제외는 검색·인덱싱에 적용되며, 지원 파일을 직접 참조하면 다른 보호 규칙과 크기 제한 안에서 읽을 수 있습니다.
 - **응답과 중단:** 색인 볼트 답변은 검토와 출처 검사가 끝난 뒤 표시합니다. 다른 채팅 답변은 스트리밍될 수 있습니다. 중단하면 진행 중인 연결을 닫지만, 제공자의 추론은 연결 종료 후에도 계속될 수 있습니다.
@@ -215,7 +215,7 @@ API 키와 ChatGPT 자격 증명은 볼트와 동기화되는 플러그인 설�
 <details>
 <summary><strong>연결과 수동 설치</strong></summary>
 
-- **ChatGPT:** 기본값인 **ChatGPT — 브라우저 OAuth**를 선택하고 **ChatGPT로 로그인**을 누르세요. 브라우저 로그인을 마친 뒤 사용 가능한 모델을 가져오거나 추가하고 생성 테스트를 실행하세요. 의미 검색에는 내장 로컬 모델 등 별도 임베딩 연결을 사용합니다.
+- **ChatGPT:** 기본값인 **ChatGPT — 브라우저 OAuth**를 선택하고 **ChatGPT로 로그인**을 누르세요. 브라우저 로그인을 마친 뒤 사용 가능한 모델을 가져오거나 추가하고 생성 테스트를 실행하세요. 검색은 설치된 로컬 lexical 색인을 사용하며 별도 임베딩 연결이 필요하지 않습니다.
 - **Google Gemini:** **Google Gemini**를 선택한 뒤 Google AI Studio API 키 또는 **Google 계정 로그인**을 사용하세요. Google 계정 로그인은 Cloud Code Assist를 사용하며 연결된 Google Cloud 프로젝트가 필요할 수 있습니다.
 - **OpenCode:** **OpenCode**를 선택하고 Console API 키를 입력하세요. 기본 endpoint는 `https://opencode.ai/inference`이며, Go 플랜은 `https://opencode.ai/inference/go`를 사용합니다. 기본 API 형식을 고를 수 있지만, 가져온 모델은 지원하는 형식을 자동으로 사용합니다.
 - **Ollama:** **Ollama**를 선택하고 endpoint를 `http://localhost:11434` 또는 `https://ollama.com`으로 설정하세요. 원격 endpoint에는 API 키가 필요합니다.

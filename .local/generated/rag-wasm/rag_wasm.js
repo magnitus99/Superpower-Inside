@@ -1,562 +1,183 @@
 /* @ts-self-types="./rag_wasm.d.ts" */
 
 /**
- * JS wrapper가 재사용할 수 있는 BM25 runtime index.
+ * passage 단위 lexical 색인입니다.
  */
-export class Bm25RuntimeIndex {
-    static __wrap(ptr) {
-        const obj = Object.create(Bm25RuntimeIndex.prototype);
-        obj.__wbg_ptr = ptr;
-        Bm25RuntimeIndexFinalization.register(obj, obj.__wbg_ptr, obj);
-        return obj;
-    }
+export class LexicalVaultIndex {
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
-        Bm25RuntimeIndexFinalization.unregister(this);
+        LexicalVaultIndexFinalization.unregister(this);
         return ptr;
     }
     free() {
         const ptr = this.__destroy_into_raw();
-        wasm.__wbg_bm25runtimeindex_free(ptr, 0);
+        wasm.__wbg_lexicalvaultindex_free(ptr, 0);
     }
     /**
-     * document 하나를 runtime index에 추가하거나 교체한다.
-     * @param {string} doc_id
-     * @param {string} text
-     * @param {string} source_path
-     * @param {number} tokenizer_version
-     */
-    add_document(doc_id, text, source_path, tokenizer_version) {
-        const val4 = +tokenizer_version;
-        let ptr0, len0, ptr1, len1, ptr2, len2;
-        try {
-            ptr0 = passStringToWasm0(doc_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(source_path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len2 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        wasm.bm25runtimeindex_add_document(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, val4);
-    }
-    /**
-     * 선택 필드 JSON과 함께 document 하나를 추가하거나 교체한다. 추가하면 1, 거부하면 0이다.
+     * 텍스트 한 파일을 passage로 나눠 추가·교체하고 준비된 binary를 반환한다.
      *
-     * `fields_json`은 `{"title":"...","headings":["..."],"path":"...","tags":["..."]}` 형식이다.
-     * 빈 문자열이면 선택 필드 없이 `sourcePath`만 경로 필드로 색인한다.
-     * @param {string} doc_id
+     * 실패하면 빈 vector를 반환하고 색인을 바꾸지 않는다.
+     * @param {string} path
      * @param {string} text
-     * @param {string} source_path
-     * @param {string} fields_json
-     * @param {number} tokenizer_version
-     * @returns {number}
-     */
-    add_document_fields_json(doc_id, text, source_path, fields_json, tokenizer_version) {
-        const val5 = +tokenizer_version;
-        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
-        try {
-            ptr0 = passStringToWasm0(doc_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(source_path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len2 = WASM_VECTOR_LEN;
-            ptr3 = passStringToWasm0(fields_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len3 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 1, 1); }
-            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.bm25runtimeindex_add_document_fields_json(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, val5);
-        return ret >>> 0;
-    }
-    /**
-     * bounded JSON 문서 batch를 한 번의 bridge 호출로 검증하고 추가한다.
-     * @param {string} documents_json
-     * @param {number} tokenizer_version
-     * @param {boolean} known_unique
-     * @returns {number}
-     */
-    add_documents_json(documents_json, tokenizer_version, known_unique) {
-        const val2 = +tokenizer_version;
-        const val3 = +known_unique;
-        const ptr0 = passStringToWasm0(documents_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.bm25runtimeindex_add_documents_json(this.__wbg_ptr, ptr0, len0, val2, val3);
-        return ret >>> 0;
-    }
-    /**
-     * 중복이 없다고 보장된 document 하나를 runtime index에 추가한다.
-     * @param {string} doc_id
-     * @param {string} text
-     * @param {string} source_path
-     * @param {number} tokenizer_version
-     */
-    add_new_document(doc_id, text, source_path, tokenizer_version) {
-        const val4 = +tokenizer_version;
-        let ptr0, len0, ptr1, len1, ptr2, len2;
-        try {
-            ptr0 = passStringToWasm0(doc_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(source_path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len2 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        wasm.bm25runtimeindex_add_new_document(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, val4);
-    }
-    /**
-     * 질의와 일치한 문서별 발생 횟수를 JSON 문자열로 반환한다.
-     *
-     * 점수·순위가 아니라 집계 인벤토리용 수치다. 상위 `limit`개 source path만
-     * 직렬화하고 총계는 전체 일치 기준을 유지한다.
-     * @param {string} query
-     * @param {number} limit
-     * @returns {string}
-     */
-    aggregate_json(query, limit) {
-        let deferred3_0;
-        let deferred3_1;
-        try {
-            const val2 = +limit;
-            const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            const len0 = WASM_VECTOR_LEN;
-            const ret = wasm.bm25runtimeindex_aggregate_json(this.__wbg_ptr, ptr0, len0, val2);
-            deferred3_0 = ret[0];
-            deferred3_1 = ret[1];
-            return getStringFromWasm0(ret[0], ret[1]);
-        } finally {
-            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-        }
-    }
-    /**
-     * 허용 경로를 목록 절단 전 적용해 범위 내 총계만 반환합니다.
-     * @param {string} query
-     * @param {number} limit
-     * @param {string} paths_json
-     * @returns {string}
-     */
-    aggregate_scoped_json(query, limit, paths_json) {
-        let deferred4_0;
-        let deferred4_1;
-        try {
-            const val3 = +limit;
-            let ptr0, len0, ptr1, len1;
-            try {
-                ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-                len0 = WASM_VECTOR_LEN;
-                ptr1 = passStringToWasm0(paths_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-                len1 = WASM_VECTOR_LEN;
-            } catch (e) {
-                if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-                if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-                throw e;
-            }
-            const ret = wasm.bm25runtimeindex_aggregate_scoped_json(this.__wbg_ptr, ptr0, len0, val3, ptr1, len1);
-            deferred4_0 = ret[0];
-            deferred4_1 = ret[1];
-            return getStringFromWasm0(ret[0], ret[1]);
-        } finally {
-            wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
-        }
-    }
-    /**
-     * Apply one binary page without tokenizing. Discard the candidate runtime on failure.
-     * @param {Uint8Array | number[]} page
-     * @returns {boolean}
-     */
-    apply_posting_page(page) {
-        const ptr0 = passArray8ToWasm0(page, wasm.__wbindgen_malloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.bm25runtimeindex_apply_posting_page(this.__wbg_ptr, ptr0, len0);
-        return ret !== 0;
-    }
-    /**
-     * 여러 facet 질의의 검색·집계를 한 번의 bridge 호출로 반환합니다.
-     *
-     * 입력은 `{"queries":[{"query":"…","limit":N}],
-     * "aggregates":[{"query":"…","limit":N}],"allowedPaths":[…]?}`이며,
-     * 출력은 `{"queries":[{"hits":[…] }],"aggregates":[…]}`입니다.
-     * `allowedPaths`는 batch 전체에 한 번만 적용합니다. aggregate 항목 안의
-     * `allowedPaths`는 조용히 무시하지 않고 입력 오류로 처리합니다.
-     * 검색은 점수 내림차순으로 정렬한 뒤 source path별 첫 hit만 남기고
-     * rank는 허용 청크 score 목록의 1 기반 순위입니다.
-     * @param {string} input_json
-     * @returns {string}
-     */
-    batch_search_and_aggregate_json(input_json) {
-        let deferred2_0;
-        let deferred2_1;
-        try {
-            const ptr0 = passStringToWasm0(input_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            const len0 = WASM_VECTOR_LEN;
-            const ret = wasm.bm25runtimeindex_batch_search_and_aggregate_json(this.__wbg_ptr, ptr0, len0);
-            deferred2_0 = ret[0];
-            deferred2_1 = ret[1];
-            return getStringFromWasm0(ret[0], ret[1]);
-        } finally {
-            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
-        }
-    }
-    /**
-     * Seal the validated ordered checkpoint base before applying a delta or serving a query.
-     * @param {number} expected
-     * @returns {boolean}
-     */
-    finish_posting_import(expected) {
-        const ret = wasm.bm25runtimeindex_finish_posting_import(this.__wbg_ptr, expected);
-        return ret !== 0;
-    }
-    /**
-     * legacy 또는 compact JSON payload에서 runtime index를 만든다.
-     * @param {string} payload
-     * @param {number} fallback_tokenizer_version
-     * @returns {Bm25RuntimeIndex}
-     */
-    static from_json(payload, fallback_tokenizer_version) {
-        const val2 = +fallback_tokenizer_version;
-        const ptr0 = passStringToWasm0(payload, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.bm25runtimeindex_from_json(ptr0, len0, val2);
-        return Bm25RuntimeIndex.__wrap(ret);
-    }
-    /**
-     * document가 하나 이상 있는지 반환한다.
-     * @returns {boolean}
-     */
-    is_ready() {
-        const ret = wasm.bm25runtimeindex_is_ready(this.__wbg_ptr);
-        return ret !== 0;
-    }
-    /**
-     * tokenizer contract version이 최신인지 반환한다.
-     * @param {number} tokenizer_version
-     * @returns {boolean}
-     */
-    is_tokenizer_current(tokenizer_version) {
-        const ret = wasm.bm25runtimeindex_is_tokenizer_current(this.__wbg_ptr, tokenizer_version);
-        return ret !== 0;
-    }
-    /**
-     * 빈 BM25 runtime index를 만든다.
-     * @param {number} tokenizer_version
-     */
-    constructor(tokenizer_version) {
-        const ret = wasm.bm25runtimeindex_new(tokenizer_version);
-        this.__wbg_ptr = ret;
-        Bm25RuntimeIndexFinalization.register(this, this.__wbg_ptr, this);
-        return this;
-    }
-    /**
-     * Export one bounded binary posting page. Empty means EOF, one byte means unsupported.
-     * @param {boolean} reset
+     * @param {string} metadata_json
+     * @param {number} max_passage_chars
      * @returns {Uint8Array}
      */
-    next_posting_page(reset) {
-        const ret = wasm.bm25runtimeindex_next_posting_page(this.__wbg_ptr, reset);
+    add_file_text_json(path, text, metadata_json, max_passage_chars) {
+        const val4 = +max_passage_chars;
+        let ptr0, len0, ptr1, len1, ptr2, len2;
+        try {
+            ptr0 = passStringToWasm0(path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passStringToWasm0(metadata_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len2 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.lexicalvaultindex_add_file_text_json(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, val4);
+        var v5 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v5;
+    }
+    /**
+     * 준비된 파일 binary를 검증해 추가·교체한다.
+     *
+     * 검증 실패 시 `false`를 반환하고 색인을 바꾸지 않는다.
+     * @param {Uint8Array | number[]} bytes
+     * @returns {boolean}
+     */
+    add_prepared_file_bytes(bytes) {
+        const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.lexicalvaultindex_add_prepared_file_bytes(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
+    }
+    /**
+     * 현재 live 색인 상태를 압축 스냅샷 binary로 내보낸다.
+     *
+     * 실패하면 빈 vector를 반환한다.
+     * @returns {Uint8Array}
+     */
+    export_snapshot_bytes() {
+        const ret = wasm.lexicalvaultindex_export_snapshot_bytes(this.__wbg_ptr);
         var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
         return v1;
     }
     /**
-     * 위치·필드 색인 상태를 JSON 문자열로 반환한다.
+     * 압축 스냅샷 binary를 검증해 색인 상태를 통째로 교체한다.
      *
-     * `positionedDocs`가 `totalDocs`보다 작으면 legacy snapshot처럼 위치 정보가 없는 문서가
-     * 섞여 있다는 뜻이다. 구문·근접·필드 질의는 그 문서를 검증 대상에서 제외하므로, 이 값이
-     * 다르면 원문으로 다시 색인해야 위치 기반 질의의 재현율이 회복된다.
-     * @returns {string}
+     * 실패하면 `false`를 반환하고 색인을 바꾸지 않는다.
+     * @param {Uint8Array | number[]} bytes
+     * @returns {boolean}
      */
-    position_index_status_json() {
-        let deferred1_0;
-        let deferred1_1;
-        try {
-            const ret = wasm.bm25runtimeindex_position_index_status_json(this.__wbg_ptr);
-            deferred1_0 = ret[0];
-            deferred1_1 = ret[1];
-            return getStringFromWasm0(ret[0], ret[1]);
-        } finally {
-            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
-        }
+    import_snapshot_bytes(bytes) {
+        const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.lexicalvaultindex_import_snapshot_bytes(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
     }
     /**
-     * document 하나를 runtime index에서 제거한다.
-     * @param {string} doc_id
+     * 빈 lexical 색인을 만든다.
      * @param {number} tokenizer_version
      */
-    remove_document(doc_id, tokenizer_version) {
-        const val2 = +tokenizer_version;
-        const ptr0 = passStringToWasm0(doc_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.bm25runtimeindex_remove_document(this.__wbg_ptr, ptr0, len0, val2);
-    }
-    /**
-     * source path에 속한 document들을 runtime index에서 제거한다.
-     * @param {string} source_path
-     * @param {number} tokenizer_version
-     */
-    remove_source(source_path, tokenizer_version) {
-        const val2 = +tokenizer_version;
-        const ptr0 = passStringToWasm0(source_path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.bm25runtimeindex_remove_source(this.__wbg_ptr, ptr0, len0, val2);
-    }
-    /**
-     * 질의문(구문·근접·필드·prefix 포함) score 목록을 JSON 문자열로 반환한다.
-     *
-     * 평문 term 질의는 기존 BM25 점수·순서 계약을 그대로 유지한다.
-     * @param {string} query
-     * @returns {string}
-     */
-    search_json(query) {
-        let deferred2_0;
-        let deferred2_1;
-        try {
-            const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            const len0 = WASM_VECTOR_LEN;
-            const ret = wasm.bm25runtimeindex_search_json(this.__wbg_ptr, ptr0, len0);
-            deferred2_0 = ret[0];
-            deferred2_1 = ret[1];
-            return getStringFromWasm0(ret[0], ret[1]);
-        } finally {
-            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
-        }
-    }
-    /**
-     * 개별 fallback도 batch와 같은 scoped 대표 경로를 반환합니다.
-     * batch의 입력 크기 제한은 적용하지 않으며 빈 배열 범위는 어느 경로도 허용하지 않습니다.
-     * @param {string} query
-     * @param {number} limit
-     * @param {string} paths_json
-     * @returns {string}
-     */
-    search_representatives_json(query, limit, paths_json) {
-        let deferred4_0;
-        let deferred4_1;
-        try {
-            const val3 = +limit;
-            let ptr0, len0, ptr1, len1;
-            try {
-                ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-                len0 = WASM_VECTOR_LEN;
-                ptr1 = passStringToWasm0(paths_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-                len1 = WASM_VECTOR_LEN;
-            } catch (e) {
-                if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-                if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-                throw e;
-            }
-            const ret = wasm.bm25runtimeindex_search_representatives_json(this.__wbg_ptr, ptr0, len0, val3, ptr1, len1);
-            deferred4_0 = ret[0];
-            deferred4_1 = ret[1];
-            return getStringFromWasm0(ret[0], ret[1]);
-        } finally {
-            wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
-        }
-    }
-    /**
-     * 질의문(구문·근접·필드·prefix 포함) 상위 score 목록만 JSON 문자열로 반환한다.
-     * @param {string} query
-     * @param {number} limit
-     * @returns {string}
-     */
-    search_top_json(query, limit) {
-        let deferred3_0;
-        let deferred3_1;
-        try {
-            const val2 = +limit;
-            const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            const len0 = WASM_VECTOR_LEN;
-            const ret = wasm.bm25runtimeindex_search_top_json(this.__wbg_ptr, ptr0, len0, val2);
-            deferred3_0 = ret[0];
-            deferred3_1 = ret[1];
-            return getStringFromWasm0(ret[0], ret[1]);
-        } finally {
-            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-        }
-    }
-    /**
-     * 확장 사다리 결과를 JSON으로 직렬화한다.
-     *
-     * `{"step":0,"required":3,"clauseCount":3,"hits":[{"docId":"…","score":1.0}]}` 형태다.
-     * @param {string} query
-     * @param {number} limit
-     * @returns {string}
-     */
-    search_top_relaxed_json(query, limit) {
-        let deferred3_0;
-        let deferred3_1;
-        try {
-            const val2 = +limit;
-            const ptr0 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            const len0 = WASM_VECTOR_LEN;
-            const ret = wasm.bm25runtimeindex_search_top_relaxed_json(this.__wbg_ptr, ptr0, len0, val2);
-            deferred3_0 = ret[0];
-            deferred3_1 = ret[1];
-            return getStringFromWasm0(ret[0], ret[1]);
-        } finally {
-            wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-        }
-    }
-    /**
-     * doc id에 대응되는 source path를 반환한다. 없으면 빈 문자열이다.
-     * @param {string} doc_id
-     * @returns {string}
-     */
-    source_path_for_doc(doc_id) {
-        let deferred2_0;
-        let deferred2_1;
-        try {
-            const ptr0 = passStringToWasm0(doc_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            const len0 = WASM_VECTOR_LEN;
-            const ret = wasm.bm25runtimeindex_source_path_for_doc(this.__wbg_ptr, ptr0, len0);
-            deferred2_0 = ret[0];
-            deferred2_1 = ret[1];
-            return getStringFromWasm0(ret[0], ret[1]);
-        } finally {
-            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
-        }
-    }
-    /**
-     * compact v3 JSON payload로 직렬화한다.
-     * @returns {string}
-     */
-    to_json() {
-        let deferred1_0;
-        let deferred1_1;
-        try {
-            const ret = wasm.bm25runtimeindex_to_json(this.__wbg_ptr);
-            deferred1_0 = ret[0];
-            deferred1_1 = ret[1];
-            return getStringFromWasm0(ret[0], ret[1]);
-        } finally {
-            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
-        }
-    }
-    /**
-     * Returns the complete compact snapshot, or an empty string if it exceeds the UTF-8 cap.
-     * @param {number} max_bytes
-     * @returns {string}
-     */
-    to_json_bounded(max_bytes) {
-        let deferred1_0;
-        let deferred1_1;
-        try {
-            const ret = wasm.bm25runtimeindex_to_json_bounded(this.__wbg_ptr, max_bytes);
-            deferred1_0 = ret[0];
-            deferred1_1 = ret[1];
-            return getStringFromWasm0(ret[0], ret[1]);
-        } finally {
-            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
-        }
-    }
-    /**
-     * tokenizer contract version을 반환한다.
-     * @returns {number}
-     */
-    tokenizer_version() {
-        const ret = wasm.bm25runtimeindex_tokenizer_version(this.__wbg_ptr);
-        return ret >>> 0;
-    }
-    /**
-     * indexed document 수를 반환한다.
-     * @returns {number}
-     */
-    total_docs() {
-        const ret = wasm.bm25runtimeindex_total_docs(this.__wbg_ptr);
-        return ret >>> 0;
-    }
-}
-if (Symbol.dispose) Bm25RuntimeIndex.prototype[Symbol.dispose] = Bm25RuntimeIndex.prototype.free;
-
-/**
- * JS wrapper가 재사용할 수 있는 IVF ANN runtime index.
- */
-export class IvfRuntimeIndex {
-    __destroy_into_raw() {
-        const ptr = this.__wbg_ptr;
-        this.__wbg_ptr = 0;
-        IvfRuntimeIndexFinalization.unregister(this);
-        return ptr;
-    }
-    free() {
-        const ptr = this.__destroy_into_raw();
-        wasm.__wbg_ivfruntimeindex_free(ptr, 0);
-    }
-    /**
-     * cluster count를 반환한다.
-     * @returns {number}
-     */
-    cluster_count() {
-        const ret = wasm.ivfruntimeindex_cluster_count(this.__wbg_ptr);
-        return ret >>> 0;
-    }
-    /**
-     * vector dimension을 반환한다.
-     * @returns {number}
-     */
-    dimensions() {
-        const ret = wasm.ivfruntimeindex_dimensions(this.__wbg_ptr);
-        return ret >>> 0;
-    }
-    /**
-     * flattened row-major vector matrix로 IVF runtime index를 만든다.
-     * @param {Float32Array | number[]} vectors
-     * @param {number} dimensions
-     * @param {number} requested_cluster_count
-     * @param {number} iterations
-     */
-    constructor(vectors, dimensions, requested_cluster_count, iterations) {
-        const val2 = +dimensions;
-        const val3 = +requested_cluster_count;
-        const val4 = +iterations;
-        const ptr0 = passArrayF32ToWasm0(vectors, wasm.__wbindgen_malloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.ivfruntimeindex_new(ptr0, len0, val2, val3, val4);
+    constructor(tokenizer_version) {
+        const ret = wasm.lexicalvaultindex_new(tokenizer_version);
         this.__wbg_ptr = ret;
-        IvfRuntimeIndexFinalization.register(this, this.__wbg_ptr, this);
+        LexicalVaultIndexFinalization.register(this, this.__wbg_ptr, this);
         return this;
     }
     /**
-     * centroid probe와 candidate scoring을 Rust 내부에서 수행해 top-k row index/score pair를 반환한다.
-     * @param {Float32Array | number[]} query
-     * @param {number} top_k
-     * @param {number} probe_count
-     * @returns {Float64Array}
+     * 색인 상태를 바꾸지 않고 파일 본문을 prepared binary로 준비한다.
+     * @param {string} path
+     * @param {string} text
+     * @param {string} metadata_json
+     * @param {number} max_passage_chars
+     * @returns {Uint8Array}
      */
-    query(query, top_k, probe_count) {
-        const val2 = +top_k;
-        const val3 = +probe_count;
-        const ptr0 = passArrayF32ToWasm0(query, wasm.__wbindgen_malloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.ivfruntimeindex_query(this.__wbg_ptr, ptr0, len0, val2, val3);
-        var v4 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-        return v4;
+    prepare_file_bytes(path, text, metadata_json, max_passage_chars) {
+        const val4 = +max_passage_chars;
+        let ptr0, len0, ptr1, len1, ptr2, len2;
+        try {
+            ptr0 = passStringToWasm0(path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passStringToWasm0(metadata_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len2 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.lexicalvaultindex_prepare_file_bytes(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, val4);
+        var v5 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v5;
     }
     /**
-     * original row count를 반환한다.
+     * 지정한 경로의 live 파일을 제거한다. live가 아니면 `false`입니다.
+     * @param {string} path
+     * @returns {boolean}
+     */
+    remove_source(path) {
+        const ptr0 = passStringToWasm0(path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.lexicalvaultindex_remove_source(this.__wbg_ptr, ptr0, len0);
+        return ret !== 0;
+    }
+    /**
+     * 검색 요청 `JSON`을 실행하고 응답 `JSON`을 반환한다. 요청이 잘못되면 빈 문자열입니다.
+     * @param {string} request_json
+     * @returns {string}
+     */
+    search_json(request_json) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.lexicalvaultindex_search_json(this.__wbg_ptr, ptr0, len0);
+            deferred2_0 = ret[0];
+            deferred2_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * tokenizer 계약 version을 반환한다.
      * @returns {number}
      */
-    row_count() {
-        const ret = wasm.ivfruntimeindex_row_count(this.__wbg_ptr);
+    tokenizer_version() {
+        const ret = wasm.lexicalvaultindex_tokenizer_version(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * live 문서 수를 반환한다.
+     * @returns {number}
+     */
+    total_documents() {
+        const ret = wasm.lexicalvaultindex_total_documents(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * live passage 수를 반환한다.
+     * @returns {number}
+     */
+    total_passages() {
+        const ret = wasm.lexicalvaultindex_total_passages(this.__wbg_ptr);
         return ret >>> 0;
     }
 }
-if (Symbol.dispose) IvfRuntimeIndex.prototype[Symbol.dispose] = IvfRuntimeIndex.prototype.free;
+if (Symbol.dispose) LexicalVaultIndex.prototype[Symbol.dispose] = LexicalVaultIndex.prototype.free;
 
 /**
  * 완전한 source summary만 받는 작은 checked reducer입니다.
@@ -697,93 +318,6 @@ export class LiteralSourceScanner {
 if (Symbol.dispose) LiteralSourceScanner.prototype[Symbol.dispose] = LiteralSourceScanner.prototype.free;
 
 /**
- * JS wrapper가 재사용할 수 있는 normalized vector runtime index.
- */
-export class VectorRuntimeIndex {
-    __destroy_into_raw() {
-        const ptr = this.__wbg_ptr;
-        this.__wbg_ptr = 0;
-        VectorRuntimeIndexFinalization.unregister(this);
-        return ptr;
-    }
-    free() {
-        const ptr = this.__destroy_into_raw();
-        wasm.__wbg_vectorruntimeindex_free(ptr, 0);
-    }
-    /**
-     * vector dimension을 반환한다.
-     * @returns {number}
-     */
-    dimensions() {
-        const ret = wasm.vectorruntimeindex_dimensions(this.__wbg_ptr);
-        return ret >>> 0;
-    }
-    /**
-     * flattened row-major vector matrix로 runtime index를 만든다.
-     * @param {Float32Array | number[]} vectors
-     * @param {number} dimensions
-     */
-    constructor(vectors, dimensions) {
-        const val2 = +dimensions;
-        const ptr0 = passArrayF32ToWasm0(vectors, wasm.__wbindgen_malloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.vectorruntimeindex_new(ptr0, len0, val2);
-        this.__wbg_ptr = ret;
-        VectorRuntimeIndexFinalization.register(this, this.__wbg_ptr, this);
-        return this;
-    }
-    /**
-     * 모든 valid row에서 top-k row index/score pair를 반환한다.
-     * @param {Float32Array | number[]} query
-     * @param {number} top_k
-     * @returns {Float64Array}
-     */
-    rank_top_k(query, top_k) {
-        const val2 = +top_k;
-        const ptr0 = passArrayF32ToWasm0(query, wasm.__wbindgen_malloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.vectorruntimeindex_rank_top_k(this.__wbg_ptr, ptr0, len0, val2);
-        var v3 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-        return v3;
-    }
-    /**
-     * 지정된 row index 후보 안에서 top-k row index/score pair를 반환한다.
-     * @param {Float32Array | number[]} query
-     * @param {Uint32Array | number[]} row_indices
-     * @param {number} top_k
-     * @returns {Float64Array}
-     */
-    rank_top_k_filtered(query, row_indices, top_k) {
-        const val3 = +top_k;
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passArrayF32ToWasm0(query, wasm.__wbindgen_malloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passArray32ToWasm0(row_indices, wasm.__wbindgen_malloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
-            throw e;
-        }
-        const ret = wasm.vectorruntimeindex_rank_top_k_filtered(this.__wbg_ptr, ptr0, len0, ptr1, len1, val3);
-        var v4 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-        return v4;
-    }
-    /**
-     * original row count를 반환한다.
-     * @returns {number}
-     */
-    row_count() {
-        const ret = wasm.vectorruntimeindex_row_count(this.__wbg_ptr);
-        return ret >>> 0;
-    }
-}
-if (Symbol.dispose) VectorRuntimeIndex.prototype[Symbol.dispose] = VectorRuntimeIndex.prototype.free;
-
-/**
  * JSON 본문 복사 없이 UTF-8 버퍼를 워커에 전달하는 XLSX 추출 결과입니다.
  */
 export class XlsxSourceText {
@@ -871,114 +405,6 @@ export class XlsxSourceText {
 if (Symbol.dispose) XlsxSourceText.prototype[Symbol.dispose] = XlsxSourceText.prototype.free;
 
 /**
- * retrieval source score/rank를 source-aware RAG relevance 계산 입력으로 요약한다.
- * @param {Uint8Array | number[]} source_codes
- * @param {Float64Array | number[]} source_scores
- * @param {Float64Array | number[]} source_ranks
- * @returns {Float64Array}
- */
-export function analyze_retrieval_sources(source_codes, source_scores, source_ranks) {
-    let ptr0, len0, ptr1, len1, ptr2, len2;
-    try {
-        ptr0 = passArray8ToWasm0(source_codes, wasm.__wbindgen_malloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passArrayF64ToWasm0(source_scores, wasm.__wbindgen_malloc);
-        len1 = WASM_VECTOR_LEN;
-        ptr2 = passArrayF64ToWasm0(source_ranks, wasm.__wbindgen_malloc);
-        len2 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 8, 8); }
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-        throw e;
-    }
-    const ret = wasm.analyze_retrieval_sources(ptr0, len0, ptr1, len1, ptr2, len2);
-    var v4 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-    return v4;
-}
-
-/**
- * flattened vector matrix의 각 row를 가장 가까운 centroid index로 배정한다.
- * @param {Float64Array | number[]} vectors
- * @param {Float64Array | number[]} centroids
- * @param {number} dimensions
- * @returns {Float64Array}
- */
-export function assign_vector_clusters(vectors, centroids, dimensions) {
-    const val3 = +dimensions;
-    let ptr0, len0, ptr1, len1;
-    try {
-        ptr0 = passArrayF64ToWasm0(vectors, wasm.__wbindgen_malloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passArrayF64ToWasm0(centroids, wasm.__wbindgen_malloc);
-        len1 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 8, 8); }
-        throw e;
-    }
-    const ret = wasm.assign_vector_clusters(ptr0, len0, ptr1, len1, val3);
-    var v4 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-    return v4;
-}
-
-/**
- * flattened posting list에서 `BM25` doc index와 score 쌍을 계산한다.
- * @param {Uint32Array | number[]} term_offsets
- * @param {Uint32Array | number[]} doc_indices
- * @param {Float64Array | number[]} term_frequencies
- * @param {Float64Array | number[]} doc_lengths
- * @param {number} total_docs
- * @param {number} avg_doc_length
- * @returns {Float64Array}
- */
-export function bm25_score_pairs(term_offsets, doc_indices, term_frequencies, doc_lengths, total_docs, avg_doc_length) {
-    const val5 = +total_docs;
-    const val6 = +avg_doc_length;
-    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
-    try {
-        ptr0 = passArray32ToWasm0(term_offsets, wasm.__wbindgen_malloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passArray32ToWasm0(doc_indices, wasm.__wbindgen_malloc);
-        len1 = WASM_VECTOR_LEN;
-        ptr2 = passArrayF64ToWasm0(term_frequencies, wasm.__wbindgen_malloc);
-        len2 = WASM_VECTOR_LEN;
-        ptr3 = passArrayF64ToWasm0(doc_lengths, wasm.__wbindgen_malloc);
-        len3 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 8, 8); }
-        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 8, 8); }
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
-        throw e;
-    }
-    const ret = wasm.bm25_score_pairs(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, val5, val6);
-    var v7 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-    return v7;
-}
-
-/**
- * flattened vector matrix에서 `IVF ANN` 초기 centroid matrix를 계산한다.
- * @param {Float64Array | number[]} vectors
- * @param {number} dimensions
- * @param {number} requested_cluster_count
- * @returns {Float64Array}
- */
-export function build_initial_centroids(vectors, dimensions, requested_cluster_count) {
-    const val2 = +dimensions;
-    const val3 = +requested_cluster_count;
-    const ptr0 = passArrayF64ToWasm0(vectors, wasm.__wbindgen_malloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.build_initial_centroids(ptr0, len0, val2, val3);
-    var v4 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-    return v4;
-}
-
-/**
  * Markdown을 heading/code block/paragraph 경계 기준으로 chunk JSON으로 만든다.
  * @param {string} content
  * @param {number} max_chunk_size
@@ -1047,36 +473,6 @@ export function classify_mcp_tool_error_json(raw_msg) {
 }
 
 /**
- * 후보 reason 목록을 인덱스 순서로 중복 제거해 반환한다.
- * @param {string} candidate_reasons_json
- * @param {string} candidate_indexes_json
- * @returns {string}
- */
-export function collect_candidate_reasons(candidate_reasons_json, candidate_indexes_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(candidate_reasons_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(candidate_indexes_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.collect_candidate_reasons(ptr0, len0, ptr1, len1);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
  * `TypeScript` 호스트에 노출할 `Rust` 코어 버전을 반환한다.
  * @returns {string}
  */
@@ -1091,28 +487,6 @@ export function core_version() {
     } finally {
         wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
     }
-}
-
-/**
- * `WASM` 호출용 cosine similarity. invalid vector는 `NaN`으로 반환한다.
- * @param {Float64Array | number[]} left
- * @param {Float64Array | number[]} right
- * @returns {number}
- */
-export function cosine_similarity_or_nan(left, right) {
-    let ptr0, len0, ptr1, len1;
-    try {
-        ptr0 = passArrayF64ToWasm0(left, wasm.__wbindgen_malloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passArrayF64ToWasm0(right, wasm.__wbindgen_malloc);
-        len1 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 8, 8); }
-        throw e;
-    }
-    const ret = wasm.cosine_similarity_or_nan(ptr0, len0, ptr1, len1);
-    return ret;
 }
 
 /**
@@ -1204,44 +578,6 @@ export function create_context_preview(text) {
         return getStringFromWasm0(ret[0], ret[1]);
     } finally {
         wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
-    }
-}
-
-/**
- * 벡터 entry snapshot 배열 fingerprint를 생성한다.
- * @param {string} entry_ids_json
- * @param {string} content_hashes_json
- * @param {string} indexed_ats_json
- * @param {string} vector_lengths_json
- * @returns {string}
- */
-export function create_entries_fingerprint(entry_ids_json, content_hashes_json, indexed_ats_json, vector_lengths_json) {
-    let deferred5_0;
-    let deferred5_1;
-    try {
-        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
-        try {
-            ptr0 = passStringToWasm0(entry_ids_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(content_hashes_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(indexed_ats_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len2 = WASM_VECTOR_LEN;
-            ptr3 = passStringToWasm0(vector_lengths_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len3 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 1, 1); }
-            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.create_entries_fingerprint(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
-        deferred5_0 = ret[0];
-        deferred5_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
     }
 }
 
@@ -1344,33 +680,6 @@ export function derive_research_coverage_receipt_json(input_json) {
     } finally {
         wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
     }
-}
-
-/**
- * 검색 질의와 문서에 공식 `EmbeddingGemma` 접두사를 적용한다.
- * @param {string} texts_json
- * @param {string} kind
- * @returns {string | undefined}
- */
-export function embedding_gemma_inputs_json(texts_json, kind) {
-    let ptr0, len0, ptr1, len1;
-    try {
-        ptr0 = passStringToWasm0(texts_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passStringToWasm0(kind, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        len1 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-        throw e;
-    }
-    const ret = wasm.embedding_gemma_inputs_json(ptr0, len0, ptr1, len1);
-    let v3;
-    if (ret[0] !== 0) {
-        v3 = getStringFromWasm0(ret[0], ret[1]);
-        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    }
-    return v3;
 }
 
 /**
@@ -1718,28 +1027,6 @@ export function is_recommendable_exclude_extension_json(extension) {
 }
 
 /**
- * RAG 후보가 최종 context 후보로 유지될 만큼 관련 있는지 판단한다.
- * @param {Float64Array | number[]} config
- * @param {Uint8Array | number[]} source_codes
- * @returns {boolean}
- */
-export function is_relevant_result(config, source_codes) {
-    let ptr0, len0, ptr1, len1;
-    try {
-        ptr0 = passArrayF64ToWasm0(config, wasm.__wbindgen_malloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passArray8ToWasm0(source_codes, wasm.__wbindgen_malloc);
-        len1 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 8, 8); }
-        throw e;
-    }
-    const ret = wasm.is_relevant_result(ptr0, len0, ptr1, len1);
-    return ret !== 0;
-}
-
-/**
  * 명시 폴더의 개념 비교와 종합은 인용문 한 곳을 찾는 요청과 구분한다.
  * @param {string} question
  * @returns {boolean}
@@ -1772,28 +1059,6 @@ export function is_whole_vault_research_intent(question) {
     const ptr0 = passStringToWasm0(question, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.is_whole_vault_research_intent(ptr0, len0);
-    return ret !== 0;
-}
-
-/**
- * 다운로드 응답의 HTTP 상태, 구간과 길이가 요청과 일치하는지 검사한다.
- * @param {number} start
- * @param {number} end
- * @param {number} total
- * @param {number} status
- * @param {number} length
- * @param {string} content_range
- * @returns {boolean}
- */
-export function local_model_range_matches(start, end, total, status, length, content_range) {
-    const val2 = +start;
-    const val3 = +end;
-    const val4 = +total;
-    const val5 = +status;
-    const val6 = +length;
-    const ptr0 = passStringToWasm0(content_range, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.local_model_range_matches(val2, val3, val4, val5, val6, ptr0, len0);
     return ret !== 0;
 }
 
@@ -2118,232 +1383,6 @@ export function plan_assistant_response_classification_json(content, reasoning) 
             throw e;
         }
         const ret = wasm.plan_assistant_response_classification_json(ptr0, len0, ptr1, len1);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * BM25 hit, id lookup entry, file-path lookup entry를 최종 candidate plan으로 해석한다.
- * @param {string} hits_json
- * @param {string} found_entries_json
- * @param {string} path_entries_json
- * @param {number} candidate_limit
- * @param {number} max_score
- * @returns {string}
- */
-export function plan_bm25_candidate_resolution_json(hits_json, found_entries_json, path_entries_json, candidate_limit, max_score) {
-    let deferred6_0;
-    let deferred6_1;
-    try {
-        const val4 = +candidate_limit;
-        const val5 = +max_score;
-        let ptr0, len0, ptr1, len1, ptr2, len2;
-        try {
-            ptr0 = passStringToWasm0(hits_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(found_entries_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(path_entries_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len2 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_bm25_candidate_resolution_json(ptr0, len0, ptr1, len1, ptr2, len2, val4, val5);
-        deferred6_0 = ret[0];
-        deferred6_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred6_0, deferred6_1, 1);
-    }
-}
-
-/**
- * BM25 score hit 목록을 score 순서로 제한하고 lookup plan을 JSON으로 반환한다.
- * @param {string} hits_json
- * @param {number} candidate_limit
- * @param {number} lookup_multiplier
- * @returns {string}
- */
-export function plan_bm25_hit_lookup_json(hits_json, candidate_limit, lookup_multiplier) {
-    let deferred4_0;
-    let deferred4_1;
-    try {
-        const val2 = +candidate_limit;
-        const val3 = +lookup_multiplier;
-        const ptr0 = passStringToWasm0(hits_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.plan_bm25_hit_lookup_json(ptr0, len0, val2, val3);
-        deferred4_0 = ret[0];
-        deferred4_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
-    }
-}
-
-/**
- * BM25 index에 문서 하나를 추가/교체한 새 index JSON plan을 만든다.
- * @param {string} index_json
- * @param {string} doc_id
- * @param {string} text
- * @param {string} source_path
- * @param {number} tokenizer_version
- * @returns {string}
- */
-export function plan_bm25_index_add_document_json(index_json, doc_id, text, source_path, tokenizer_version) {
-    let deferred6_0;
-    let deferred6_1;
-    try {
-        const val5 = +tokenizer_version;
-        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
-        try {
-            ptr0 = passStringToWasm0(index_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(doc_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len2 = WASM_VECTOR_LEN;
-            ptr3 = passStringToWasm0(source_path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len3 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 1, 1); }
-            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_bm25_index_add_document_json(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, val5);
-        deferred6_0 = ret[0];
-        deferred6_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred6_0, deferred6_1, 1);
-    }
-}
-
-/**
- * BM25 index에서 문서 하나를 제거한 새 index JSON plan을 만든다.
- * @param {string} index_json
- * @param {string} doc_id
- * @param {number} tokenizer_version
- * @returns {string}
- */
-export function plan_bm25_index_remove_document_json(index_json, doc_id, tokenizer_version) {
-    let deferred4_0;
-    let deferred4_1;
-    try {
-        const val3 = +tokenizer_version;
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(index_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(doc_id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_bm25_index_remove_document_json(ptr0, len0, ptr1, len1, val3);
-        deferred4_0 = ret[0];
-        deferred4_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
-    }
-}
-
-/**
- * BM25 index에서 source path에 속한 문서를 제거한 새 index JSON plan을 만든다.
- * @param {string} index_json
- * @param {string} source_path
- * @param {number} tokenizer_version
- * @returns {string}
- */
-export function plan_bm25_index_remove_source_json(index_json, source_path, tokenizer_version) {
-    let deferred4_0;
-    let deferred4_1;
-    try {
-        const val3 = +tokenizer_version;
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(index_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(source_path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_bm25_index_remove_source_json(ptr0, len0, ptr1, len1, val3);
-        deferred4_0 = ret[0];
-        deferred4_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
-    }
-}
-
-/**
- * BM25 index와 raw query에서 doc score JSON plan을 만든다.
- * @param {string} index_json
- * @param {string} query
- * @returns {string}
- */
-export function plan_bm25_search_json(index_json, query) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(index_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(query, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_bm25_search_json(ptr0, len0, ptr1, len1);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * BM25 hit 중 id lookup에서 발견되지 않은 source file path 목록을 JSON으로 반환한다.
- * @param {string} hits_json
- * @param {string} found_entry_ids_json
- * @returns {string}
- */
-export function plan_bm25_source_lookups_json(hits_json, found_entry_ids_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(hits_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(found_entry_ids_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_bm25_source_lookups_json(ptr0, len0, ptr1, len1);
         deferred3_0 = ret[0];
         deferred3_1 = ret[1];
         return getStringFromWasm0(ret[0], ret[1]);
@@ -2688,97 +1727,6 @@ export function plan_context_sources_json(results_json, verifications_json, firs
 }
 
 /**
- * Query result 후보의 source path/heading 문자열을 포함해 MMR diversity index plan을 만든다.
- * @param {string} candidates_json
- * @param {number} top_k
- * @returns {string}
- */
-export function plan_diverse_result_indices_json(candidates_json, top_k) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const val2 = +top_k;
-        const ptr0 = passStringToWasm0(candidates_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.plan_diverse_result_indices_json(ptr0, len0, val2);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * 동일 문자열을 재사용하도록 글자수순 입력, 원순서 복원과 누적 처리 수를 반환한다.
- * @param {string} texts_json
- * @returns {string | undefined}
- */
-export function plan_embedding_inputs_json(texts_json) {
-    const ptr0 = passStringToWasm0(texts_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.plan_embedding_inputs_json(ptr0, len0);
-    let v2;
-    if (ret[0] !== 0) {
-        v2 = getStringFromWasm0(ret[0], ret[1]);
-        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    }
-    return v2;
-}
-
-/**
- * 청크가 없는 파일도 완료 상태로 유지할 file index record JSON plan을 만든다.
- * @param {string} entry_json
- * @param {number} updated
- * @returns {string}
- */
-export function plan_empty_file_index_record_json(entry_json, updated) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const val2 = +updated;
-        const ptr0 = passStringToWasm0(entry_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.plan_empty_file_index_record_json(ptr0, len0, val2);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * evidence score 목록을 max-score, first-seen tie 순서로 candidate order plan으로 만든다.
- * @param {string} scores_json
- * @param {string} available_evidence_ids_json
- * @returns {string}
- */
-export function plan_evidence_candidate_order_json(scores_json, available_evidence_ids_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(scores_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(available_evidence_ids_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_evidence_candidate_order_json(ptr0, len0, ptr1, len1);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
  * 원문 수집의 다음 읽기 전용 호출을 결정합니다.
  * @param {string} input
  * @returns {string}
@@ -2815,28 +1763,6 @@ export function plan_exclude_path_metadata_json(input_json) {
         return getStringFromWasm0(ret[0], ret[1]);
     } finally {
         wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
-    }
-}
-
-/**
- * vector entry metadata snapshot에서 file index record JSON plan을 만든다.
- * @param {string} entries_json
- * @param {number} updated
- * @returns {string}
- */
-export function plan_file_index_records_json(entries_json, updated) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const val2 = +updated;
-        const ptr0 = passStringToWasm0(entries_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.plan_file_index_records_json(ptr0, len0, val2);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
     }
 }
 
@@ -3298,70 +2224,6 @@ export function plan_mcp_server_candidates_json(preferred_server_names_json, ena
     } finally {
         wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
     }
-}
-
-/**
- * retrieval provider 후보를 entry별로 병합할 numeric plan을 계산한다.
- * @param {Uint32Array | number[]} entry_indices
- * @param {Uint8Array | number[]} source_codes
- * @param {Float64Array | number[]} source_scores
- * @param {Float64Array | number[]} source_ranks
- * @returns {Float64Array}
- */
-export function plan_merged_retrieval_candidates(entry_indices, source_codes, source_scores, source_ranks) {
-    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
-    try {
-        ptr0 = passArray32ToWasm0(entry_indices, wasm.__wbindgen_malloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passArray8ToWasm0(source_codes, wasm.__wbindgen_malloc);
-        len1 = WASM_VECTOR_LEN;
-        ptr2 = passArrayF64ToWasm0(source_scores, wasm.__wbindgen_malloc);
-        len2 = WASM_VECTOR_LEN;
-        ptr3 = passArrayF64ToWasm0(source_ranks, wasm.__wbindgen_malloc);
-        len3 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 8, 8); }
-        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 8, 8); }
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
-        throw e;
-    }
-    const ret = wasm.plan_merged_retrieval_candidates(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
-    var v5 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-    return v5;
-}
-
-/**
- * retrieval provider 후보를 `entry id`별로 병합할 numeric plan을 계산한다.
- * @param {string} entry_ids_json
- * @param {Uint8Array | number[]} source_codes
- * @param {Float64Array | number[]} source_scores
- * @param {Float64Array | number[]} source_ranks
- * @returns {Float64Array}
- */
-export function plan_merged_retrieval_candidates_by_entry_id(entry_ids_json, source_codes, source_scores, source_ranks) {
-    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
-    try {
-        ptr0 = passStringToWasm0(entry_ids_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passArray8ToWasm0(source_codes, wasm.__wbindgen_malloc);
-        len1 = WASM_VECTOR_LEN;
-        ptr2 = passArrayF64ToWasm0(source_scores, wasm.__wbindgen_malloc);
-        len2 = WASM_VECTOR_LEN;
-        ptr3 = passArrayF64ToWasm0(source_ranks, wasm.__wbindgen_malloc);
-        len3 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 8, 8); }
-        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 8, 8); }
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-        throw e;
-    }
-    const ret = wasm.plan_merged_retrieval_candidates_by_entry_id(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
-    var v5 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-    return v5;
 }
 
 /**
@@ -3844,22 +2706,35 @@ export function plan_provider_verification_reset_json(models_json) {
 }
 
 /**
- * RAG query result score row를 `JSON` plan으로 계산한다.
- * @param {string} input_json
+ * 모델이 제안한 facet별 질의 확장을 검증·상한 적용해 정규화한다.
+ *
+ * `facet_ids_json`은 로컬 검색 계획의 facet ID 배열(최대 3개), `response_json`은
+ * 모델 응답 JSON 문자열이다. 허용된 facet과 제한 안의 용어만 반환하며 실패 시 빈 문자열이다.
+ * @param {string} facet_ids_json
+ * @param {string} response_json
  * @returns {string}
  */
-export function plan_query_result_score_json(input_json) {
-    let deferred2_0;
-    let deferred2_1;
+export function plan_query_expansion_json(facet_ids_json, response_json) {
+    let deferred3_0;
+    let deferred3_1;
     try {
-        const ptr0 = passStringToWasm0(input_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.plan_query_result_score_json(ptr0, len0);
-        deferred2_0 = ret[0];
-        deferred2_1 = ret[1];
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(facet_ids_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(response_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        const ret = wasm.plan_query_expansion_json(ptr0, len0, ptr1, len1);
+        deferred3_0 = ret[0];
+        deferred3_1 = ret[1];
         return getStringFromWasm0(ret[0], ret[1]);
     } finally {
-        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
     }
 }
 
@@ -4217,98 +3092,6 @@ export function plan_repeated_tool_call_indices_json(history_json, candidates_js
         return getStringFromWasm0(ret[0], ret[1]);
     } finally {
         wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
-    }
-}
-
-/**
- * LLM reranker provider에 넘길 system/user message content를 JSON으로 계획한다.
- * @param {string} question
- * @param {string} candidates_json
- * @param {number} max_text_chars
- * @returns {string}
- */
-export function plan_rerank_messages_json(question, candidates_json, max_text_chars) {
-    let deferred4_0;
-    let deferred4_1;
-    try {
-        const val3 = +max_text_chars;
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(question, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(candidates_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_rerank_messages_json(ptr0, len0, ptr1, len1, val3);
-        deferred4_0 = ret[0];
-        deferred4_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
-    }
-}
-
-/**
- * LLM reranker raw 응답에서 허용된 ranked id 목록만 JSON으로 반환한다.
- * @param {string} raw_response
- * @param {string} allowed_ids_json
- * @returns {string}
- */
-export function plan_rerank_response_json(raw_response, allowed_ids_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(raw_response, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(allowed_ids_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_rerank_response_json(ptr0, len0, ptr1, len1);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * RAG reranker ranked id 목록을 전체 result index 순서 plan으로 변환한다.
- * @param {string} result_ids_json
- * @param {string} ranked_ids_json
- * @returns {string}
- */
-export function plan_rerank_result_order_json(result_ids_json, ranked_ids_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(result_ids_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(ranked_ids_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_rerank_result_order_json(ptr0, len0, ptr1, len1);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
     }
 }
 
@@ -4822,70 +3605,6 @@ export function plan_stale_index_source_paths_json(indexed_paths_json, valid_pat
 }
 
 /**
- * structural retrieval에서 같은 heading 주변 entry index plan을 JSON으로 반환한다.
- * @param {string} seeds_json
- * @param {string} entries_json
- * @param {string} headings_json
- * @returns {string}
- */
-export function plan_structural_heading_neighbors_json(seeds_json, entries_json, headings_json) {
-    let deferred4_0;
-    let deferred4_1;
-    try {
-        let ptr0, len0, ptr1, len1, ptr2, len2;
-        try {
-            ptr0 = passStringToWasm0(seeds_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(entries_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(headings_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len2 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_structural_heading_neighbors_json(ptr0, len0, ptr1, len1, ptr2, len2);
-        deferred4_0 = ret[0];
-        deferred4_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
-    }
-}
-
-/**
- * structural retrieval에서 link/backlink target path plan을 JSON으로 반환한다.
- * @param {string} seed_paths_json
- * @param {string} edges_json
- * @returns {string}
- */
-export function plan_structural_linked_paths_json(seed_paths_json, edges_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(seed_paths_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(edges_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_structural_linked_paths_json(ptr0, len0, ptr1, len1);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
  * 호스트 메타데이터로 자동완성과 정확한 태그·하위 태그 파일 범위를 계산한다.
  * @param {string} file_tags_json
  * @param {string} query
@@ -5080,284 +3799,6 @@ export function plan_vault_query_expansion_json(question, response) {
 }
 
 /**
- * Plans stale file-index paths from a bounded host page.
- * @param {string} records_json
- * @param {string} embedding_provider
- * @param {string} embedding_model
- * @param {number} max_deletions
- * @returns {string}
- */
-export function plan_vector_file_index_batch_json(records_json, embedding_provider, embedding_model, max_deletions) {
-    let deferred5_0;
-    let deferred5_1;
-    try {
-        const val4 = +max_deletions;
-        let ptr0, len0, ptr1, len1, ptr2, len2;
-        try {
-            ptr0 = passStringToWasm0(records_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(embedding_provider, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(embedding_model, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len2 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_vector_file_index_batch_json(ptr0, len0, ptr1, len1, ptr2, len2, val4);
-        deferred5_0 = ret[0];
-        deferred5_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred5_0, deferred5_1, 1);
-    }
-}
-
-/**
- * Plans stale vector ids from a bounded metadata-only host page.
- * @param {string} records_json
- * @param {string} embedding_provider
- * @param {string} embedding_model
- * @param {number} expected_dimension
- * @param {number} max_deletions
- * @returns {string}
- */
-export function plan_vector_record_batch_json(records_json, embedding_provider, embedding_model, expected_dimension, max_deletions) {
-    let deferred6_0;
-    let deferred6_1;
-    try {
-        const val4 = +expected_dimension;
-        const val5 = +max_deletions;
-        let ptr0, len0, ptr1, len1, ptr2, len2;
-        try {
-            ptr0 = passStringToWasm0(records_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(embedding_provider, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(embedding_model, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len2 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_vector_record_batch_json(ptr0, len0, ptr1, len1, ptr2, len2, val4, val5);
-        deferred6_0 = ret[0];
-        deferred6_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred6_0, deferred6_1, 1);
-    }
-}
-
-/**
- * 파일 경계에 맞는 벡터 검색 범위의 인덱스를 선택한다.
- * @param {string} paths_json
- * @param {string} prefixes_json
- * @returns {string}
- */
-export function plan_vector_scope_indices_json(paths_json, prefixes_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(paths_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(prefixes_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_vector_scope_indices_json(ptr0, len0, ptr1, len1);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * vector store add mutation plan을 `JSON` 문자열로 만든다.
- * @param {string} existing_ids_json
- * @param {string} incoming_ids_json
- * @returns {string}
- */
-export function plan_vector_store_add_json(existing_ids_json, incoming_ids_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(existing_ids_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(incoming_ids_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_vector_store_add_json(ptr0, len0, ptr1, len1);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * vector store file-path lookup index plan을 `JSON` 문자열로 만든다.
- * @param {string} entry_file_paths_json
- * @param {string} requested_file_paths_json
- * @returns {string}
- */
-export function plan_vector_store_lookup_by_file_paths_json(entry_file_paths_json, requested_file_paths_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(entry_file_paths_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(requested_file_paths_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_vector_store_lookup_by_file_paths_json(ptr0, len0, ptr1, len1);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * vector store id lookup index plan을 `JSON` 문자열로 만든다.
- * @param {string} entry_ids_json
- * @param {string} requested_ids_json
- * @returns {string}
- */
-export function plan_vector_store_lookup_by_ids_json(entry_ids_json, requested_ids_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(entry_ids_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(requested_ids_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_vector_store_lookup_by_ids_json(ptr0, len0, ptr1, len1);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * vector store file removal mutation plan을 `JSON` 문자열로 만든다.
- * @param {string} existing_file_paths_json
- * @param {string} file_path
- * @returns {string}
- */
-export function plan_vector_store_remove_file_json(existing_file_paths_json, file_path) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(existing_file_paths_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(file_path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_vector_store_remove_file_json(ptr0, len0, ptr1, len1);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * vector store file replacement mutation plan을 `JSON` 문자열로 만든다.
- * @param {string} existing_file_paths_json
- * @param {string} file_path
- * @param {number} incoming_count
- * @returns {string}
- */
-export function plan_vector_store_replace_file_json(existing_file_paths_json, file_path, incoming_count) {
-    let deferred4_0;
-    let deferred4_1;
-    try {
-        const val3 = +incoming_count;
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(existing_file_paths_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(file_path, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.plan_vector_store_replace_file_json(ptr0, len0, ptr1, len1, val3);
-        deferred4_0 = ret[0];
-        deferred4_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
-    }
-}
-
-/**
- * vector store stats와 indexed file path plan을 `JSON` 문자열로 만든다.
- * @param {string} file_paths_json
- * @param {number} now
- * @returns {string}
- */
-export function plan_vector_store_stats_json(file_paths_json, now) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const val2 = +now;
-        const ptr0 = passStringToWasm0(file_paths_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.plan_vector_store_stats_json(ptr0, len0, val2);
-        deferred3_0 = ret[0];
-        deferred3_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
  * 실제 바이너리는 평문 64MiB 한도를 적용하기 전에 구조 추출기로 보냅니다.
  * PDF의 입력은 worker가 소유한 같은 buffer를 PDF worker에 이동해야 합니다.
  * @param {string} extension
@@ -5437,88 +3878,6 @@ export function rag_automatic_recovery_delay_ms(attempt) {
 }
 
 /**
- * flattened vector matrix에서 top-k row index와 score 쌍을 반환한다.
- * @param {Float64Array | number[]} query
- * @param {Float64Array | number[]} vectors
- * @param {number} dimensions
- * @param {number} top_k
- * @returns {Float64Array}
- */
-export function rank_top_k_pairs(query, vectors, dimensions, top_k) {
-    const val3 = +dimensions;
-    const val4 = +top_k;
-    let ptr0, len0, ptr1, len1;
-    try {
-        ptr0 = passArrayF64ToWasm0(query, wasm.__wbindgen_malloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passArrayF64ToWasm0(vectors, wasm.__wbindgen_malloc);
-        len1 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 8, 8); }
-        throw e;
-    }
-    const ret = wasm.rank_top_k_pairs(ptr0, len0, ptr1, len1, val3, val4);
-    var v5 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-    return v5;
-}
-
-/**
- * exact top-k와 approximate top-k index 목록으로 recall@k를 계산한다.
- * @param {Uint32Array | number[]} exact_indices
- * @param {Uint32Array | number[]} approximate_indices
- * @param {number} top_k
- * @returns {number}
- */
-export function recall_at_k(exact_indices, approximate_indices, top_k) {
-    const val3 = +top_k;
-    let ptr0, len0, ptr1, len1;
-    try {
-        ptr0 = passArray32ToWasm0(exact_indices, wasm.__wbindgen_malloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passArray32ToWasm0(approximate_indices, wasm.__wbindgen_malloc);
-        len1 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
-        throw e;
-    }
-    const ret = wasm.recall_at_k(ptr0, len0, ptr1, len1, val3);
-    return ret;
-}
-
-/**
- * flattened vector matrix와 cluster assignment로 centroid matrix를 다시 계산한다.
- * @param {Float64Array | number[]} vectors
- * @param {Uint32Array | number[]} assignments
- * @param {Float64Array | number[]} previous_centroids
- * @param {number} dimensions
- * @returns {Float64Array}
- */
-export function recompute_centroids(vectors, assignments, previous_centroids, dimensions) {
-    const val4 = +dimensions;
-    let ptr0, len0, ptr1, len1, ptr2, len2;
-    try {
-        ptr0 = passArrayF64ToWasm0(vectors, wasm.__wbindgen_malloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passArray32ToWasm0(assignments, wasm.__wbindgen_malloc);
-        len1 = WASM_VECTOR_LEN;
-        ptr2 = passArrayF64ToWasm0(previous_centroids, wasm.__wbindgen_malloc);
-        len2 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 8, 8); }
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 8, 8); }
-        throw e;
-    }
-    const ret = wasm.recompute_centroids(ptr0, len0, ptr1, len1, ptr2, len2, val4);
-    var v5 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-    return v5;
-}
-
-/**
  * 모든 답변 문단을 검토에서 채택한 실제 출처에 연결한 뒤 Markdown을 만듭니다.
  * @param {string} source_ids
  * @param {string} response
@@ -5546,30 +3905,6 @@ export function render_indexed_review_answer_json(source_ids, response) {
     } finally {
         wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
     }
-}
-
-/**
- * retrieval source rank map에서 RRF score를 계산한다.
- * @param {Uint8Array | number[]} source_codes
- * @param {Float64Array | number[]} ranks
- * @param {number} bm25_weight
- * @returns {number}
- */
-export function rrf_score_or_nan(source_codes, ranks, bm25_weight) {
-    const val3 = +bm25_weight;
-    let ptr0, len0, ptr1, len1;
-    try {
-        ptr0 = passArray8ToWasm0(source_codes, wasm.__wbindgen_malloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passArrayF64ToWasm0(ranks, wasm.__wbindgen_malloc);
-        len1 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-        throw e;
-    }
-    const ret = wasm.rrf_score_or_nan(ptr0, len0, ptr1, len1, val3);
-    return ret;
 }
 
 /**
@@ -5613,42 +3948,6 @@ export function score_indexed_review_segments_json(input) {
 }
 
 /**
- * Query result 후보에서 기존 `TypeScript` MMR diversity selection과 같은 index를 고른다.
- * @param {Float64Array | number[]} scores
- * @param {Float64Array | number[]} vectors
- * @param {number} dimensions
- * @param {Uint32Array | number[]} source_keys
- * @param {Uint32Array | number[]} heading_keys
- * @param {number} top_k
- * @returns {Float64Array}
- */
-export function select_diverse_indices(scores, vectors, dimensions, source_keys, heading_keys, top_k) {
-    const val5 = +dimensions;
-    const val6 = +top_k;
-    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
-    try {
-        ptr0 = passArrayF64ToWasm0(scores, wasm.__wbindgen_malloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passArrayF64ToWasm0(vectors, wasm.__wbindgen_malloc);
-        len1 = WASM_VECTOR_LEN;
-        ptr2 = passArray32ToWasm0(source_keys, wasm.__wbindgen_malloc);
-        len2 = WASM_VECTOR_LEN;
-        ptr3 = passArray32ToWasm0(heading_keys, wasm.__wbindgen_malloc);
-        len3 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 4, 4); }
-        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 4, 4); }
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 8, 8); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 8, 8); }
-        throw e;
-    }
-    const ret = wasm.select_diverse_indices(ptr0, len0, ptr1, len1, val5, ptr2, len2, ptr3, len3, val6);
-    var v7 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-    return v7;
-}
-
-/**
  * Context7 검색에서 이름이 일치하는 단일 문서 ID만 선택한다.
  * 동명이거나 모호한 후보는 임의로 첫 결과를 선택하지 않는다.
  * @param {string} plugin_json
@@ -5677,38 +3976,6 @@ export function select_plugin_context7_library_id(plugin_json, result_json) {
     } finally {
         wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
     }
-}
-
-/**
- * RAG 후보 score 목록에서 최종 relevance gate를 통과한 원본 result index를 score 내림차순으로 반환한다.
- * @param {Float64Array | number[]} config
- * @param {Uint32Array | number[]} source_offsets
- * @param {Uint8Array | number[]} source_codes
- * @param {Float64Array | number[]} result_values
- * @returns {Float64Array}
- */
-export function select_relevant_result_indices(config, source_offsets, source_codes, result_values) {
-    let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
-    try {
-        ptr0 = passArrayF64ToWasm0(config, wasm.__wbindgen_malloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passArray32ToWasm0(source_offsets, wasm.__wbindgen_malloc);
-        len1 = WASM_VECTOR_LEN;
-        ptr2 = passArray8ToWasm0(source_codes, wasm.__wbindgen_malloc);
-        len2 = WASM_VECTOR_LEN;
-        ptr3 = passArrayF64ToWasm0(result_values, wasm.__wbindgen_malloc);
-        len3 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 8, 8); }
-        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
-        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 8, 8); }
-        throw e;
-    }
-    const ret = wasm.select_relevant_result_indices(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
-    var v5 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
-    return v5;
 }
 
 /**
@@ -5815,26 +4082,6 @@ export function strip_compatibility_tool_calls(content) {
         const ptr0 = passStringToWasm0(content, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
         const ret = wasm.strip_compatibility_tool_calls(ptr0, len0);
-        deferred2_0 = ret[0];
-        deferred2_1 = ret[1];
-        return getStringFromWasm0(ret[0], ret[1]);
-    } finally {
-        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
-    }
-}
-
-/**
- * 텍스트의 `BM25` term frequency map을 `JSON` 문자열로 반환한다.
- * @param {string} text
- * @returns {string}
- */
-export function token_frequencies_json(text) {
-    let deferred2_0;
-    let deferred2_1;
-    try {
-        const ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.token_frequencies_json(ptr0, len0);
         deferred2_0 = ret[0];
         deferred2_1 = ret[1];
         return getStringFromWasm0(ret[0], ret[1]);
@@ -6109,41 +4356,22 @@ function __wbg_get_imports() {
     };
 }
 
-const Bm25RuntimeIndexFinalization = (typeof FinalizationRegistry === 'undefined')
+const LexicalVaultIndexFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
-    : new FinalizationRegistry(ptr => wasm.__wbg_bm25runtimeindex_free(ptr, 1));
-const IvfRuntimeIndexFinalization = (typeof FinalizationRegistry === 'undefined')
-    ? { register: () => {}, unregister: () => {} }
-    : new FinalizationRegistry(ptr => wasm.__wbg_ivfruntimeindex_free(ptr, 1));
+    : new FinalizationRegistry(ptr => wasm.__wbg_lexicalvaultindex_free(ptr, 1));
 const LiteralInventoryTotalsFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_literalinventorytotals_free(ptr, 1));
 const LiteralSourceScannerFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_literalsourcescanner_free(ptr, 1));
-const VectorRuntimeIndexFinalization = (typeof FinalizationRegistry === 'undefined')
-    ? { register: () => {}, unregister: () => {} }
-    : new FinalizationRegistry(ptr => wasm.__wbg_vectorruntimeindex_free(ptr, 1));
 const XlsxSourceTextFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_xlsxsourcetext_free(ptr, 1));
 
-function getArrayF64FromWasm0(ptr, len) {
-    ptr = ptr >>> 0;
-    return getFloat64ArrayMemory0().subarray(ptr / 8, ptr / 8 + len);
-}
-
 function getArrayU8FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
-}
-
-let cachedFloat32ArrayMemory0 = null;
-function getFloat32ArrayMemory0() {
-    if (cachedFloat32ArrayMemory0 === null || cachedFloat32ArrayMemory0.byteLength === 0) {
-        cachedFloat32ArrayMemory0 = new Float32Array(wasm.memory.buffer);
-    }
-    return cachedFloat32ArrayMemory0;
 }
 
 let cachedFloat64ArrayMemory0 = null;
@@ -6159,14 +4387,6 @@ function getStringFromWasm0(ptr, len) {
     return decodeText(getUint8ArrayMemory0().subarray(ptr, ptr + len));
 }
 
-let cachedUint32ArrayMemory0 = null;
-function getUint32ArrayMemory0() {
-    if (cachedUint32ArrayMemory0 === null || cachedUint32ArrayMemory0.byteLength === 0) {
-        cachedUint32ArrayMemory0 = new Uint32Array(wasm.memory.buffer);
-    }
-    return cachedUint32ArrayMemory0;
-}
-
 let cachedUint8ArrayMemory0 = null;
 function getUint8ArrayMemory0() {
     if (cachedUint8ArrayMemory0 === null || cachedUint8ArrayMemory0.byteLength === 0) {
@@ -6179,23 +4399,9 @@ function isLikeNone(x) {
     return x === undefined || x === null;
 }
 
-function passArray32ToWasm0(arg, malloc) {
-    const ptr = malloc(arg.length * 4, 4) >>> 0;
-    getUint32ArrayMemory0().set(arg, ptr / 4);
-    WASM_VECTOR_LEN = arg.length;
-    return ptr;
-}
-
 function passArray8ToWasm0(arg, malloc) {
     const ptr = malloc(arg.length * 1, 1) >>> 0;
     getUint8ArrayMemory0().set(arg, ptr / 1);
-    WASM_VECTOR_LEN = arg.length;
-    return ptr;
-}
-
-function passArrayF32ToWasm0(arg, malloc) {
-    const ptr = malloc(arg.length * 4, 4) >>> 0;
-    getFloat32ArrayMemory0().set(arg, ptr / 4);
     WASM_VECTOR_LEN = arg.length;
     return ptr;
 }
@@ -6278,9 +4484,7 @@ function __wbg_finalize_init(instance, module) {
     wasmInstance = instance;
     wasm = instance.exports;
     wasmModule = module;
-    cachedFloat32ArrayMemory0 = null;
     cachedFloat64ArrayMemory0 = null;
-    cachedUint32ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();
     return wasm;

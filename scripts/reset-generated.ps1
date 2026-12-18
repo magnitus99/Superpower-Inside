@@ -6,12 +6,10 @@ $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 
 # 승인된 생성물만 지웁니다. 모델·삭제 표식·플러그인 설정·테스트 볼트는 포함하지 않습니다.
 $generatedFiles = @(
-  'bm25-worker-source.ts', 'vector-search-worker-source.ts', 'xlsx-worker-source.ts',
-  'ternlight-worker-source.ts', 'embeddinggemma-assets.ts', 'pdf-worker-assets.ts'
+  'lexical-worker-source.ts', 'xlsx-worker-source.ts', 'pdf-worker-assets.ts'
 )
 $pluginFiles = @(
-  'main.js', 'embeddinggemma-worker.js', 'pdf-worker.js', 'pdf-ocr-worker.js',
-  'embeddinggemma-runtime.mjs', 'embeddinggemma-runtime.wasm', 'tern_engine_bg.wasm'
+  'main.js', 'pdf-worker.js', 'pdf-ocr-worker.js'
 )
 $targets = @('target', '.local/cache/rust', '.local/cache/bindgen', 'src/rag/rag-wasm-bytes.ts')
 foreach ($file in $generatedFiles) {

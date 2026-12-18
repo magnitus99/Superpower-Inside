@@ -2,7 +2,7 @@ import { ChatView } from '../../src/chat/view';
 import { SearchView } from '../../src/search/view';
 import { DEFAULT_SETTINGS, SuperpowerInsideSettingTab } from '../../src/settings';
 import { RefreshBus } from '../../src/utils/refresh-bus';
-import { setLanguage, t } from '../../src/i18n';
+import { setLanguage, t, formatNumber } from '../../src/i18n';
 import {
   installHost,
   reportFailure,
@@ -447,80 +447,204 @@ async function start() {
   }
 
   quotaPreview?.mount();
-  let checkManualRecovery = null;
-  if (params.has('manualRecovery')) {
-    const mode = params.get('manualRecovery');
-    if (!['legacy', 'paused', 'initializing', 'invalid'].includes(mode)) throw Error('알 수 없는 합성 복구 상태');
-    settings.providerProfiles = [{ id: 'preview-local', name: 'Synthetic local', strategy: 'ternlight', apiKey: '', enabled: true,
-      models: [{ id: 'embeddinggemma-300m', kind: 'embedding', verification: { chatStatus: 'unknown', embeddingStatus: 'success' } }] }];
-    settings.rag.embeddingModelRef = `profile:preview-local:${mode === 'invalid' ? 'missing' : 'embeddinggemma-300m'}`;
-    let updates = 0;
+  let checkSettingsIndex = null;
+  if (params.has('settingsIndex')) {
+    const mode = params.get('settingsIndex');
+    const scenarios = {
+      preparing: { state: 'building', readiness: 'preparing', indexedDocuments: 0, totalCandidates: 0, failedDocuments: 0 },
+      ready: { state: 'ready', readiness: 'ready', indexedDocuments: 1200, totalCandidates: 4000, failedDocuments: 0 },
+      degraded: { state: 'failed', readiness: 'degraded', indexedDocuments: 3600, totalCandidates: 4000, failedDocuments: 100 },
+      indexing: { state: 'building', readiness: 'preparing', indexedDocuments: 1500, totalCandidates: 4000, failedDocuments: 0 },
+      missing: { state: 'idle', readiness: 'preparing', indexedDocuments: 0, totalCandidates: 0, failedDocuments: 0, service: false },
+      'reindex-ready': { state: 'ready', readiness: 'ready', indexedDocuments: 1200, totalCandidates: 4000, failedDocuments: 0, action: 'ready' },
+      'reindex-indexing': { state: 'building', readiness: 'preparing', indexedDocuments: 1500, totalCandidates: 4000, failedDocuments: 0, action: 'indexing' },
+      'reindex-failure': { state: 'ready', readiness: 'ready', indexedDocuments: 1200, totalCandidates: 4000, failedDocuments: 0, action: 'failure' },
+      'reindex-missing': { state: 'idle', readiness: 'preparing', indexedDocuments: 0, totalCandidates: 0, failedDocuments: 0, service: false, action: 'missing' },
+    }[mode];
+    if (!scenarios) throw Error('알 수 없는 합성 인덱스 상태');
+    const status = {
+      state: scenarios.state,
+      indexedDocuments: scenarios.indexedDocuments,
+      indexedPassages: scenarios.indexedDocuments * 2,
+      failedDocuments: scenarios.failedDocuments,
+      totalCandidates: scenarios.totalCandidates,
+      lastError: null,
+      lastInitializeMs: null,
+      lastSyncMs: null,
+      restoreDecision: 'none',
+      snapshotBytes: null,
+      deferredDocuments: 0,
+    };
     let rebuilds = 0;
-    let resumes = 0;
-    const result = { indexed: 1, vectors: 1, skipped: 0, documents: ['Synthetic/recovery.md'], durationMs: 1 };
+    let initCalls = 0;
+    const hasService = scenarios.service !== false;
+    const service = hasService
+      ? {
+          getStatus: () => ({ ...status }),
+          rebuild: async () => {
+            rebuilds++;
+            if (scenarios.action === 'failure') {
+              throw Error(lang === 'en' ? 'synthetic reindex failure' : '합성 재색인 실패');
+            }
+            status.state = 'ready';
+            status.indexedDocuments = status.totalCandidates;
+            status.failedDocuments = 0;
+          },
+        }
+      : null;
     Object.assign(plugin, {
-      getRagRuntimeState: () => ({ hasIndexer: false, ragIndexingScheduler: null, ragStatus: null, initRunning: mode === 'initializing', autoRecoveryPausedByUser: mode === 'paused', generation: { availability: 'usable', coverage: 'legacy-limited' } }),
-      getRagPerformanceGuardState: () => null,
-      startRagUpdate: async () => { updates++; return result; },
-      rebuildRagGeneration: async () => { rebuilds++; return result; },
-      resumeRagAutoRecovery: () => { resumes++; },
-      ensureRagRuntimeInitialized: async () => { throw Error('명시 복구가 기존 scheduler 초기화로 우회됨'); },
+      getLexicalIndexService: () => service,
+      getRetrievalReadiness: () => scenarios.readiness,
+      isRagIndexing: () => status.state === 'loading' || status.state === 'building',
+      getRagRuntimeState: () => {
+        const current = service?.getStatus() ?? null;
+        const indexed = current?.indexedDocuments ?? 0;
+        const failed = current?.failedDocuments ?? 0;
+        return {
+          ragStatus: service
+            ? {
+                totalDocuments: indexed,
+                healthyDocuments: indexed,
+                missingDocuments: 0,
+                staleDocuments: 0,
+                unknownDocuments: failed,
+                failedDocuments: failed,
+                excludedDocuments: Math.max(0, (current?.totalCandidates ?? 0) - indexed - failed),
+                totalVectors: 0,
+                lastCalculatedAt: Date.now(),
+                updateRequiredDocuments: [],
+              }
+            : null,
+          hasIndexer: Boolean(service),
+          lastInitError: null,
+          lastInitSkippedReason: null,
+          initRunning: status.state === 'loading' || status.state === 'building',
+        };
+      },
+      ensureRagRuntimeInitialized: async () => false,
+      initRAG: async () => {
+        initCalls++;
+      },
     });
     const tab = new SuperpowerInsideSettingTab(app, plugin);
-    tab.getRagStatus = async () => null;
     const root = tab.containerEl;
     root.addClass('view-content', 'superpower-inside-settings-root');
     root.setAttribute('lang', lang);
     document.getElementById('preview-leaf').replaceChildren(root);
-    root.createEl('h3', { text: t('ragOverviewTitle') });
-    tab.buildControlsSection(root);
-    root.querySelector('[aria-controls="superpower-inside-rag-disclosure-recovery"]')?.click();
-    await Promise.resolve();
-    checkManualRecovery = async () => {
+    tab.buildRagStatusPanel(root);
+    checkSettingsIndex = async () => {
       const checks = [];
-      const check = (condition, name) => { if (!condition) throw Error(`명시 복구 검수 실패: ${name}`); checks.push(name); };
-      const blocked = mode === 'initializing' || mode === 'invalid';
-      const update = tab.updatePendingButton;
-      const rebuild = tab.reindexAllButton;
-      check(!!update && !!rebuild, '실제 설정 버튼 두 개');
-      check(update.disabled === blocked && rebuild.disabled === blocked, '기존 indexer와 명시 capability 분리');
-      check(updates === 0 && rebuilds === 0, '자동 재색인 없음');
-      if (!blocked) { update.focus(); check(document.activeElement === update, '업데이트 키보드 focus'); }
-      update.click();
-      await new Promise(resolve => window.setTimeout(resolve, 0));
-      check(updates === (blocked ? 0 : 1) && resumes === 0, '공통 업데이트 API와 내부 resume 소유권');
-      rebuild.click();
-      await new Promise(resolve => window.setTimeout(resolve, 0));
-      check(rebuilds === (blocked ? 0 : 1) && resumes === (blocked ? 0 : 1), '공통 전체 구축 API와 명시 재개');
-      check(plugin.getRagRuntimeState().hasIndexer === false, 'indexer 상태를 위장하지 않음');
+      const check = (condition, name) => {
+        if (!condition) throw Error(`설정 인덱스 검수 실패: ${name}`);
+        checks.push(name);
+      };
+      const body = tab.ragStatusBody;
+      check(Boolean(body), '실제 설정 상태 본문');
+      const readRow = () => {
+        const row = body.querySelector('.superpower-inside-settings-status-row');
+        return {
+          row,
+          label: row?.querySelector('.superpower-inside-settings-status-label')?.textContent ?? '',
+          value: row?.querySelector('.superpower-inside-settings-status-value')?.textContent ?? '',
+          status: row?.querySelector('.superpower-inside-settings-status-state')?.textContent ?? '',
+          detail: row?.querySelector('.superpower-inside-settings-status-detail')?.textContent ?? '',
+        };
+      };
+      const state = readRow();
+      check(state.label === t('ragStatusTotalDocs'), '전체 문서 행 라벨');
+      const expectedStatus =
+        scenarios.readiness === 'ready'
+          ? t('ragOverviewReady')
+          : scenarios.readiness === 'degraded'
+            ? t('chatReadinessRagNotReady')
+            : t('chatReadinessRagIndexing');
+      check(state.status === expectedStatus, '준비 상태 라벨');
+      check(
+        state.value === `${formatNumber(status.indexedDocuments)} / ${formatNumber(status.totalCandidates)}`,
+        '문서 수 포맷',
+      );
+      const expectedDetail =
+        scenarios.readiness === 'degraded'
+          ? `${t('chatReadinessRagNotReadyDetail')} · ${formatNumber(status.failedDocuments)}`
+          : scenarios.readiness === 'preparing'
+            ? t('chatReadinessRagIndexingDetail')
+            : t('ragStatusSectionDescription');
+      check(state.detail === expectedDetail, '상태 상세·실패 수');
+      const expectedTone =
+        scenarios.readiness === 'ready'
+          ? 'success'
+          : scenarios.readiness === 'degraded'
+            ? 'danger'
+            : 'neutral';
+      check(state.row?.classList.contains(`is-${expectedTone}`), '준비 상태 톤');
+      const button = tab.reindexAllButton;
+      check(Boolean(button) && button.textContent === t('settingsAuto169'), '단일 전체 재인덱싱 버튼');
+      const indexing = status.state === 'loading' || status.state === 'building';
+      const blocked = indexing || !hasService;
+      check(button.disabled === blocked, '재색인 버튼 disabled 계약');
+      check(
+        (button.title ?? '') ===
+          (indexing
+            ? t('ragAutoUpdateAlreadyRunning')
+            : !hasService
+              ? t('ragIndexerNotInitializedBase')
+              : ''),
+        '재색인 버튼 사유',
+      );
+      check(rebuilds === 0 && initCalls === 0, '자동 재인덱싱 없음');
+      if (!blocked) {
+        button.focus();
+        check(document.activeElement === button, '재색인 버튼 키보드 focus');
+      }
+      const beforeButton = button;
+      if (scenarios.action === 'ready' || scenarios.action === 'failure') {
+        button.click();
+        await new Promise((resolve) => window.setTimeout(resolve, 0));
+        check(rebuilds === 1, '명시적 전체 재구축 호출');
+        check(initCalls === 0, '서비스 존재 시 init 우회 없음');
+        check(button === beforeButton && button.isConnected, '재구축 후 버튼 유지');
+        if (scenarios.action === 'failure') {
+          check(!button.disabled, '실패 후 버튼 다시 활성');
+          check(
+            document
+              .querySelector('.notice-container')
+              ?.textContent.includes(lang === 'en' ? 'synthetic reindex failure' : '합성 재색인 실패') ?? false,
+            '재색인 실패 안내',
+          );
+        } else {
+          check(status.state === 'ready' && status.indexedDocuments === status.totalCandidates, '재구축 결과 반영');
+          check(
+            readRow().value ===
+              `${formatNumber(status.indexedDocuments)} / ${formatNumber(status.totalCandidates)}`,
+            '재구축 후 상태 수치 갱신',
+          );
+        }
+      } else {
+        if (blocked) {
+          button.click();
+          await new Promise((resolve) => window.setTimeout(resolve, 0));
+          check(rebuilds === 0 && initCalls === 0, '비활성·실행 중 클릭 차단');
+        }
+        const focusable = !blocked;
+        if (focusable) button.focus();
+        if (hasService && status.totalCandidates > 0) {
+          status.indexedDocuments = Math.min(
+            status.indexedDocuments + 1,
+            status.totalCandidates,
+          );
+        }
+        tab.updateRagIndexingProgress();
+        check(tab.reindexAllButton === beforeButton, '상태 갱신 후 버튼 DOM 유지');
+        if (focusable) check(document.activeElement === beforeButton, '상태 갱신 후 focus 유지');
+        check(
+          readRow().value ===
+            `${formatNumber(status.indexedDocuments)} / ${formatNumber(status.totalCandidates)}`,
+          '상태 갱신 수치 반영',
+        );
+      }
+      check(root.scrollWidth <= root.clientWidth + 1, '설정 상태 가로 넘침 없음');
       return checks;
     };
-  }
-  let progressSettingsTab = null;
-  let previousSettingsActions = null;
-  let previousSettingsProgress = null;
-  if (progressSummary && params.has('progressSettings')) {
-    const current = progressSummary;
-    progressSummary = null;
-    plugin.getRagPerformanceGuardState = () => null;
-    plugin.getRagRuntimeState = () => ({ ragStatus: null, ragIndexingStatus: null, hasIndexer: true });
-    progressSettingsTab = new SuperpowerInsideSettingTab(app, plugin);
-    const root = progressSettingsTab.containerEl;
-    root.addClass('view-content', 'superpower-inside-settings-root');
-    root.setAttribute('lang', lang);
-    document.getElementById('preview-leaf').replaceChildren(root);
-    root.createEl('h3', { text: t('ragOverviewTitle') });
-    progressSettingsTab.ragStatusGrid = root.createDiv({ cls: 'superpower-inside-rag-status-grid' });
-    progressSettingsTab.ragStatusTimestamp = root.createDiv();
-    progressSettingsTab.ragStatusAction = root.createDiv();
-    progressSettingsTab.ragStatusDetails = root.createDiv();
-    progressSettingsTab.renderRagUnavailableState(lang === 'ko' ? '합성 이전 오류 상태' : 'Synthetic previous error state');
-    previousSettingsActions = root.querySelector('.superpower-inside-rag-overview-actions');
-    previousSettingsProgress = root.querySelector('.superpower-inside-rag-overview-copy')
-      .createEl('ul', { cls: 'superpower-inside-rag-overview-progress' });
-    previousSettingsProgress.createEl('li', { text: 'synthetic previous progress' });
-    progressSummary = current;
-    progressSettingsTab.updateRagIndexingProgress();
   }
   const toolbar = document.getElementById('preview-toolbar');
   toolbar.createSpan({
@@ -731,12 +855,12 @@ async function start() {
   }
   async function checkAll() {
     const host = await checkHost();
-    if (checkManualRecovery) {
-      const recovery = await checkManualRecovery();
+    if (checkSettingsIndex) {
+      const settingsChecks = await checkSettingsIndex();
       const result = document.getElementById('preview-result');
       result.dataset.failed = 'false';
       result.dataset.metrics = previewMetrics();
-      result.textContent = `기본 스타일·호스트 ${host.length}개 / 명시 복구 ${recovery.length}개 통과 · 합성 설정 상태`;
+      result.textContent = `기본 스타일·호스트 ${host.length}개 / 설정 인덱스 ${settingsChecks.length}개 통과 · 합성 설정 상태`;
       return;
     }
     if (progressSummary) {
@@ -746,19 +870,8 @@ async function start() {
         update: (summary) => {
           progressSummary = summary;
           plugin.refreshBus.emit('rag', { status: 'partial' });
-          progressSettingsTab?.updateRagIndexingProgress();
         },
       });
-      if (progressSettingsTab) {
-        for (const element of [previousSettingsActions, previousSettingsProgress]) {
-          if (!element || getComputedStyle(element).display !== 'none' || element.getClientRects().length !== 0) throw Error('이전 설정 상태의 숨김 우선순위가 무효입니다.');
-        }
-        for (const button of previousSettingsActions.querySelectorAll('button')) {
-          button.focus();
-          if (document.activeElement === button) throw Error('이전 오류 제어가 여전히 포커스를 받습니다.');
-        }
-        progress.push('이전 설정 오류 제어·진행 행의 실제 비표시·포커스 제외');
-      }
       const result = document.getElementById('preview-result');
       result.dataset.failed = 'false';
       result.dataset.metrics = previewMetrics();

@@ -147,6 +147,24 @@ export function isRagFileMetadataExcluded(vault: Vault, file: TFile, ragConfig: 
   return plan.policyExcludedIndices.length > 0;
 }
 
+/** 목록의 모든 파일을 파일별 호출 대신 한 번의 정책 계획으로 필터합니다. */
+export function getRagMetadataEligibleFiles(
+  vault: Vault,
+  files: readonly TFile[],
+  ragConfig: RAGConfig,
+  chatConfig: ChatConfig,
+): TFile[] {
+  const policy = readRagEligibilityPolicy(vault, ragConfig, chatConfig);
+  const plan = planRagIndexingManifestRust(
+    files.map(toRagFileEligibilityInput),
+    policy.excludePaths,
+    policy.excludeExts,
+  );
+  if (!plan) throw new Error('Rust source policy is unavailable.');
+  const excluded = new Set(plan.policyExcludedIndices);
+  return files.filter((_, index) => !excluded.has(index));
+}
+
 export function getRagPreparedContentVerdict(vault: Vault, file: TFile, content: string, ragConfig: RAGConfig, chatConfig: ChatConfig): { kind: 'candidate' | 'policy-excluded' | 'failed'; reason?: string } {
   if (isRagFileMetadataExcluded(vault, file, ragConfig, chatConfig)) return { kind: 'policy-excluded' };
   const metadata = parseRagFrontmatterContent(file, content);

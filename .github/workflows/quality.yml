@@ -24,7 +24,7 @@ jobs:
         run: node scripts/check-branch-policy.mjs --pr
       - uses: actions/setup-node@v6
         with:
-          node-version: '22'
+          node-version: '26'
           cache: npm
       - name: 변경 범위 확인
         id: plan
@@ -36,7 +36,7 @@ jobs:
       - name: Node 검사 환경 준비
         if: env.FULL_CHECK == 'true' || steps.plan.outputs.tests == 'true' || steps.plan.outputs.security == 'true'
         run: npm ci --ignore-scripts
-      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: dtolnay/rust-toolchain@1.100.1
         if: env.FULL_CHECK == 'true' || steps.plan.outputs.rust == 'true' || steps.plan.outputs.security == 'true'
         with:
           components: clippy,rustfmt
@@ -44,7 +44,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: env.FULL_CHECK == 'true' || steps.plan.outputs.rust == 'true' || steps.plan.outputs.security == 'true'
         with:
-          workspaces: '. -> .local/cache/rust/rustup-1.100.0'
+          workspaces: '. -> .local/cache/rust/rustup-1.100.1'
       - name: Rust 의존성 준비
         if: env.FULL_CHECK == 'true' || steps.plan.outputs.rust == 'true' || steps.plan.outputs.security == 'true'
         run: cargo fetch --locked

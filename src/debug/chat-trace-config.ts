@@ -7,15 +7,10 @@ export function buildChatTraceConfigSnapshot(
 ): ChatTraceConfigSnapshot {
   return {
     rag: {
-      chunkSize: settings.rag.chunkSize,
-      overlap: settings.rag.overlap,
-      embeddingProvider: settings.rag.embeddingProvider,
-      embeddingModel: settings.rag.embeddingModel,
       minScore: settings.rag.minScore,
-      enableBM25: settings.rag.enableBM25,
-      bm25Weight: settings.rag.bm25Weight,
-      annEnabled: settings.rag.annEnabled,
-      structuralGraphEnabled: settings.rag.structuralGraphEnabled,
+      excludePaths: settings.rag.excludePaths,
+      excludeExts: settings.rag.excludeExts,
+      excludeChatFolder: settings.rag.excludeChatFolder,
     },
     chat: {
       mcpToolExecutionPolicy: settings.chat.mcpToolExecutionPolicy,

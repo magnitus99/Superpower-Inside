@@ -13,11 +13,6 @@ agent-diagnostics.ndjson*
 agent-diagnostics-safe-mode.json
 .env.test.local
 
-# 로컬 임베딩 모델 다운로드와 삭제 표식
-/embeddinggemma-300m/
-/ternlight-base.deleted
-/embeddinggemma-300m.deleted
-
 # 개발용 Obsidian 테스트 볼트
 .test-vault/
 
@@ -65,11 +60,8 @@ simulations/
 /.local/*
 !/.local/generated/
 /.local/generated/*
-!/.local/generated/bm25-worker-source.ts
-!/.local/generated/vector-search-worker-source.ts
+!/.local/generated/lexical-worker-source.ts
 !/.local/generated/xlsx-worker-source.ts
-!/.local/generated/ternlight-worker-source.ts
-!/.local/generated/embeddinggemma-assets.ts
 !/.local/generated/pdf-worker-assets.ts
 !/.local/generated/rag-wasm-bytes.ts
 !/.local/generated/rag-wasm/
@@ -79,9 +71,5 @@ simulations/
 !/.local/plugin/
 /.local/plugin/*
 !/.local/plugin/main.js
-!/.local/plugin/embeddinggemma-worker.js
 !/.local/plugin/pdf-worker.js
 !/.local/plugin/pdf-ocr-worker.js
-!/.local/plugin/embeddinggemma-runtime.mjs
-!/.local/plugin/embeddinggemma-runtime.wasm
-!/.local/plugin/tern_engine_bg.wasm

@@ -3,17 +3,11 @@ import { t } from '../i18n';
 import { confirmWithModal } from '../utils/modal-prompts';
 import type { PluginLike } from '../settings';
 import {
-  buildVaultPromptGenerationMessages,
   createPromptEntry,
   DEFAULT_OBSIDIAN_PROMPT_ID,
-  getPromptDirectionPresets,
   setActivePromptEntry,
   type PromptLibraryEntry,
 } from './prompt-library';
-import {
-  createPromptGenerationProvider,
-  resolvePromptGenerationModelState,
-} from './prompt-generation-provider';
 import {
   focusPromptModalTarget,
   getSharedPromptModalAction,
@@ -75,12 +69,9 @@ export function openPromptLibraryModal(options: OpenPromptLibraryModalOptions): 
   const mutationAction = getSharedPromptModalAction(options.plugin);
   let mutationFocusTarget: PromptModalFocusTarget = 'selectedPrompt';
   let localMutationInProgress = false;
-  let isGenerating = false;
-  let generationSequence = 0;
   let unsubscribeMutation = (): void => undefined;
   let draft: { id: string; title: string; description: string; content: string } | null = null;
   let confirmingDiscard = false;
-  let generationExpanded = false;
   const confirmDiscardDraft = async (): Promise<boolean> => {
     if (!draft) return true;
     if (confirmingDiscard) return false;
@@ -184,22 +175,6 @@ export function openPromptLibraryModal(options: OpenPromptLibraryModalOptions): 
   ): Promise<void> => {
     mutationFocusTarget = focusTarget;
     await mutationAction.tryRun(async () => {
-      localMutationInProgress = true;
-      try {
-        await action();
-      } finally {
-        localMutationInProgress = false;
-      }
-    });
-  };
-
-  const runMutationWhenIdle = async (
-    focusTarget: PromptModalFocusTarget,
-    action: () => Promise<void>,
-  ): Promise<void> => {
-    mutationFocusTarget = focusTarget;
-    await mutationAction.runWhenIdle(async () => {
-      if (isClosed) return;
       localMutationInProgress = true;
       try {
         await action();
@@ -335,92 +310,6 @@ export function openPromptLibraryModal(options: OpenPromptLibraryModalOptions): 
       }
       new Notice(t('promptSetGlobalDefaultNotice', { title: entry.title }));
     });
-  };
-
-  const generateVaultPrompt = async (
-    modelSelect: HTMLSelectElement,
-    directionSelect: HTMLSelectElement,
-    directionText: HTMLTextAreaElement,
-    generateBtn: HTMLButtonElement,
-  ): Promise<void> => {
-    if (!(await confirmDiscardDraft()) || isClosed) return;
-    const vectorStore = options.plugin.vectorStore;
-    if (!vectorStore) {
-      new Notice(t('promptRagStoreMissing'), 7000);
-      return;
-    }
-    if (isGenerating) return;
-    isGenerating = true;
-    const generationToken = ++generationSequence;
-    let saveMutationStarted = false;
-    generateBtn.setText(t('generating'));
-    setMutationBusy();
-    try {
-      const providerInfo = createPromptGenerationProvider(
-        options.plugin.settings,
-        modelSelect.value,
-      );
-      if (!providerInfo) {
-        new Notice(t('promptGenerationModelRequired'));
-        return;
-      }
-      const entries = await vectorStore.getEntries();
-      if (isClosed || generationToken !== generationSequence) return;
-      if (entries.length === 0) {
-        new Notice(t('promptNoEmbeddedVaultInfo'), 7000);
-        return;
-      }
-      const preset = getPromptDirectionPresets().find((item) => item.id === directionSelect.value);
-      const generated = await providerInfo.provider.chat(
-        buildVaultPromptGenerationMessages({
-          entries,
-          directionPreset: preset,
-          directionText: directionText.value,
-        }),
-        0.4,
-      );
-      if (isClosed || generationToken !== generationSequence) return;
-      const content = generated.trim();
-      if (!content) {
-        new Notice(t('promptEmptyModelResponse'));
-        return;
-      }
-      const entry = createPromptEntry({
-        title: t('vaultBasedPromptTitle', { preset: preset?.label ?? t('customLabel') }),
-        description: t('generatedPromptDescription'),
-        content,
-        source: 'generated',
-        directionPreset: preset?.id,
-        directionText: directionText.value,
-        model: providerInfo.model,
-      });
-      saveMutationStarted = true;
-      await runMutationWhenIdle('titleInput', async () => {
-        const previousLibrary = options.plugin.settings.chat.promptLibrary;
-        const previousSelectedId = selectedId;
-        options.plugin.settings.chat.promptLibrary = [
-          entry,
-          ...options.plugin.settings.chat.promptLibrary,
-        ];
-        selectedId = entry.id;
-        if (!(await saveSettings())) {
-          options.plugin.settings.chat.promptLibrary = previousLibrary;
-          selectedId = previousSelectedId;
-          return;
-        }
-        new Notice(t('vaultBasedPromptGeneratedNotice'));
-      });
-    } catch (err) {
-      if (isClosed) return;
-      const message = err instanceof Error ? err.message : String(err);
-      new Notice(t('promptGenerationFailed', { message }), 7000);
-    } finally {
-      if (generationToken === generationSequence) isGenerating = false;
-      if (!isClosed && !saveMutationStarted) {
-        modal.removeAttribute('aria-busy');
-        render('titleInput');
-      }
-    }
   };
 
   const renderList = (): void => {
@@ -581,148 +470,6 @@ export function openPromptLibraryModal(options: OpenPromptLibraryModalOptions): 
       defaultBtn.setAttribute('aria-describedby', draftReason.id);
     };
     updateActionAvailability();
-
-    renderGenerationPanel(detailPane);
-  };
-
-  const renderGenerationPanel = (container: HTMLElement): void => {
-    const disclosure = container.createDiv({ cls: 'superpower-inside-settings-disclosure' });
-    const toggle = disclosure.createEl('button', {
-      cls: 'superpower-inside-settings-disclosure-button',
-      text: t('embeddedVaultGenerateTitle'),
-      attr: {
-        type: 'button',
-        'aria-expanded': String(generationExpanded),
-        'aria-controls': `${modalId}-generation-panel`,
-      },
-    });
-    const icon = toggle.createSpan({ cls: 'superpower-inside-settings-disclosure-icon' });
-    setIcon(icon, 'chevron-right');
-    const panel = disclosure.createDiv({
-      cls: 'superpower-inside-prompt-generation superpower-inside-settings-disclosure-content',
-      attr: { id: `${modalId}-generation-panel` },
-    });
-    panel.toggleClass('is-collapsed', !generationExpanded);
-    toggle.addEventListener('click', () => {
-      generationExpanded = !generationExpanded;
-      toggle.setAttribute('aria-expanded', String(generationExpanded));
-      disclosure.toggleClass('is-open', generationExpanded);
-      panel.toggleClass('is-collapsed', !generationExpanded);
-    });
-    panel.createDiv({
-      cls: 'superpower-inside-prompt-generation-heading',
-      text: t('embeddedVaultGenerateTitle'),
-    });
-    panel.createDiv({
-      cls: 'superpower-inside-prompt-generation-description',
-      text: t('promptGenerationDataBoundary'),
-    });
-
-    const modelState = resolvePromptGenerationModelState(
-      options.plugin.settings,
-      options.selectedModel,
-    );
-    const modelOptions = modelState.options;
-    const hasModels = modelOptions.length > 0;
-    const hasSelectedModel = modelState.selectedModel.length > 0;
-    const modelSelectId = `${modalId}-generation-model`;
-    panel.createEl('label', {
-      cls: 'superpower-inside-prompt-field-label',
-      text: t('promptGenerationModelLabel'),
-      attr: { for: modelSelectId },
-    });
-    const modelSelect = panel.createEl('select', {
-      cls: 'superpower-inside-prompt-input',
-      attr: { id: modelSelectId },
-    });
-    let unavailableReason: HTMLElement | null = null;
-    if (!hasModels) {
-      const opt = modelSelect.createEl('option');
-      opt.value = '';
-      opt.text = t('noModelsEnabled');
-      modelSelect.disabled = true;
-      unavailableReason = panel.createDiv({
-        cls: 'superpower-inside-prompt-generation-unavailable',
-        text: t('promptGenerationNoModelsReason'),
-      });
-      unavailableReason.id = `${modalId}-generation-unavailable`;
-      unavailableReason.setAttribute('role', 'status');
-      modelSelect.setAttribute('aria-describedby', unavailableReason.id);
-    } else {
-      if (!hasSelectedModel) {
-        const opt = modelSelect.createEl('option');
-        opt.value = '';
-        opt.text = t('chatReadinessSelectModelAction');
-      }
-      for (const model of modelOptions) {
-        const opt = modelSelect.createEl('option');
-        opt.value = model.value;
-        opt.text = model.label;
-      }
-      modelSelect.value = modelState.selectedModel;
-      if (!hasSelectedModel) {
-        unavailableReason = panel.createDiv({
-          cls: 'superpower-inside-prompt-generation-unavailable',
-          text: t('promptGenerationModelRequired'),
-        });
-        unavailableReason.id = `${modalId}-generation-selection-required`;
-        unavailableReason.setAttribute('role', 'status');
-        modelSelect.setAttribute('aria-describedby', unavailableReason.id);
-      }
-    }
-
-    const directionSelectId = `${modalId}-generation-direction`;
-    panel.createEl('label', {
-      cls: 'superpower-inside-prompt-field-label',
-      text: t('promptGenerationDirectionLabel'),
-      attr: { for: directionSelectId },
-    });
-    const directionSelect = panel.createEl('select', {
-      cls: 'superpower-inside-prompt-input',
-      attr: { id: directionSelectId },
-    });
-    for (const preset of getPromptDirectionPresets()) {
-      const opt = directionSelect.createEl('option');
-      opt.value = preset.id;
-      opt.text = preset.label;
-    }
-    directionSelect.disabled = !hasSelectedModel;
-
-    const directionTextId = `${modalId}-generation-guidance`;
-    panel.createEl('label', {
-      cls: 'superpower-inside-prompt-field-label',
-      text: t('promptGenerationGuidanceLabel'),
-      attr: { for: directionTextId },
-    });
-    const directionText = panel.createEl('textarea', {
-      cls: 'superpower-inside-prompt-direction',
-      attr: {
-        id: directionTextId,
-        rows: '3',
-        placeholder: t('promptDirectionPlaceholder'),
-      },
-    });
-    directionText.disabled = !hasSelectedModel;
-
-    const generateBtn = panel.createEl('button', {
-      cls: 'superpower-inside-prompt-primary-btn',
-      text: t('vaultBasedGeneration'),
-      attr: { type: 'button' },
-    });
-    generateBtn.disabled = !hasSelectedModel;
-    const updateGenerationAvailability = (): void => {
-      const enabled = hasModels && modelSelect.value.trim().length > 0;
-      directionSelect.disabled = !enabled;
-      directionText.disabled = !enabled;
-      generateBtn.disabled = !enabled;
-      if (unavailableReason && hasModels) unavailableReason.hidden = enabled;
-    };
-    modelSelect.addEventListener('change', updateGenerationAvailability);
-    updateGenerationAvailability();
-    generateBtn.addEventListener(
-      'click',
-      () => void generateVaultPrompt(modelSelect, directionSelect, directionText, generateBtn),
-    );
   };
 
   function render(focusTarget?: PromptModalFocusTarget): void {

@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 import { ARTIFACT_PATHS } from './artifact-paths.mjs';
@@ -127,12 +126,8 @@ function validateBuiltAssets() {
     'manifest.json',
     'main.js',
     'styles.css',
-    'tern_engine_bg.wasm',
-    'embeddinggemma-worker.js',
     'pdf-worker.js',
     'pdf-ocr-worker.js',
-    'embeddinggemma-runtime.wasm',
-    'embeddinggemma-runtime.mjs',
     'THIRD_PARTY_NOTICES.md',
   ]) {
     if (!existsSync(path.join(root, ARTIFACT_PATHS.plugin, asset))) {
@@ -154,23 +149,7 @@ function validateBuiltAssets() {
       );
     }
   }
-  const ternlightPath = path.join(root, ARTIFACT_PATHS.plugin, 'tern_engine_bg.wasm');
-  const gemmaManifest = readText(`${ARTIFACT_PATHS.generated}/embeddinggemma-assets.ts`).match(/= ([\s\S]+) as const;/u)?.[1];
-  if (!gemmaManifest) errors.push('EmbeddingGemma asset manifest is missing');
-  else for (const asset of JSON.parse(gemmaManifest).filter((asset) => !asset.url)) {
-    const file = path.join(root, ARTIFACT_PATHS.plugin, asset.file);
-    if (!existsSync(file)) continue;
-    const bytes = readFileSync(file);
-    if (bytes.length !== asset.size || createHash('sha256').update(bytes).digest('hex') !== asset.sha256) errors.push(`EmbeddingGemma release asset mismatch: ${asset.file}`);
-  }
-  if (existsSync(ternlightPath)) {
-    const bytes = readFileSync(ternlightPath);
-    const checksum = createHash('sha256').update(bytes).digest('hex');
-    const expectedChecksum = '27819b70b83fb24a493792db7bdf6b9cae4a1531df408809d1e57d580a3e9087';
-    if (checksum !== expectedChecksum) {
-      errors.push(`tern_engine_bg.wasm checksum mismatch: ${checksum}`);
-    }
-  }
+
 }
 
 function validateGeneratedWasmDeclarations() {

@@ -43,8 +43,6 @@ import {
   prepareSourceBytesRust,
   decodeSourceBytesRust,
   planSourceSegmentChunksRust,
-  calculateRecallAtKRust,
-  RustBm25RuntimeIndex,
   createContentHashRust,
   chunkMarkdownRust,
   chunkPlainTextRust,
@@ -62,8 +60,6 @@ import {
   planChatModelStateRust,
   planContextBudgetAppendRust,
   planContextSourcesRust,
-  planQueryResultScoreRust,
-  planFileIndexRecordsRust,
   planFolderMentionFilesRust,
   planFolderLexicalEvidenceIndicesRust,
   planNativeVaultLexicalHitRust,
@@ -72,22 +68,9 @@ import {
   planIndexPendingFilesRust,
   createIndexedDbRecordKeyRust,
   planIndexedDbStorageLayoutRust,
-  planVectorStoreAddRust,
-  planVectorStoreLookupByFilePathsRust,
-  planVectorStoreLookupByIdsRust,
-  planVectorStoreRemoveFileRust,
-  planVectorStoreReplaceFileRust,
-  planVectorStoreStatsRust,
   parseMentionCandidatesRust,
-  planRerankMessagesRust,
-  planRerankResponseWithStatusRust,
-  planRerankResultOrderRust,
-  planBm25CandidateResolutionRust,
-  planBm25HitLookupRust,
-  planBm25SourceLookupsRust,
   isMcpToolAvailableRust,
   planMcpServerCandidatesRust,
-  planDiverseResultIndicesRust,
   planRagFileContentProbeIndicesRust,
   planRagFileIndexabilityRust,
   planRagFileTypeSummaryRust,
@@ -108,22 +91,16 @@ import {
   validateIndexedReviewAnswerRust,
   planResearchProviderLedgerTransitionRust,
   planResearchProviderRequestBudgetRust,
-  planMergedRetrievalCandidatesByEntryIdRust,
   planSourceReferencesRust,
   planSourceValidationInputsRust,
   planSourceValidationWarningsRust,
-  planStructuralHeadingNeighborsRust,
-  planStructuralLinkedPathsRust,
   planVaultLinkFallbackIndexRust,
   planVaultLinkCandidatesRust,
   hasVaultInventoryIntentRust,
-  RustIvfRuntimeIndex,
-  rankTopKPairsRust,
   classifyMcpToolErrorRust,
   isMcpToolResultEmptyRust,
   normalizeMcpToolResultRust,
   parseMcpToolArgumentsRust,
-  selectRelevantResultIndicesRust,
   tokenizeRust,
   validateMcpJsonRust,
   formatMcpJsonRust,
@@ -675,359 +652,27 @@ describe('Rust WASM RAG core bridge', () => {
     expect(shouldAppendMcpPathHintRust('npx', 'permission denied')).toBe(false);
   });
 
-  it('plans BM25 lookup and stale document repair through Rust', () => {
-    const lookupPlan = planBm25HitLookupRust(
-      [
-        { docId: 'low', sourcePath: 'low.md', score: 0.2 },
-        { docId: 'stale', sourcePath: 'keyword.md', score: 0.8 },
-        { docId: 'high', sourcePath: 'high.md', score: 1.2 },
-      ],
-      1,
-      2,
-    );
 
-    expect(lookupPlan).toEqual({
-      hits: [
-        { docId: 'high', sourcePath: 'high.md', score: 1.2 },
-        { docId: 'stale', sourcePath: 'keyword.md', score: 0.8 },
-      ],
-      lookupDocIds: ['high', 'stale'],
-      maxScore: 1.2,
-    });
-    expect(planBm25SourceLookupsRust(lookupPlan?.hits ?? [], ['high'])).toEqual(['keyword.md']);
 
-    const candidates = planBm25CandidateResolutionRust({
-      hits: lookupPlan?.hits ?? [],
-      foundEntries: [{ id: 'high', filePath: 'high.md', compatible: true }],
-      pathEntries: [
-        { id: 'keyword.md::1', filePath: 'keyword.md', compatible: true },
-        { id: 'keyword.md::2', filePath: 'keyword.md', compatible: true },
-      ],
-      candidateLimit: 2,
-      maxScore: lookupPlan?.maxScore ?? 1,
-    });
 
-    expect(candidates).toEqual([
-      { entrySet: 'found', entryIndex: 0, sourceScore: 1 },
-      { entrySet: 'path', entryIndex: 0, sourceScore: 0.8 / 1.2 },
-    ]);
-  });
 
-  it('plans structural linked paths and heading neighbors through Rust', () => {
-    expect(
-      planStructuralLinkedPathsRust(
-        ['seed.md'],
-        [
-          { sourcePath: 'seed.md', targetPath: 'linked.md' },
-          { sourcePath: 'backlink.md', targetPath: 'seed.md' },
-          { sourcePath: 'seed.md', targetPath: 'linked.md' },
-          { sourcePath: 'seed.md', targetPath: 'seed.md' },
-          { sourcePath: 'seed.md', targetPath: 'cache-target.md' },
-        ],
-      ),
-    ).toEqual(['linked.md', 'backlink.md', 'cache-target.md']);
 
-    expect(
-      planStructuralHeadingNeighborsRust({
-        seeds: [
-          {
-            id: 'seed.md::12',
-            filePath: 'seed.md',
-            startLine: 12,
-            endLine: 12,
-            heading: 'Main',
-          },
-        ],
-        entries: [
-          {
-            id: 'seed.md::12',
-            filePath: 'seed.md',
-            startLine: 12,
-            compatible: true,
-            heading: 'Main',
-          },
-          {
-            id: 'seed.md::18',
-            filePath: 'seed.md',
-            startLine: 18,
-            compatible: true,
-            heading: 'Main',
-          },
-          {
-            id: 'seed.md::24',
-            filePath: 'seed.md',
-            startLine: 24,
-            compatible: true,
-            heading: 'Sub',
-          },
-          {
-            id: 'seed.md::40',
-            filePath: 'seed.md',
-            startLine: 40,
-            compatible: true,
-            heading: 'Other',
-          },
-          {
-            id: 'seed.md::41',
-            filePath: 'seed.md',
-            startLine: 41,
-            compatible: false,
-            heading: 'Main',
-          },
-        ],
-        headings: [
-          { filePath: 'seed.md', startLine: 10, level: 2 },
-          { filePath: 'seed.md', startLine: 20, level: 3 },
-          { filePath: 'seed.md', startLine: 35, level: 2 },
-        ],
-      }),
-    ).toEqual([1]);
-  });
-
-  it('plans LLM rerank response parsing and result ordering through Rust', () => {
-    const messages = planRerankMessagesRust(
-      'What changed?',
-      [
-        {
-          id: 'a.md::0',
-          sourcePath: 'a.md',
-          heading: 'Intro',
-          text: 'short text',
-        },
-        {
-          id: 'b.md::0',
-          sourcePath: 'b.md',
-          heading: '',
-          text: '  abcdefghij  ',
-        },
-      ],
-      6,
-    );
-    expect(messages).not.toBeNull();
-    expect(messages?.systemContent).toContain('Return JSON only');
-    expect(JSON.parse(messages?.userContent ?? '{}')).toEqual({
-      question: 'What changed?',
-      candidates: [
-        {
-          id: 'a.md::0',
-          index: 0,
-          sourcePath: 'a.md',
-          heading: 'Intro',
-          text: 'short...',
-        },
-        {
-          id: 'b.md::0',
-          index: 1,
-          sourcePath: 'b.md',
-          heading: '',
-          text: 'abcd...',
-        },
-      ],
-    });
-
-    expect(
-      planRerankResponseWithStatusRust(
-        '결과입니다.\n```json\n{"rankedIds":["b","missing","a","b",3,"c"]}\n```',
-        ['a', 'b', 'c'],
-      )?.rankedIds,
-    ).toEqual(['b', 'a', 'c']);
-
-    expect(
-      planRerankResponseWithStatusRust(
-        '결과입니다.\n```json\n{"rankedIds":["b","missing","a","b",3,"c"]}\n```',
-        ['a', 'b', 'c'],
-      ),
-    ).toEqual({ rankedIds: ['b', 'a', 'c'], rerankStatus: 'applied' });
-
-    expect(planRerankResponseWithStatusRust('not-json', ['a'])?.rankedIds).toEqual([]);
-    expect(planRerankResponseWithStatusRust('not-json', ['a'])).toEqual({
-      rankedIds: [],
-      rerankStatus: 'invalid-json',
-    });
-
-    expect(planRerankResultOrderRust(['a', 'b', 'c', 'd'], ['b', 'a', 'b', 'missing'])).toEqual([
-      1, 0, 2, 3,
-    ]);
-    expect(planRerankResultOrderRust(['a', 'b'], [])).toEqual([0, 1]);
-  });
 
   it('returns Rust keyword-match counts with case-insensitive substring matching', () => {
     expect(countKeywordMatchesRust(['Apple', 'missing', 'router'], 'Apple router')).toBe(2);
   });
 
-  it('returns original vector row indexes and scores for top-k ranking', () => {
-    const scores = rankTopKPairsRust(
-      [1, 0],
-      [
-        [0, 1],
-        [1, 0],
-        [0.6, 0.8],
-        [0, 0],
-      ],
-      3,
-    );
 
-    expect(scores).not.toBeNull();
-    expect(scores).toEqual([
-      { index: 1, score: 1 },
-      { index: 2, score: 0.6 },
-      { index: 0, score: 0 },
-    ]);
-  });
 
-  it('uses integer top-k limit and handles zero vector rows as invalid candidates', () => {
-    expect(
-      rankTopKPairsRust(
-        [1, 0],
-        [
-          [1, 0],
-          [0, 1],
-          [0, 0],
-          [0.6, 0.8],
-        ],
-        3.9,
-      ),
-    ).toEqual([
-      { index: 0, score: 1 },
-      { index: 3, score: 0.6 },
-      { index: 1, score: 0 },
-    ]);
-  });
 
-  it('filters non-finite query and candidate vectors before ranking', () => {
-    expect(
-      rankTopKPairsRust(
-        [Number.NaN, 0],
-        [
-          [1, 0],
-          [0, 1],
-        ],
-        3,
-      ),
-    ).toEqual([]);
 
-    expect(
-      rankTopKPairsRust(
-        [1, 0],
-        [
-          [1, Number.POSITIVE_INFINITY],
-          [1, 0],
-        ],
-        3,
-      ),
-    ).toEqual([{ index: 1, score: 1 }]);
-  });
 
-  it('plans file index records from vector metadata through Rust', () => {
-    expect(
-      planFileIndexRecordsRust(
-        [
-          {
-            filePath: 'a.md',
-            sourceMtime: 100,
-            sourceSize: 10,
-            contentHash: 'hash-a',
-            indexedAt: 200,
-            endLine: 4,
-            embeddingProvider: 'openai',
-            embeddingModel: 'text-embedding-3-small',
-          },
-          {
-            filePath: 'a.md',
-            sourceMtime: 100,
-            sourceSize: 10,
-            contentHash: 'hash-a',
-            indexedAt: 200,
-            endLine: 8,
-            embeddingProvider: 'openai',
-            embeddingModel: 'text-embedding-3-small',
-          },
-          {
-            filePath: 'b.md',
-            sourceMtime: 300,
-            sourceSize: 30,
-            contentHash: 'hash-b',
-            indexedAt: 400,
-            endLine: 2,
-            embeddingProvider: 'openai',
-          },
-        ],
-        999,
-      ),
-    ).toEqual([
-      {
-        filePath: 'a.md',
-        sourceMtime: 100,
-        sourceSize: 10,
-        contentHash: 'hash-a',
-        indexedAt: 200,
-        embeddingProvider: 'openai',
-        embeddingModel: 'text-embedding-3-small',
-        hasCompleteMetadata: true,
-        vectorCount: 2,
-        updated: 999,
-      },
-      {
-        filePath: 'b.md',
-        hasCompleteMetadata: false,
-        vectorCount: 1,
-        updated: 999,
-      },
-    ]);
-  });
 
-  it('plans vector store mutation and lookup operations through Rust', () => {
-    expect(planVectorStoreAddRust(['a', 'b'], ['b', 'c', 'c'])).toEqual({
-      sources: [
-        { source: 'existing', index: 0 },
-        { source: 'incoming', index: 0 },
-        { source: 'incoming', index: 2 },
-      ],
-      removedCount: 0,
-      changed: true,
-    });
 
-    expect(planVectorStoreReplaceFileRust(['a.md', 'b.md', 'a.md'], 'a.md', 2)).toEqual({
-      sources: [
-        { source: 'existing', index: 1 },
-        { source: 'incoming', index: 0 },
-        { source: 'incoming', index: 1 },
-      ],
-      removedCount: 2,
-      changed: true,
-    });
 
-    expect(planVectorStoreRemoveFileRust(['a.md', 'b.md', 'a.md'], 'a.md')).toEqual({
-      sources: [{ source: 'existing', index: 1 }],
-      removedCount: 2,
-      changed: true,
-    });
 
-    expect(planVectorStoreLookupByFilePathsRust(['a.md', 'b.md', 'a.md'], ['a.md'])).toEqual([
-      0, 2,
-    ]);
-    expect(planVectorStoreLookupByIdsRust(['a', 'b', 'c'], ['c', 'missing', 'a'])).toEqual([2, 0]);
-  });
 
-  it('plans vector store stats and indexed paths through Rust', () => {
-    expect(planVectorStoreStatsRust(['b.md', 'a.md', 'b.md'], 1234)).toEqual({
-      totalEntries: 3,
-      totalFiles: 2,
-      totalVectors: 3,
-      averageVectorsPerFile: 1.5,
-      lastUpdated: 1234,
-      indexedFilePaths: ['a.md', 'b.md'],
-    });
 
-    expect(planVectorStoreStatsRust([], 1234)).toEqual({
-      totalEntries: 0,
-      totalFiles: 0,
-      totalVectors: 0,
-      averageVectorsPerFile: 0,
-      lastUpdated: null,
-      indexedFilePaths: [],
-    });
-  });
 
   it('plans generation-isolated IndexedDB storage through Rust', () => {
     const layout = planIndexedDbStorageLayoutRust(
@@ -1138,189 +783,17 @@ describe('Rust WASM RAG core bridge', () => {
     expect(createIndexedDbRecordKeyRust('profile:remote::embedding-v2', 'same text')).not.toBe(key);
   });
 
-  it('queries ANN candidates through the Rust IVF runtime index', () => {
-    const runtime = RustIvfRuntimeIndex.build(
-      [
-        [1, 0],
-        [0.95, 0.05],
-        [0, 1],
-        [0.05, 0.95],
-      ],
-      2,
-      4,
-    );
 
-    expect(runtime).not.toBeNull();
-    expect(runtime?.clusterCount).toBe(2);
-    const scores = runtime?.query([1, 0], 2, 1);
-    runtime?.dispose();
 
-    expect(scores?.[0]).toEqual({ index: 0, score: 1 });
-    expect(scores?.[1]?.index).toBe(1);
-    expect(scores?.[1]?.score).toBeCloseTo(0.9986178);
-  });
 
-  it('calculates recall@k through Rust', () => {
-    expect(calculateRecallAtKRust(['a', 'b', 'c'], ['c', 'x', 'a'], 3)).toBeCloseTo(2 / 3);
-    expect(calculateRecallAtKRust(['a', 'a', 'b'], ['a', 'b'], 3)).toBeCloseTo(1);
-    expect(calculateRecallAtKRust(['a'], ['a'], 0)).toBe(0);
-  });
 
-  it('plans RAG query result score rows through Rust', () => {
-    const plan = planQueryResultScoreRust({
-      cosineScore: 0.2,
-      bm25Score: 0.4,
-      bm25Weight: 0.3,
-      hasBm25: true,
-      sourceScores: {
-        ann: 0.7,
-        structural: 0.9,
-      },
-      sourceRanks: {
-        vector: 1,
-        structural: 4,
-      },
-      retrievalSources: ['vector', 'structural'],
-    });
-    const expectedRrf = (0.7 * (1 / 61) + 0.12 * (1 / 64)) / ((0.7 + 0.12) * (1 / 61));
 
-    expect(plan).not.toBeNull();
-    expect(plan?.combinedBase).toBeCloseTo(0.26);
-    expect(plan?.rrfScore).toBeCloseTo(expectedRrf);
-    expect(plan?.sourcePrior).toBeCloseTo(0.108);
-    expect(plan?.sourceEvidenceScore).toBe(0.9);
-    expect(plan?.bestEvidenceRank).toBe(4);
-    expect(plan?.hasStructuralEvidence).toBe(true);
-    expect(plan?.hasStrongStructuralEvidence).toBe(true);
-    expect(plan?.combinedScore).toBeCloseTo(0.35 * 0.26 + 0.55 * expectedRrf + 0.1 * 0.108);
-    expect(plan?.selectionReason).toBe('strong-structural-evidence');
-  });
 
-  it('selects sorted RAG relevant result indexes through Rust', () => {
-    const indexes = selectRelevantResultIndicesRust(
-      [
-        {
-          score: 0.9,
-          vectorScore: 0.9,
-          bm25Score: 0,
-          keywordMatches: 0,
-          retrievalSources: ['vector'],
-          sourceEvidenceScore: 0,
-        },
-        {
-          score: 0.7,
-          vectorScore: 0.7,
-          bm25Score: 0,
-          keywordMatches: 0,
-          retrievalSources: ['vector'],
-          sourceEvidenceScore: 0,
-        },
-        {
-          score: 0.5,
-          vectorScore: 0.2,
-          bm25Score: 0,
-          keywordMatches: 0,
-          retrievalSources: ['structural'],
-          sourceEvidenceScore: 0.7,
-          bestEvidenceRank: 2,
-        },
-        {
-          score: 0.49,
-          vectorScore: 0.2,
-          bm25Score: 0.7,
-          keywordMatches: 1,
-          retrievalSources: ['bm25'],
-          sourceEvidenceScore: 0,
-        },
-        {
-          score: 0.3,
-          vectorScore: 0.3,
-          bm25Score: 0,
-          keywordMatches: 0,
-          retrievalSources: ['vector'],
-          sourceEvidenceScore: 0,
-        },
-      ],
-      0.5,
-      true,
-    );
 
-    expect(indexes).toEqual([0, 2]);
-  });
 
-  it('plans retrieval candidate merge entry id grouping through Rust', () => {
-    const plan = planMergedRetrievalCandidatesByEntryIdRust([
-      {
-        entryId: 'note-a#1',
-        source: 'vector',
-        sourceScore: 0.4,
-        rank: 2,
-      },
-      {
-        entryId: 'note-b#1',
-        source: 'bm25',
-        sourceScore: 0.8,
-        rank: 1,
-      },
-      {
-        entryId: 'note-a#1',
-        source: 'bm25',
-        sourceScore: 0.9,
-        rank: 1,
-      },
-      {
-        entryId: 'note-a#1',
-        source: 'vector',
-        sourceScore: 0.6,
-        rank: 3,
-      },
-    ]);
 
-    expect(plan).toEqual([
-      {
-        entryIndex: 0,
-        firstCandidateIndex: 0,
-        candidateIndexes: [0, 2, 3],
-        sources: [
-          {
-            source: 'vector',
-            sourceScore: 0.6,
-            rank: 2,
-          },
-          {
-            source: 'bm25',
-            sourceScore: 0.9,
-            rank: 1,
-          },
-        ],
-      },
-      {
-        entryIndex: 1,
-        firstCandidateIndex: 1,
-        candidateIndexes: [1],
-        sources: [
-          {
-            source: 'bm25',
-            sourceScore: 0.8,
-            rank: 1,
-          },
-        ],
-      },
-    ]);
-  });
 
-  it('plans diverse result indexes from source path and heading strings through Rust', () => {
-    const indexes = planDiverseResultIndicesRust(
-      [
-        { score: 1, vector: [1, 0], sourcePath: 'same.md', heading: 'A' },
-        { score: 0.99, vector: [0.999, 0.001], sourcePath: 'same.md', heading: 'A' },
-        { score: 0.96, vector: [0.96, 0.28], sourcePath: 'other.md', heading: undefined },
-      ],
-      2,
-    );
 
-    expect(indexes).toEqual([0, 2]);
-  });
 
   it('extracts vault links through Rust with normalization and dedupe', () => {
     const links = extractVaultLinksRust(
@@ -2956,29 +2429,6 @@ describe('mergeIndexedEvidencePlansRust', () => {
     if (forward === null || backward === null) return;
     expect(forward.order).toEqual(backward.order);
     expect(forward.diagnostics.evaluatedChunks).toBe(1);
-  });
-});
-
-describe('RustBm25RuntimeIndex field bridge', () => {
-  it('adds fields and reports position index status', () => {
-    const index = RustBm25RuntimeIndex.empty(3);
-    if (index === null) return;
-    try {
-      const added = index.addDocumentFields(
-        'doc-1',
-        'alpha beta',
-        'a.md',
-        { path: 'a.md', title: 'Alpha', headings: ['Alpha'], tags: ['t'] },
-        3,
-      );
-      expect(added).toBe(true);
-      const status = index.positionIndexStatus();
-      expect(status).not.toBeNull();
-      expect(status?.totalDocs).toBe(1);
-      expect(status?.complete).toBe(true);
-    } finally {
-      index.dispose();
-    }
   });
 });
 

@@ -61,7 +61,7 @@ describe('제품 runtime 경계와 비노출', () => {
     let product;
     try {
       product = await runtime.createSyntheticProduct(qualityFixture.documents, ledger);
-      product.host.ragEngine.query = async () => { ledger.embedding++; throw new Error('synthetic-sensitive-embedding-error'); };
+      product.host.expandQuery = async () => { ledger.embedding++; throw new Error('synthetic-sensitive-embedding-error'); };
       await expect(runtime.runProductCase(product.host, testCase, ledger)).rejects.toThrow('quality-attempt-blocked');
       expect(ledger.embedding).toBeGreaterThan(0);
       expect(() => assertNoAttempts(ledger)).toThrow('quality-attempt-blocked');
@@ -74,10 +74,9 @@ describe('제품 runtime 경계와 비노출', () => {
     let product;
     try {
       product = await runtime.createSyntheticProduct(qualityFixture.documents, ledger);
-      const query = product.host.ragEngine.query.bind(product.host.ragEngine);
-      product.host.ragEngine.query = async (...args) => {
+      product.host.expandQuery = async () => {
         try { ledger[kind]++; throw new Error('synthetic-swallowed-attempt'); } catch { /* 제품 catch를 합성합니다. */ }
-        return query(...args);
+        return null;
       };
       await expect(runtime.runProductCase(product.host, testCase, ledger)).rejects.toThrow('quality-attempt-blocked');
       expect(ledger[kind]).toBeGreaterThan(0);
@@ -103,7 +102,7 @@ describe('vault 전용 API 합성 검사(실제 앱 미실행)', () => {
   });
   it('독립 gold 없이는 lease를 얻지 않고, 유효한 gold의 실행 실패는 lease를 해제한다', async () => {
     const release = vi.fn();
-    const acquireRagEngineOnlySnapshot = vi.fn(async () => ({ ragEngine: {}, documentCorpus: {}, release }));
+    const acquireRagEngineOnlySnapshot = vi.fn(async () => ({ lexicalIndexService: { search() {} }, release }));
     const plugin = { acquireRagEngineOnlySnapshot };
     expect(await evaluate(plugin)).toEqual({ status: 'blocked', reason: 'independent-gold-required' });
     expect(acquireRagEngineOnlySnapshot).not.toHaveBeenCalled();
@@ -121,7 +120,7 @@ describe('vault 전용 API 합성 검사(실제 앱 미실행)', () => {
     const createEngineOnlyVaultHost = vi.fn();
     const plugin = { acquireRagEngineOnlySnapshot: async () => {
       cases.length = 0;
-      return { ragEngine: {}, documentCorpus: {}, release };
+      return { lexicalIndexService: { search() {} }, release };
     } };
     expect(await evaluate(plugin, { createEngineOnlyVaultHost }, cases)).toEqual({ status: 'blocked', reason: 'independent-gold-required' });
     expect(createEngineOnlyVaultHost).not.toHaveBeenCalled();
@@ -166,7 +165,7 @@ it('vault CLI VM 성공 경로도 원문·질의·경로·인용 대신 고정 �
     },
   };
   runInNewContext(buildQualityVaultCode({ root: 'synthetic-root', outputPath: 'report', statusPath: 'status', vault: 'synthetic' }), {
-    app: { vault: { getName: () => 'synthetic' }, plugins: { plugins: { 'superpower-inside': { acquireRagEngineOnlySnapshot: async () => ({ ragEngine: {}, documentCorpus: {}, release: () => releases++ }) } } } },
+    app: { vault: { getName: () => 'synthetic' }, plugins: { plugins: { 'superpower-inside': { acquireRagEngineOnlySnapshot: async () => ({ lexicalIndexService: { search() {} }, release: () => releases++ }) } } } },
     superpowerQualityLoopCases: [testCase], __qualityRuntime: runtime, TextEncoder,
     require: (name) => name === 'node:fs' ? {
       writeFileSync: (_target, value) => outputs.push(JSON.parse(value)),
@@ -202,8 +201,8 @@ it('실제 제품 runtime의 취소·정책 축소에서도 원문/근거를 게
     const abort = new AbortController(); abort.abort();
     await runtime.runProductCase(product.host, testCase, ledger, abort.signal).catch(() => null);
     expect(ledger.releases).toBe(1);
-    const query = product.host.ragEngine.query.bind(product.host.ragEngine);
-    product.host.ragEngine.query = async (...args) => { const result = await query(...args); product.setAllowed([]); return result; };
+    const query = product.host.lexicalIndexService.search.bind(product.host.lexicalIndexService);
+    product.host.lexicalIndexService.search = async (...args) => { const result = await query(...args); product.setAllowed([]); return result; };
     await expect(runtime.runProductCase(product.host, testCase, ledger)).rejects.toThrow('quality-policy-changed');
     expect(ledger.releases).toBe(2);
     assertNoAttempts(ledger);
@@ -255,7 +254,7 @@ async function runVaultVm(text, cases = [testCase], runtime = emptyVaultRuntime,
   let finish, releases = 0, hostCalls = 0;
   const completed = new Promise((resolve) => { finish = resolve; });
   function sentinel() { hostCalls++; throw new Error('synthetic-host-network-called'); }
-  const acquireRagEngineOnlySnapshot = vi.fn(async () => ({ ragEngine: {}, documentCorpus: {}, release: () => releases++ }));
+  const acquireRagEngineOnlySnapshot = vi.fn(async () => ({ lexicalIndexService: { search() {} }, release: () => releases++ }));
   const createRequire = vi.fn(() => (dependency) => {
     if (dependency === 'esbuild') return { build: async () => ({ outputFiles: [{ text }] }) };
     throw new Error('synthetic-unexpected-dependency');
@@ -417,11 +416,11 @@ describe('vault 독립 no-answer와 gold shape', () => {
   });
   it('취소 오류·provider guard도 원래 lease를 해제한다', async () => {
     let releases = 0;
-    const lease = { ragEngine: { embeddingProvider: {} }, documentCorpus: {}, release: () => releases++ };
+    const lease = { lexicalIndexService: { search() {}, embeddingProvider: {} }, release: () => releases++ };
     const plugin = { acquireRagEngineOnlySnapshot: async () => lease };
     const evaluate = (runtime) => evaluateVaultRuntime({}, plugin, runtime, [noAnswerCase], lexicalOracle, scoreInformation, mandatoryGate);
     expect((await evaluate(emptyVaultRuntime)).reason).toBe('engine-only-snapshot-unavailable');
-    lease.ragEngine = {};
+    delete lease.lexicalIndexService.embeddingProvider;
     const cancelled = { ...emptyVaultRuntime, runProductCase: async () => { throw new DOMException('synthetic-cancel', 'AbortError'); } };
     expect((await evaluate(cancelled)).status).toBe('failed');
     expect(releases).toBe(2);

@@ -29,7 +29,7 @@ import {
   type RustIndexedReviewAnswerPlan,
   type RustIndexedReviewAnswerFailureReason,
 } from '../rag/rust-core';
-import type { FileIndexRecord, VectorEntry } from '../rag/store';
+import type { FileIndexRecord, VectorEntry } from '../rag/corpus-types';
 import type { SourceMetadata } from '../rag/source-access';
 import type { SourceCitation, TurnUsageSnapshot } from '../chat/types';
 import type { IndexedEvidenceSourceSnapshot } from '../search/engine-adapter';
@@ -44,7 +44,7 @@ import { searchIndexedFollowup, type FollowupFailure } from './indexed-vault-fol
 import { enumerateIndexedDocuments } from './indexed-vault-enumeration';
 import type { VaultResearchProgress } from './research-agent';
 import { prepareLiteralReview, type IndexedLiteralInventory, type LiteralReviewPreparation } from './literal-review';
-import type { LiteralInventoryHandle, LiteralInventoryPage } from '../rag/literal-inventory';
+import type { LiteralInventoryHandle, LiteralInventoryPage } from './literal-inventory-contract';
 
 /** 색인 본문·리비전만으로 근거를 선별하는 엔진 연결(provider 미사용)입니다. */
 export type IndexedEvidenceItem = RustIndexedEvidencePassage & { adjacentTo?: string };

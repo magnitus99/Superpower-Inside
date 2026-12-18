@@ -16,6 +16,12 @@ export async function captureReference() {
     isEnabled: () => true,
     plugins: {},
     manifests: { 'preview-reference': { id: 'preview-reference', dir: 'preview-reference' } },
+    getPlugin(id) {
+      return this.plugins[id] ?? null;
+    },
+    getPluginManifest(id) {
+      return this.manifests[id] ?? null;
+    },
   };
   const plugin = await app.plugins.loadPlugin.call(loader, 'preview-reference');
   const api = plugin?.api;

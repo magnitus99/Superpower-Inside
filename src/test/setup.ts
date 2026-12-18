@@ -11,6 +11,8 @@ vi.mock('obsidian', () => {
     },
     parseYaml: yaml.load,
     TFolder: class {},
+    TFile: class TFile {},
+    getAllTags: () => [],
     // 경로 정규화는 순수 함수라 호스트 없이도 같은 결과를 냅니다.
     normalizePath: (path: string) => path.replace(/\\/gu, '/').replace(/\/{2,}/gu, '/'),
   };

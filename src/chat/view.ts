@@ -2,13 +2,14 @@ import { ItemView, Menu, WorkspaceLeaf, Notice, TFile, setIcon, type Events } fr
 import { resolveProviderModelRef, type PluginLike } from '../settings';
 import { renderProviderQuota } from '../llm/provider-quota-display';
 
-function isPluginSearching(plugin: PluginLike): boolean {
-  return (
-    (plugin as PluginLike & { isRagSearching?: () => boolean }).isRagSearching?.() ??
-    plugin.isRagIndexing?.() ??
-    false
-  );
+async function withSourceRelease<T>(source: { release?: () => void | Promise<void> } | null, action: () => Promise<T>): Promise<T> {
+  try {
+    return await action();
+  } finally {
+    await source?.release?.();
+  }
 }
+
 import { resolveChatModelState } from './chat-model-state';
 import { buildStoredChatModelRef, prepareChatProviderForModel } from '../llm/provider-resolution';
 import type {
@@ -42,10 +43,8 @@ import {
   buildChatContext,
   createAppMentionResolver,
   parseMentions as parseContextMentions,
-  resolveChatRagEngine,
   type ContextBuildResult,
   type ParsedMention,
-  type RagQueryLike,
 } from './context';
 import {
   ExplicitMcpToolDiscoveryError,
@@ -82,8 +81,8 @@ import {
 import { reviewIndexedVault, toModelIndexedEvidenceDossier } from '../agent/indexed-vault-review';
 import { captureReviewGuard, ReviewScopeChangedError } from '../agent/review-currentness';
 import { appLogger } from '../utils/logger';
-import { withRuntimeLease } from '../rag/runtime-generation';
-import { collectIndexedSearchSource, acquirePluginSearchSnapshot } from '../search/indexed-search-deps';
+import { collectIndexedSearchSource } from '../search/indexed-search-deps';
+import { expandVaultSearchQuery } from '../agent/query-expansion';
 import { openPromptLibraryModal } from './prompt-library-modal';
 import { getEffectiveSystemPrompt } from './prompt-library';
 import { getPluginAwareServerNames } from './plugin-aware-context7';
@@ -117,7 +116,6 @@ import { evaluateToolTrace } from './quality-evaluation';
 import { renderRagIndexingProgress } from '../rag/indexing-progress-view';
 import {
   createChatReadinessSnapshot,
-  selectRagContextEngine,
   type ChatReadinessItem,
 } from './chat-readiness';
 import { waitForRetrievalReady } from './retrieval-wait';
@@ -161,7 +159,6 @@ import { createProviderWaitStatus } from './provider-wait';
 import { SourcePanel } from './source-panel';
 import { ToolCallPanel } from './tool-call-panel';
 import { renderAnswerDiagnostics, hasAnswerDiagnostics } from './answer-diagnostics';
-import { observeChatRetrieval } from './retrieval-trace';
 import { withTurnUsage } from './turn-usage';
 import {
   createCompatibilityToolPrompt,
@@ -319,10 +316,6 @@ export class ChatView extends ItemView {
     AssistantResponseLayoutController
   >();
   private readonly progressTextByMessage = new Map<string, string>();
-  private retrievalObserver?: {
-    run: ChatRunHandle<AbortController>;
-    record: (record: import('./types').ChatRetrievalRecord) => void;
-  };
   private readonly compatibilityToolModels: Set<string>;
   private lastStreamingMarkdownAt: number;
   private localToolCallSequence: number;
@@ -832,7 +825,7 @@ export class ChatView extends ItemView {
   private renderModelQuota(): void {
     if (!this.modelQuotaEl) return;
     const selected = this.modelSelectEl?.value ?? this.plugin.settings.chat.defaultModel;
-    const resolved = resolveProviderModelRef(this.plugin.settings, selected, 'general');
+    const resolved = resolveProviderModelRef(this.plugin.settings, selected);
     this.modelQuotaEl.hidden = !resolved;
     if (resolved) renderProviderQuota(this.modelQuotaEl, resolved.profile, this.plugin.providerQuota?.get(resolved.profile.id));
     else this.modelQuotaEl.empty();
@@ -2957,14 +2950,12 @@ export class ChatView extends ItemView {
     const diagnosticsTarget: { messageId?: string } = {};
     let usageSnapshot: ChatMessageWithMeta['usageSnapshot'];
     let indexedReviewDiagnostics: ChatMessageWithMeta['indexedReviewDiagnostics'];
-    const retrievalTrace: NonNullable<ChatMessageWithMeta['retrievalTrace']> = [];
     const updateDiagnostics = (): void => {
       if (!diagnosticsTarget.messageId || !isChatRunActive(this.activeRun, run)) return;
       const message = this.messages.find((item) => item.id === diagnosticsTarget.messageId);
       if (!message) return;
       message.usageSnapshot = usageSnapshot;
       message.indexedReviewDiagnostics = indexedReviewDiagnostics;
-      message.retrievalTrace = [...retrievalTrace];
       const wrapper = this.messageEls.get(diagnosticsTarget.messageId);
       const container = wrapper?.querySelector('.superpower-inside-chat-bubble-container');
       if (isDomInstance(container, HTMLElement))
@@ -2988,14 +2979,6 @@ export class ChatView extends ItemView {
         usageSnapshot = snapshot;
         updateDiagnostics();
       });
-      this.retrievalObserver = {
-        run,
-        record: (record) => {
-          if (!isChatRunActive(this.activeRun, run)) return;
-          retrievalTrace.push(record);
-          updateDiagnostics();
-        },
-      };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       new Notice(t('chatProviderInitializationFailed', { message }), 7000);
@@ -3208,7 +3191,6 @@ export class ChatView extends ItemView {
       {
         providerKey: key,
         usageSnapshot,
-        retrievalTrace: [...retrievalTrace],
         providerLabel,
         model: modelName,
         providerCapability,
@@ -3309,13 +3291,16 @@ export class ChatView extends ItemView {
         const searchSource = await collectIndexedSearchSource(
           {
             app: this.app,
-            ragEngine: this.plugin.ragEngine,
-            documentCorpus: this.plugin.documentCorpus,
-            acquireSnapshot: () => acquirePluginSearchSnapshot(this.plugin),
             settings: this.plugin.settings,
             getCurrentSettings: () => this.plugin.settings,
-            getCandidateCount: () => this.plugin.getRagRuntimeState?.()?.ragStatus?.totalDocuments,
-            isIndexing: () => isPluginSearching(this.plugin),
+            lexicalIndexService: this.plugin.getLexicalIndexService?.() ?? null,
+            expandQuery: (facets) =>
+              expandVaultSearchQuery({
+                provider,
+                question: text,
+                facets,
+                signal: abortController.signal,
+              }),
           },
           searchQuestion,
           abortController.signal,
@@ -3329,12 +3314,10 @@ export class ChatView extends ItemView {
           } : undefined,
         );
         const isReviewCurrent = () => scopeGuard.isCurrent(searchSource);
-        const researchResult = await withRuntimeLease(searchSource?.release, async () => {
+        const researchResult = await withSourceRelease(searchSource, async () => {
         scopeGuard.assertCurrent(searchSource, 'collected');
         const indexedPaths = searchSource ? await searchSource.getIndexedPaths() : [];
-        const reviewPaths = restrictedSearch
-          ? indexedPaths
-          : (searchSource?.reviewPaths ?? indexedPaths);
+        const reviewPaths = searchSource?.reviewPaths ?? indexedPaths;
         const searchInventory = searchSource?.inventory;
         let researchReasoning = '';
         return reviewIndexedVault({
@@ -5082,14 +5065,6 @@ export class ChatView extends ItemView {
     };
     this.activeRun = run;
     this.abortController = abortController;
-    this.retrievalObserver = {
-      run,
-      record: (record) => {
-        if (!isChatRunActive(this.activeRun, run)) return;
-        message.retrievalTrace = [...(message.retrievalTrace ?? []), record];
-        this.markDirtyAndAutoSave();
-      },
-    };
     this.setLoading(true);
     setHidden(this.typingIndicator, false);
     let titleProvider: LLMProvider | undefined;
@@ -5207,14 +5182,16 @@ export class ChatView extends ItemView {
           const resumeSource = await collectIndexedSearchSource(
             {
               app: this.app,
-              ragEngine: this.plugin.ragEngine,
-              documentCorpus: this.plugin.documentCorpus,
-            acquireSnapshot: () => acquirePluginSearchSnapshot(this.plugin),
               settings: this.plugin.settings,
-            getCurrentSettings: () => this.plugin.settings,
-              getCandidateCount: () =>
-                this.plugin.getRagRuntimeState?.()?.ragStatus?.totalDocuments,
-              isIndexing: () => isPluginSearching(this.plugin),
+              getCurrentSettings: () => this.plugin.settings,
+              lexicalIndexService: this.plugin.getLexicalIndexService?.() ?? null,
+              expandQuery: (facets) =>
+                expandVaultSearchQuery({
+                  provider,
+                  question: currentQuestion,
+                  facets,
+                  signal: abortController.signal,
+                }),
             },
             promptContext.scoringQuestion ?? currentQuestion,
             abortController.signal,
@@ -5228,12 +5205,10 @@ export class ChatView extends ItemView {
             } : undefined,
           );
           const isResumeReviewCurrent = () => scopeGuard.isCurrent(resumeSource);
-          const researchResult = await withRuntimeLease(resumeSource?.release, async () => {
+          const researchResult = await withSourceRelease(resumeSource, async () => {
           scopeGuard.assertCurrent(resumeSource, 'collected');
           const indexedPaths = resumeSource ? await resumeSource.getIndexedPaths() : [];
-          const reviewPaths = resumeRestricted
-            ? indexedPaths
-            : (resumeSource?.reviewPaths ?? indexedPaths);
+          const reviewPaths = resumeSource?.reviewPaths ?? indexedPaths;
           const resumeInventory = resumeSource?.inventory;
           return reviewIndexedVault({
             question: currentQuestion,
@@ -5448,15 +5423,6 @@ export class ChatView extends ItemView {
     }
   }
 
-  private getChatQueryEngine(
-    observer: ChatView['retrievalObserver'] | null = this.retrievalObserver,
-    engine = this.plugin.ragEngine,
-  ): ReturnType<typeof observeChatRetrieval> | null {
-    if (!engine) return null;
-    if (!observer || !isChatRunActive(this.activeRun, observer.run)) return engine;
-    return observeChatRetrieval(engine, observer.record);
-  }
-
   private async buildPromptContext(
     lastUserText: string,
     previousUserQuestions: readonly string[] = [],
@@ -5467,7 +5433,6 @@ export class ChatView extends ItemView {
     deferAutoRagToReview = false,
     skipAutoRag = false,
   ): Promise<ContextBuildResult> {
-    const retrievalObserver = this.retrievalObserver ?? null;
     const parts: string[] = [];
     const systemPrompt = getEffectiveSystemPrompt(this.plugin.settings, this.sessionSystemPrompt);
     if (systemPrompt) parts.push(systemPrompt);
@@ -5494,27 +5459,13 @@ export class ChatView extends ItemView {
       };
     }
 
-    let releaseRag: (() => void) | undefined;
-    let queryMinScore = this.plugin.settings.rag.minScore;
-    const ragEngine: RagQueryLike | null = await resolveChatRagEngine(
-      skipAutoRag ||
-        pluginDocumentation !== null ||
-        this.parseMentions(lastUserText).some((mention) => mention.type === 'tag'),
-      () => this.plugin.prepareRagForChat(),
-      () => {
-        const snapshot = acquirePluginSearchSnapshot(this.plugin);
-        releaseRag = snapshot.release;
-        queryMinScore = snapshot.queryMinScore ?? queryMinScore;
-        return this.getChatQueryEngine(retrievalObserver, snapshot.ragEngine);
-      },
-    );
-    // 준비 중에는 부분 색인을 근거로 컨텍스트를 만들지 않습니다. 호출부의
-    // readiness 대기가 ready 전환 뒤 같은 실행을 이어갑니다.
-    return withRuntimeLease(releaseRag, async () => {
-    const ragContextEngine = selectRagContextEngine(
-      ragEngine,
-      this.plugin.getRetrievalReadiness?.() ?? 'ready',
-    );
+    if (
+      !skipAutoRag &&
+      pluginDocumentation === null &&
+      !this.parseMentions(lastUserText).some((mention) => mention.type === 'tag')
+    ) {
+      await this.plugin.prepareRagForChat();
+    }
     const { getRagCandidateFiles, isExplicitRagReadAllowed } = await import('../utils/vault');
     const candidateFiles = await getRagCandidateFiles(
       this.app.vault,
@@ -5532,9 +5483,7 @@ export class ChatView extends ItemView {
           this.plugin.settings.rag,
           this.plugin.settings.chat,
         ),
-      ragEngine: ragContextEngine,
       mcpRegistry: this.plugin.mcpRegistry,
-      ragMinScore: queryMinScore,
       maxContextChars: provider?.contextBudget?.evidenceChars,
       deferImplicitFolderEvidenceToTools,
       explicitContextOnly: pluginDocumentation !== null,
@@ -5552,7 +5501,6 @@ export class ChatView extends ItemView {
       attachments: [...(pluginDocumentation?.attachments ?? []), ...context.attachments],
       systemPrompt: parts.length > 0 ? parts.join('\n') : null,
     };
-    });
   }
 
   private parseMentions(text: string): ParsedMention[] {

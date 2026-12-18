@@ -25,7 +25,7 @@ export async function prepareChatProviderForModel(
 ): Promise<ResolvedChatProvider | null> {
   const resolved = createChatProviderForModel(settings, modelRef);
   if (!resolved) return null;
-  const profile = resolveUsableProviderModelRef(settings, modelRef, 'general');
+  const profile = resolveUsableProviderModelRef(settings, modelRef);
   const parsed = parseProviderModelRef(modelRef);
   const config = profile
     ? {
@@ -63,14 +63,14 @@ export function createChatProviderForModel(
   modelRef: string,
 ): ResolvedChatProvider | null {
   const normalizedModelRef = modelRef.trim();
-  const compatibleProfileRef = resolveProviderModelRef(settings, normalizedModelRef, 'general');
+  const compatibleProfileRef = resolveProviderModelRef(settings, normalizedModelRef);
   const plannedModelRef = compatibleProfileRef
     ? buildProviderModelRef(compatibleProfileRef.profile.id, compatibleProfileRef.modelId)
     : normalizedModelRef;
   const plan = resolveChatModelPlan(settings, plannedModelRef);
   if (!plan.options.some((option) => option.value === plannedModelRef)) return null;
 
-  const resolvedProfile = resolveUsableProviderModelRef(settings, normalizedModelRef, 'general');
+  const resolvedProfile = resolveUsableProviderModelRef(settings, normalizedModelRef);
   if (resolvedProfile) {
     const { profile, modelId } = resolvedProfile;
     return {

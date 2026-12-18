@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const read = (file) => readFileSync(resolve(root, file), 'utf8');
-const assets = ['manifest.json', 'main.js', 'styles.css', 'tern_engine_bg.wasm', 'embeddinggemma-worker.js', 'pdf-worker.js', 'pdf-ocr-worker.js', 'embeddinggemma-runtime.wasm', 'embeddinggemma-runtime.mjs', 'THIRD_PARTY_NOTICES.md'];
+const assets = ['manifest.json', 'main.js', 'styles.css', 'pdf-worker.js', 'pdf-ocr-worker.js', 'THIRD_PARTY_NOTICES.md'];
 
 describe('로컬 플러그인 출력 계약', () => {
   it('번들과 독립 로딩용 원본 복사본을 플러그인 디렉터리에 배치한다', () => {

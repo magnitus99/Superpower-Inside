@@ -51,7 +51,7 @@ export function getProviderQuotaDisplay(
   }
   if (!profile.enabled || state?.status === 'disabled')
     return { text: t('quotaDisabled'), description: t('quotaDisabled'), status: 'disabled' };
-  if (profile.strategy === 'ternlight' || state?.status === 'not-applicable')
+  if (state?.status === 'not-applicable')
     return {
       text: t('quotaNotApplicable'),
       description: t('quotaNotApplicable'),

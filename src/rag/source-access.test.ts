@@ -1,10 +1,10 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TFile, Vault } from 'obsidian';
-import { chunkSourceDocument } from './source-document';
 import { clearSourceTextCache, readSourceText } from './source-access';
 import { planRagFileIndexabilityRust } from './rust-core';
 import * as rustCore from './rust-core';
+import type { RustSourceTextSegment } from './rust-core';
 import { XlsxTestWorker, disposeXlsxTestWorkers } from '../test/xlsx-worker-fixture';
 import { disposeXlsxWorker } from './xlsx-worker-runtime';
 
@@ -98,6 +98,20 @@ function buildStoredZip(entries: readonly (readonly [string, string])[]): Uint8A
     cursor += chunk.length;
   }
   return output;
+}
+
+
+function chunkSourceDocument(
+  file: Pick<TFile, 'path' | 'extension'>,
+  content: string,
+  config: { chunkSize: number; overlap: number },
+  segments: readonly RustSourceTextSegment[] = [],
+) {
+  const chunks = segments.length === 0
+    ? rustCore.planSourceChunksRust(file.path, file.extension ?? '', content, config.chunkSize, config.overlap)
+    : rustCore.planSourceSegmentChunksRust(file.path, file.extension ?? '', content, config.chunkSize, config.overlap, segments);
+  if (chunks === null) throw new Error('chunking unavailable');
+  return chunks;
 }
 
 function createFile(path: string, mtime = 1, size = 100): TFile {

@@ -75,9 +75,19 @@ async function evaluatePinnedVaultRuntime(app, plugin, runtime, gold, oracle, sc
     assertGoldCurrent();
     lease = await acquire.call(plugin);
     assertGoldCurrent();
-    if (!lease?.ragEngine || !lease?.documentCorpus || typeof lease.release !== 'function') return { status: 'blocked', reason: 'engine-only-snapshot-unavailable' };
+    const service = lease?.lexicalIndexService;
+    if (
+      !service ||
+      typeof service !== 'object' ||
+      typeof service.search !== 'function' ||
+      typeof lease.release !== 'function'
+    ) {
+      return { status: 'blocked', reason: 'engine-only-snapshot-unavailable' };
+    }
     // MAIN의 lexical-only 계약 위반은 실제 provider를 호출하기 전에 실패 폐쇄합니다.
-    if (lease.ragEngine.embeddingProvider || lease.ragEngine.vectorStore) return { status: 'blocked', reason: 'engine-only-snapshot-unavailable' };
+    if ('embeddingProvider' in service || 'vectorStore' in service) {
+      return { status: 'blocked', reason: 'engine-only-snapshot-unavailable' };
+    }
     const host = runtime.createEngineOnlyVaultHost(app, plugin, lease);
     assertGoldCurrent();
     const documents = await runtime.readOracleDocuments(host, lease, assertGoldCurrent);
@@ -146,13 +156,50 @@ export function buildQualityVaultCode({ root, outputPath, statusPath, vault, ato
       caseCount = gold.cases.length;
       const localRequire = require('node:module').createRequire(${JSON.stringify(path.join(root, 'package.json'))});
       const esbuild = localRequire('esbuild');
+      const loadYaml = () => { loadYaml.value ??= localRequire('js-yaml'); return loadYaml.value; };
       const built = await esbuild.build({entryPoints:[${JSON.stringify(path.join(root, 'scripts/search-eval/product-runtime.mjs'))}],bundle:true,write:false,platform:'node',format:'cjs',target:'es2022',packages:'external',logLevel:'silent'});
       if (!gold.isCurrent()) { emit(goldBlocked); return; }
       const module = {exports:{}};
       const ledger = {provider:0,embedding:0,network:0,releases:0};
       function blocked() { ledger.network++; throw new Error('quality-network-blocked'); }
+      const firstFile = app.vault?.getFiles?.()[0];
+      const firstFolder = app.vault?.getRoot?.();
+      const TFile = firstFile ? firstFile.constructor : class {};
+      const TFolder = firstFolder ? firstFolder.constructor : class {};
+      const getFrontMatterInfo = (content) => {
+        const text = content.charCodeAt(0) === 0xFEFF ? content.slice(1) : content;
+        if (!text.startsWith('---')) return { exists: false, frontmatter: '', contentStart: 0 };
+        const firstEnd = text.indexOf(String.fromCharCode(10));
+        if (firstEnd < 0) return { exists: false, frontmatter: '', contentStart: 0 };
+        const rest = text.slice(firstEnd + 1);
+        const match = /(?:^|\\n)(?:---|\\.\\.\\.)[ \\t]*(?:\\n|$)/.exec(rest);
+        if (!match) return { exists: false, frontmatter: '', contentStart: 0 };
+        return { exists: true, frontmatter: rest.slice(0, match.index), contentStart: firstEnd + 1 + match.index + match[0].length };
+      };
+      const getAllTags = (cache) => {
+        const tags = [];
+        for (const item of cache?.tags ?? []) { const tag = typeof item === 'string' ? item : item?.tag; if (tag) tags.push(tag); }
+        for (const key of ['tags', 'tag']) {
+          let value = cache?.frontmatter?.[key];
+          if (typeof value === 'string') value = value.split(/[,\\s]+/);
+          if (Array.isArray(value)) for (const item of value) if (typeof item === 'string' && item.trim()) tags.push(item.startsWith('#') ? item : '#' + item);
+        }
+        return tags;
+      };
+      const obsidian = {
+        TFile, TFolder, getAllTags, getFrontMatterInfo,
+        parseYaml: (text) => loadYaml().load(text),
+        normalizePath: (value) => {
+          let text = String(value).split(String.fromCharCode(92)).join('/');
+          while (text.startsWith('/')) text = text.slice(1);
+          while (text.endsWith('/')) text = text.slice(0, -1);
+          while (text.includes('//')) text = text.split('//').join('/');
+          return text;
+        },
+        requestUrl: blocked,
+      };
       const productRequire = (name) => {
-        if (name === 'obsidian') return {...require('obsidian'), requestUrl: blocked};
+        if (name === 'obsidian') return obsidian;
         if (name === 'dexie' || name === 'fflate') return localRequire(name);
         return blocked();
       };

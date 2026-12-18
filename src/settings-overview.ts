@@ -1,6 +1,6 @@
 import type { ChatRetrievalReadiness } from './chat/chat-readiness';
 import type { MCPConnectionState, MCPServerConnectionStatus } from './mcp/connection-state';
-import type { RagStatusSummary } from './rag/status';
+import type { RagStatusSummary } from './rag/status-summary';
 import { t } from './i18n';
 import { shouldRequireProviderApiKey } from './rag/settings-display';
 import type {
@@ -88,7 +88,7 @@ export interface SettingsOverviewSnapshot {
 interface ProviderSource {
   id: string;
   label: string;
-  key: ProviderKey | 'customOpenAI' | 'ternlight' | 'opencode' | 'gemini';
+  key: ProviderKey | 'customOpenAI' | 'opencode' | 'gemini';
   config: ProviderConfig | CustomOpenAIProviderConfig;
   profile?: ProviderProfileConfig;
 }
@@ -98,7 +98,7 @@ export function buildSettingsOverviewSnapshot(input: {
   runtime: SettingsOverviewRuntimeState;
 }): SettingsOverviewSnapshot {
   const providerRows = buildProviderRows(input.settings);
-  const rag = buildRagMetric(input.settings, input.runtime);
+  const rag = buildRagMetric(input.runtime);
   const mcpRows = buildMcpRows(input.settings.mcpServers, input.runtime.mcpServers);
   const mcp = buildMcpMetric(input.settings.mcpServers, input.runtime, mcpRows);
   const chat = buildChatMetric(input.settings);
@@ -201,7 +201,6 @@ function buildProviderRows(settings: SuperpowerInsideSettings): SettingsOverview
 function getProviderSources(settings: SuperpowerInsideSettings): ProviderSource[] {
   if (settings.providerProfiles.length > 0) {
     return settings.providerProfiles
-      .filter((profile) => profile.strategy !== 'ternlight')
       .map((profile) => ({
         id: `profile-${profile.id}`,
         label: getProviderProfileDisplayName(profile),
@@ -277,7 +276,6 @@ function buildProviderMetric(rows: readonly SettingsOverviewStatusRow[]): Settin
 }
 
 function buildRagMetric(
-  settings: SuperpowerInsideSettings,
   runtime: SettingsOverviewRuntimeState,
 ): SettingsOverviewMetric {
   const status = runtime.ragStatus;
@@ -320,7 +318,7 @@ function buildRagMetric(
       label: 'RAG',
       value: t('overviewBeforeCalculation'),
       statusLabel: t('overviewBeforeCalculation'),
-      detail: t('overviewRagNotCalculatedDetail', { embedding: getEmbeddingLabel(settings) }),
+      detail: t('overviewRagNotCalculatedDetail'),
       tone: 'warning',
       target: 'rag',
     };
@@ -565,13 +563,6 @@ function buildAttentionItems(input: {
 
 function getAvailableChatModelValues(settings: SuperpowerInsideSettings): string[] {
   return buildChatModelOptions(settings, { currentModel: '' }).map((option) => option.value);
-}
-
-function getEmbeddingLabel(settings: SuperpowerInsideSettings): string {
-  return t('overviewEmbeddingLabel', {
-    provider: settings.rag.embeddingProvider,
-    model: settings.rag.embeddingModel || t('unsetLabel'),
-  });
 }
 
 function mcpStatusTone(status: MCPServerConnectionStatus): SettingsOverviewTone {

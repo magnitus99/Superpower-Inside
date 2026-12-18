@@ -1,10 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { planIndexedEvidenceRust, verifyIndexedEvidenceRust } from '../rag/rust-core';
 import { searchIndexedVault, type IndexedVaultCorpus } from './indexed-vault-review';
-import { buildSourceDocuments } from '../rag/source-document';
-import { toDocumentEntry } from '../rag/document-corpus-store';
 import { createIndexedSearchPort } from '../search/engine-adapter';
-import type { TFile } from 'obsidian';
 
 vi.mock('../rag/rust-core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../rag/rust-core')>();
@@ -188,31 +185,55 @@ describe('색인 엔진 근거 선별', () => {
     const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
     vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
-    const file = {
-      path: RELEVANT,
-      basename: 'Relevant',
-      extension: 'md',
-      stat: { mtime: 1, size: 80 },
-    } as TFile;
-    const documents = buildSourceDocuments(
-      file,
-      '# Intro\nNo match\n\n# Cooling\nQuartz cooling cycles',
-      { chunkSize: 1000, overlap: 0 },
-      [],
+    const contentHash = 'hash-relevant';
+    const entries = [
       {
-        frontmatter: { title: 'Thermal Guide', tags: ['thermal'] },
+        id: 'relevant-intro',
+        vector: [],
+        metadata: {
+          filePath: RELEVANT,
+          heading: 'Intro',
+          headings: ['Intro'],
+          title: 'Thermal Guide',
+          tags: ['thermal'],
+          startLine: 1,
+          endLine: 2,
+          text: '# Intro\nNo match',
+          sourceMtime: 1,
+          sourceSize: 80,
+          contentHash,
+          chunkHash: contentHash,
+        },
       },
-    );
+      {
+        id: 'relevant-cooling',
+        vector: [],
+        metadata: {
+          filePath: RELEVANT,
+          heading: 'Cooling',
+          headings: ['Cooling'],
+          title: 'Thermal Guide',
+          tags: ['thermal'],
+          startLine: 4,
+          endLine: 5,
+          text: '# Cooling\nQuartz cooling cycles',
+          sourceMtime: 1,
+          sourceSize: 80,
+          contentHash,
+          chunkHash: contentHash,
+        },
+      },
+    ];
     const corpus: IndexedVaultCorpus = {
-      getEntriesByFilePaths: () => Promise.resolve(documents.map(toDocumentEntry)),
+      getEntriesByFilePaths: () => Promise.resolve(entries),
       getFileIndexRecords: () =>
         Promise.resolve([
           {
             filePath: RELEVANT,
-            contentHash: documents[0]?.contentHash,
+            contentHash,
             sourceMtime: 1,
             sourceSize: 80,
-            vectorCount: documents.length,
+            vectorCount: entries.length,
             updated: 1,
           },
         ]),

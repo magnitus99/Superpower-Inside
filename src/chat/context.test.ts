@@ -1,10 +1,8 @@
 import { TFile, TFolder, type App } from 'obsidian';
 import { describe, expect, it, vi } from 'vitest';
 import type { MCPRegistry } from '../mcp/registry';
-import { createContentHash } from '../rag/hash';
-import type { QueryResult } from '../rag/query';
 import { expandVaultSearchPlan } from './vault-query-expansion';
-import { buildChatContext, resolveChatRagEngine, type RagQueryLike } from './context';
+import { buildChatContext } from './context';
 
 vi.mock('obsidian', () => {
   class MockTFile {
@@ -68,11 +66,9 @@ describe('buildChatContext RAG 출처 검증', () => {
         [unrelated.path, unrelated],
       ]),
     );
-    const query = vi.fn<RagQueryLike['query']>(() => Promise.resolve([]));
     const queryExpander = vi.fn(() => Promise.resolve('archive'));
     const context = await buildChatContext('Sample Query로 archive 쿼리를 작성해줘 @Example.md', {
       app,
-      ragEngine: { query },
       queryExpander,
       explicitContextOnly: true,
     });
@@ -80,11 +76,9 @@ describe('buildChatContext RAG 출처 검증', () => {
     expect(context.vaultSearchEnabled).toBe(false);
     expect(context.systemPrompt).toContain('명시적으로 제공한 합성 자료');
     expect(context.systemPrompt).not.toContain('자동 첨부되면 안 되는 합성 자료');
-    expect(query).not.toHaveBeenCalled();
     expect(queryExpander).not.toHaveBeenCalled();
     const empty = await buildChatContext('Sample Query로 archive 쿼리를 작성해줘', {
       app,
-      ragEngine: { query },
       queryExpander,
       explicitContextOnly: true,
     });
@@ -115,10 +109,8 @@ describe('buildChatContext RAG 출처 검증', () => {
       new Set(),
       metadata,
     );
-    const query = vi.fn<RagQueryLike['query']>(() => Promise.resolve([]));
     const context = await buildChatContext('@#RESEARCH @#research @Alpha.md', {
       app,
-      ragEngine: { query },
     });
     expect(context.systemPrompt).toContain('합성 태그 본문 근거');
     expect(context.systemPrompt).toContain('합성 속성 태그 근거');
@@ -126,7 +118,6 @@ describe('buildChatContext RAG 출처 검증', () => {
     expect(context.systemPrompt).not.toContain('제외 자료');
     expect(context.citations.map((citation) => citation.filePath)).toEqual(['Alpha.md', 'Beta.md']);
     expect(context.attachments.filter((item) => item.type === 'tag')).toHaveLength(1);
-    expect(query).not.toHaveBeenCalled();
     const bounded = await buildChatContext('@#research', { app, maxFolderFiles: 1 });
     expect(bounded.attachments[0]).toMatchObject({
       type: 'tag',
@@ -139,7 +130,7 @@ describe('buildChatContext RAG 출처 검증', () => {
       candidatePaths: new Set(['Beta.md']),
     });
     expect(restricted.citations.map((citation) => citation.filePath)).toEqual(['Beta.md']);
-    const empty = await buildChatContext('@#missing', { app, ragEngine: { query } });
+    const empty = await buildChatContext('@#missing', { app });
     expect(empty.citations).toEqual([]);
     expect(empty.attachments[0]).toMatchObject({ type: 'tag', status: 'missing', excluded: true });
     metadata.set('Beta.md', { frontmatter: { tags: ['other'] } });
@@ -168,13 +159,11 @@ describe('buildChatContext RAG 출처 검증', () => {
       createFile('fixtures/' + index + '.md', '합성 부품 설명'.repeat(1000), 1000),
     );
     const folder = createFolder('fixtures');
-    const query = vi.fn<RagQueryLike['query']>(() => Promise.resolve([]));
     const context = await buildChatContext('@[fixtures] 교체할 케이블을 찾아줘', {
       app: createApp(
         new Map(files.map((file) => [file.path, file])),
         new Map([[folder.path, folder]]),
       ),
-      ragEngine: { query },
       deferImplicitFolderEvidenceToTools: true,
     });
     expect(context.citations).toEqual([]);
@@ -185,37 +174,8 @@ describe('buildChatContext RAG 출처 검증', () => {
       excluded: false,
     });
     expect(context.systemPrompt).toContain('fixtures');
-    expect(query).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { question: '교체할 케이블', variants: ['copper cable', 'ceramic connector'] },
-    { question: '点検するセンサー', variants: ['optical sensor', 'pressure switch'] },
-  ])('각 번역 질의를 지정 폴더 안에서 검색한다: $question', async ({ question, variants }) => {
-    const files = [
-      createFile('fixtures/a.md', '합성 부품 자료', 1000),
-      createFile('outside.md', '다른 범위의 자료', 1000),
-    ];
-    const folder = createFolder('fixtures');
-    const query = vi.fn<RagQueryLike['query']>(() => Promise.resolve([]));
-    await buildChatContext('@[fixtures] ' + question, {
-      app: createApp(
-        new Map(files.map((file) => [file.path, file])),
-        new Map([[folder.path, folder]]),
-      ),
-      ragEngine: { query },
-      queryExpander: () => Promise.resolve({ query: question, variants }),
-    });
-    for (const variant of variants)
-      expect(query).toHaveBeenCalledWith(
-        variant,
-        expect.any(Number),
-        undefined,
-        ['fixtures'],
-        expect.any(Object),
-      );
-    expect(query.mock.calls.every((args) => args[3]?.[0] === 'fixtures')).toBe(true);
-  });
   it('현재 문서와 열린 문서의 원문을 함께 컨텍스트에 전달한다', async () => {
     const first = createFile('Notes/현재.md', '현재 문서의 근거', 1000);
     const second = createFile('Notes/다른.md', '다른 문서의 근거', 1000);
@@ -306,11 +266,6 @@ describe('buildChatContext RAG 출처 검증', () => {
         new Map([[folder.path, folder]]),
       ),
       maxFolderFiles: 1,
-      ragEngine: createRagEngine([
-        createResult('outside.md', '범위 밖', 'hash'),
-        createResult('docs/B.md', '관련 파일', 'hash'),
-        createResult('docs/A.md', '첫 파일', 'hash'),
-      ]),
     });
     expect(
       context.citations
@@ -350,272 +305,42 @@ describe('buildChatContext RAG 출처 검증', () => {
     const context = await buildChatContext('질문', {
       app: createApp(new Map([['note.md', file]])),
       candidatePaths: new Set(),
-      ragEngine: createRagEngine([
-        createResult('note.md', '현재 내용', createContentHash('현재 내용')),
-      ]),
     });
     expect(context.systemPrompt).toBeNull();
     expect(context.citations).toEqual([]);
-  });
-  it('RAG 없이 재전송할 때는 RAG 준비 자체를 건너뛴다', async () => {
-    const prepare = vi.fn(() => Promise.reject(new Error('RAG initialization failed')));
-
-    await expect(
-      resolveChatRagEngine(true, prepare, () => createRagEngine([])),
-    ).resolves.toBeNull();
-    expect(prepare).not.toHaveBeenCalled();
-  });
-
-  it('존재하지 않는 파일 후보는 Vault Context에 넣지 않는다', async () => {
-    const app = createApp(new Map());
-    const ragEngine = createRagEngine([createResult('missing.md', '없는 문서', 'hash')]);
-
-    const context = await buildChatContext('질문', { app, ragEngine });
-
-    expect(context.systemPrompt).toBeNull();
-    expect(context.citations[0]).toEqual(
-      expect.objectContaining({ filePath: 'missing.md', status: 'missing' }),
-    );
-    expect(context.attachments[0]).toEqual(expect.objectContaining({ status: 'low-relevance' }));
-  });
-
-  it('stale 후보는 citation 경고로만 남기고 프롬프트 컨텍스트에서 제외한다', async () => {
-    const file = createFile('note.md', '현재 내용', 2000);
-    const app = createApp(new Map([['note.md', file]]));
-    const ragEngine = createRagEngine([createResult('note.md', '이전 내용', 'old-hash')]);
-
-    const context = await buildChatContext('질문', { app, ragEngine });
-
-    expect(context.systemPrompt).toBeNull();
-    expect(context.citations[0]).toEqual(
-      expect.objectContaining({ filePath: 'note.md', status: 'stale' }),
-    );
-  });
-
-  it('검증된 후보만 Vault Context에 포함한다', async () => {
-    const file = createFile('note.md', '현재 내용', 1000);
-    const app = createApp(new Map([['note.md', file]]));
-    const ragEngine = createRagEngine([
-      createResult('note.md', '현재 내용', createContentHash('현재 내용')),
-    ]);
-
-    const context = await buildChatContext('질문', { app, ragEngine });
-
-    expect(context.systemPrompt).toContain('[Vault Context Rules]');
-    expect(context.systemPrompt).toContain('[Source rag-1: note.md]');
-    expect(context.citations[0]).toEqual(
-      expect.objectContaining({ filePath: 'note.md', status: 'verified' }),
-    );
-  });
-
-  it('시간 초과 복구는 실패 provider만 제외하고 정상 검색은 다시 허용한다', async () => {
-    const app = createApp(new Map());
-    const query = vi.fn<RagQueryLike['query']>((_question, _topK, minScore, _prefixes, options) => {
-      options?.onRetrieved?.(
-        [],
-        [
-          {
-            providerId: 'bm25',
-            source: 'bm25',
-            status: minScore === 0 ? 'skipped' : 'timeout',
-            durationMs: 2,
-            candidateCount: 0,
-            readiness: 'ready',
-            estimatedCost: 'low',
-          },
-        ],
-      );
-      return Promise.resolve([]);
-    });
-    const context = await buildChatContext('synthetic query', { app, ragEngine: { query } });
-    expect(query).toHaveBeenCalledTimes(2);
-    expect(query.mock.calls[1]?.[4]).toMatchObject({ excludedProviderIds: ['bm25'] });
-    expect(context.attachments.find((item) => item.id === 'rag:auto')?.detail).toContain('timeout');
-  });
-
-  it('초기 검색 취소를 빈 검색 결과로 삼아 확대 재시도하지 않는다', async () => {
-    const controller = new AbortController();
-    const query = vi.fn<RagQueryLike['query']>(() => {
-      controller.abort();
-      return Promise.reject(new DOMException('cancelled', 'AbortError'));
-    });
-    await expect(
-      buildChatContext('synthetic query', {
-        app: createApp(new Map()),
-        ragEngine: { query },
-        signal: controller.signal,
-      }),
-    ).rejects.toMatchObject({ name: 'AbortError' });
-    expect(query).toHaveBeenCalledOnce();
-    expect(query.mock.calls[0]?.[4]?.signal).toBe(controller.signal);
   });
 
   it.each(['압력 센서 교체 기록', '青い配線の点検'])(
     '검토에 위임한 질의는 번역 없이 로컬 계획만 사용한다: %s',
     async (question) => {
-      const query = vi.fn<RagQueryLike['query']>(() => Promise.resolve([]));
-      const previous = ['copper relay inspection'];
+        const previous = ['copper relay inspection'];
       const plan = expandVaultSearchPlan(question, previous);
       const context = await buildChatContext(question, {
         app: createApp(new Map()),
-        ragEngine: { query },
-        deferAutoRagToReview: true,
+          deferAutoRagToReview: true,
         queryExpander: (text) => expandVaultSearchPlan(text, previous),
       });
       expect(context.searchQueries).toEqual([plan.query, ...plan.variants]);
       expect(context.scoringQuestion).toBe(plan.variants[0] ?? plan.query);
       expect(context.scoringQuestion).not.toContain('["');
-      expect(query).not.toHaveBeenCalled();
-    },
+      },
   );
 
   it('엔진 검토에 위임해도 검색 활성 상태와 확장 질의를 보존하며 초기 검색은 반복하지 않는다', async () => {
-    const query = vi.fn<RagQueryLike['query']>(() => Promise.resolve([]));
     const queryExpander = vi.fn(() =>
       Promise.resolve({ query: 'expanded question', variants: ['alternative evidence'] }),
     );
     const context = await buildChatContext('synthetic query', {
       app: createApp(new Map()),
-      ragEngine: { query },
       queryExpander,
       deferAutoRagToReview: true,
     });
-    expect(query).not.toHaveBeenCalled();
     expect(queryExpander).toHaveBeenCalledOnce();
     expect(context.vaultSearchEnabled).toBe(true);
     expect(context.searchQueries).toEqual(['expanded question', 'alternative evidence']);
     expect(context.scoringQuestion).toBe('alternative evidence');
     expect(context.attachments).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: 'rag:auto', status: 'missing' })]),
-    );
-  });
-
-  it('병렬 질의의 실패 provider를 다른 질의의 복구에 섞지 않는다', async () => {
-    const app = createApp(new Map());
-    const query = vi.fn<RagQueryLike['query']>((question, _topK, minScore, _prefixes, options) => {
-      options?.onRetrieved?.(
-        [],
-        [
-          {
-            providerId: question === 'alpha' ? 'bm25' : 'ivf-vector',
-            source: 'bm25',
-            status: minScore === 0 ? 'skipped' : 'timeout',
-            durationMs: 2,
-            candidateCount: 0,
-            readiness: 'ready',
-            estimatedCost: 'low',
-          },
-        ],
-      );
-      return Promise.resolve([]);
-    });
-    await buildChatContext('synthetic query', {
-      app,
-      ragEngine: { query },
-      queryExpander: () => Promise.resolve({ query: 'alpha', variants: ['alpha', 'beta'] }),
-    });
-    const retries = query.mock.calls.filter((call) => call[2] === 0);
-    expect(retries.find((call) => call[0] === 'alpha')?.[4]).toMatchObject({
-      excludedProviderIds: ['bm25'],
-    });
-    expect(retries.find((call) => call[0] === 'beta')?.[4]).toMatchObject({
-      excludedProviderIds: ['ivf-vector'],
-    });
-  });
-
-  it('기본 점수 검색이 비면 확장된 주제어로 로컬 lexical 후보를 다시 선별한다', async () => {
-    const genesis = createFile('Ledger.md', '원장 본문과 상징 해석', 1000);
-    const unrelated = createFile('Shopping.md', '주말 장보기 목록', 1000);
-    const app = createApp(
-      new Map([
-        [genesis.path, genesis],
-        [unrelated.path, unrelated],
-      ]),
-    );
-    const query = vi.fn(
-      (_question: string, _topK?: number, minScore?: number): Promise<QueryResult[]> =>
-        Promise.resolve(
-          minScore === 0
-            ? [
-                createResult(genesis.path, genesis.content, createContentHash(genesis.content)),
-                createResult(
-                  unrelated.path,
-                  unrelated.content,
-                  createContentHash(unrelated.content),
-                ),
-              ]
-            : [],
-        ),
-    );
-
-    const context = await buildChatContext('퀼런은 원장을 어떻게 해석했어?', {
-      app,
-      ragEngine: { query },
-      ragMinScore: 0.75,
-      queryExpander: () => Promise.resolve('퀼런 Orin Quillon 원장 Ledger'),
-    });
-
-    expect(query).toHaveBeenNthCalledWith(
-      1,
-      '퀼런 Orin Quillon 원장 Ledger',
-      5,
-      0.75,
-      undefined,
-      expect.any(Object),
-    );
-    expect(query).toHaveBeenNthCalledWith(
-      2,
-      '퀼런 Orin Quillon 원장 Ledger',
-      15,
-      0,
-      undefined,
-      expect.any(Object),
-    );
-    expect(context.citations.map((citation) => citation.filePath)).toEqual(['Ledger.md']);
-  });
-
-  it('RAG provider diagnostic 요약을 attachment detail에 표시한다', async () => {
-    const file = createFile('note.md', '현재 내용', 1000);
-    const app = createApp(new Map([['note.md', file]]));
-    const ragEngine = {
-      query: () =>
-        Promise.resolve([createResult('note.md', '현재 내용', createContentHash('현재 내용'))]),
-      getLastRetrievalDiagnostics: () => [
-        {
-          providerId: 'exact-vector',
-          source: 'vector',
-          status: 'ok',
-          durationMs: 12,
-          candidateCount: 5,
-          readiness: 'ready',
-          estimatedCost: 'low',
-        },
-        {
-          providerId: 'bm25',
-          source: 'bm25',
-          status: 'timeout',
-          durationMs: 80,
-          candidateCount: 0,
-          readiness: 'ready',
-          estimatedCost: 'free',
-        },
-      ],
-    } satisfies RagQueryLike & {
-      getLastRetrievalDiagnostics: () => Array<{
-        providerId: string;
-        source: string;
-        status: string;
-        durationMs: number;
-        candidateCount: number;
-        readiness: string;
-        estimatedCost: string;
-      }>;
-    };
-
-    const context = await buildChatContext('질문', { app, ragEngine });
-
-    expect(context.attachments[0]?.detail).toContain(
-      'exact-vector ok/ready 5개, bm25 timeout/ready 0개',
     );
   });
 
@@ -628,25 +353,11 @@ describe('buildChatContext RAG 출처 검증', () => {
         [aurora.path, aurora],
       ]),
     );
-    const calls: Array<{ minScore?: number; pathPrefixes?: readonly string[] }> = [];
-    const ragEngine: RagQueryLike = {
-      query: (_question, _topK, minScore, pathPrefixes) => {
-        calls.push({ minScore, pathPrefixes });
-        return Promise.resolve(
-          pathPrefixes?.includes('aurora')
-            ? [createResult(aurora.path, aurora.content, createContentHash(aurora.content))]
-            : [createResult(archive.path, archive.content, createContentHash(archive.content))],
-        );
-      },
-    };
-
     const context = await buildChatContext('오로라 프로젝트의 마이그레이션 계획은?', {
       app,
-      ragEngine,
       queryExpander: () => Promise.resolve('Aurora migration plan'),
     });
 
-    expect(calls).toEqual([]);
     expect(context.citations.map((citation) => citation.filePath)).toEqual([
       'aurora/migration.txt',
     ]);
@@ -661,54 +372,6 @@ describe('buildChatContext RAG 출처 검증', () => {
     );
   });
 
-  it('도구 루프가 조사할 때는 암시적 폴더 전체를 선별하지 않고 RAG 후보만 먼저 붙인다', async () => {
-    const archive = createFile('archive/overview.md', '지난 프로젝트 개요', 1000);
-    const aurora = createFile('aurora/migration.txt', 'Aurora migration plan', 1000, 'txt');
-    const app = createApp(
-      new Map([
-        [archive.path, archive],
-        [aurora.path, aurora],
-      ]),
-    );
-    const query = vi.fn(() =>
-      Promise.resolve([
-        createResult(aurora.path, aurora.content, createContentHash(aurora.content)),
-      ]),
-    );
-
-    const context = await buildChatContext('오로라 프로젝트의 마이그레이션 계획은?', {
-      app,
-      ragEngine: { query },
-      queryExpander: () => Promise.resolve('Aurora migration plan'),
-      deferImplicitFolderEvidenceToTools: true,
-    });
-
-    expect(query).toHaveBeenCalledWith(
-      'Aurora migration plan',
-      5,
-      undefined,
-      undefined,
-      expect.any(Object),
-    );
-    expect(context.attachments.some((attachment) => attachment.id.startsWith('folder:auto:'))).toBe(
-      false,
-    );
-    expect(context.attachments).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: 'rag:auto',
-          type: 'rag',
-          status: 'attached',
-        }),
-      ]),
-    );
-    expect(context.citations.map((citation) => citation.filePath)).toEqual([
-      'aurora/migration.txt',
-    ]);
-  });
-});
-
-describe('buildChatContext 참조 문서 확장', () => {
   it('명시 파일 둘을 참조 확장보다 먼저 전달하고 제외한 참조를 검증 출처로 등록하지 않는다', async () => {
     const first = createFile('a.md', '[[reference]]', 1000);
     const second = createFile('b.md', '비교할 두 번째 근거', 1000);
@@ -762,18 +425,6 @@ describe('buildChatContext 참조 문서 확장', () => {
     expect(context.systemPrompt).not.toContain(unrelated.content);
   });
 
-  it('예산 밖 RAG 구간은 전달 출처와 실제 문자 수에 포함하지 않는다', async () => {
-    const file = createFile('note.md', '현재 내용', 1000);
-    const context = await buildChatContext('질문', {
-      app: createApp(new Map([[file.path, file]])),
-      ragEngine: createRagEngine([
-        createResult(file.path, file.content, createContentHash(file.content)),
-      ]),
-      maxContextChars: 1,
-    });
-    expect(context.citations.filter((citation) => citation.status === 'verified')).toEqual([]);
-    expect(context.attachments[0]).toMatchObject({ actualChars: 0, sourceIds: [], excluded: true });
-  });
   it('폴더 멘션 파일 선택과 partial 여부는 Rust folder plan을 따른다', async () => {
     const folder = createFolder('제품문서');
     const first = createFile('제품문서/a.md', '첫 문서', 1000);
@@ -850,29 +501,6 @@ describe('buildChatContext 참조 문서 확장', () => {
     );
   });
 
-  it('직접 멘션 문서를 자동 RAG보다 먼저 컨텍스트에 배치한다', async () => {
-    const source = createFile('제품문서/데모 및 제품 기획.md', '직접 멘션 내용', 1000);
-    const ragFile = createFile('RAG.md', 'RAG 내용', 1000);
-    const app = createApp(
-      new Map([
-        [source.path, source],
-        [ragFile.path, ragFile],
-      ]),
-    );
-    const ragEngine = createRagEngine([
-      createResult('RAG.md', 'RAG 내용', createContentHash('RAG 내용')),
-    ]);
-
-    const context = await buildChatContext('@[제품문서/데모 및 제품 기획.md] 질문', {
-      app,
-      ragEngine,
-    });
-
-    expect(context.systemPrompt?.indexOf('[File: 제품문서/데모 및 제품 기획.md]')).toBeLessThan(
-      context.systemPrompt?.indexOf('[Source rag-') ?? Number.POSITIVE_INFINITY,
-    );
-  });
-
   it('참조 문서가 컨텍스트 예산 때문에 잘리면 partial attachment로 표시한다', async () => {
     const source = createFile('제품문서/데모 및 제품 기획.md', '[[제품 개념 정리]]', 1000);
     const reference = createFile('제품문서/제품 개념 정리.md', '참조 내용이 매우 깁니다.', 1000);
@@ -903,16 +531,11 @@ describe('buildChatContext 참조 문서 확장', () => {
 describe('buildChatContext UX reason metadata', () => {
   it('server-only mentions skip auto RAG with an explicit reason', async () => {
     const app = createApp(new Map());
-    const query = vi.fn(() => Promise.resolve([]));
-    const ragEngine = { query } satisfies RagQueryLike;
-
     const context = await buildChatContext('@web search latest docs', {
       app,
-      ragEngine,
       mcpRegistry: createMcpRegistry('web'),
     });
 
-    expect(query).not.toHaveBeenCalled();
     const autoRagAttachment = context.attachments.find(
       (attachment) => attachment.id === 'rag:auto',
     );
@@ -1052,39 +675,7 @@ describe('buildChatContext UX reason metadata', () => {
   });
 });
 
-function createRagEngine(results: QueryResult[]): RagQueryLike {
-  return {
-    query: () => Promise.resolve(results),
-  };
-}
 
-function createResult(filePath: string, text: string, contentHash: string): QueryResult {
-  return {
-    entry: {
-      id: `${filePath}::0`,
-      vector: [1, 0],
-      metadata: {
-        filePath,
-        startLine: 0,
-        endLine: 0,
-        text,
-        sourceMtime: 1000,
-        sourceSize: text.length,
-        contentHash,
-        indexedAt: 1000,
-        embeddingProvider: 'openai',
-        embeddingModel: 'text-embedding-3-small',
-      },
-    },
-    score: 0.9,
-    vectorScore: 0.9,
-    bm25Score: 0.1,
-    combinedScore: 0.9,
-    sourcePath: filePath,
-    chunkRange: { startLine: 0, endLine: 0 },
-    keywordMatches: 1,
-  };
-}
 
 function createFile(
   path: string,

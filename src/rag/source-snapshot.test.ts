@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { TFile, Vault } from 'obsidian';
 import { readSourceFileSnapshot } from './source-snapshot';
 import * as rustCore from './rust-core';
-import { buildSourceDocuments } from './source-document';
 
 const CONTENT = '스냅샷 근거';
 
@@ -50,8 +49,7 @@ describe('readSourceFileSnapshot', () => {
     try {
       const snapshot = await readSourceFileSnapshot(vault as unknown as Vault, file as unknown as TFile, { preparation: { path: file.path, chunkSize: 1000, overlap: 20 } });
       expect(snapshot?.chunks).toHaveLength(1);
-      const docs = buildSourceDocuments(file as unknown as TFile, CONTENT, { chunkSize: 1000, overlap: 20 }, [], undefined, snapshot?.chunks, snapshot?.revision.contentHash);
-      expect(docs[0].text).toBe(CONTENT);
+      expect(snapshot?.chunks?.[0]?.text).toBe(CONTENT);
       expect(hash).not.toHaveBeenCalled();
       expect(chunks).not.toHaveBeenCalled();
     } finally { hash.mockRestore(); chunks.mockRestore(); }

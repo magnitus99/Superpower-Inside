@@ -27,9 +27,6 @@ import {
   is_scoped_vault_research_intent,
   plan_model_context_json,
   plan_provider_model_details_json,
-  embedding_gemma_inputs_json,
-  plan_embedding_inputs_json,
-  local_model_range_matches,
   plan_chatgpt_json,
   plan_turn_usage_json,
   normalize_provider_usage_json,
@@ -51,21 +48,18 @@ import {
   is_valid_settings_folder,
   parse_settings_number,
   migrate_stored_mcp_servers_json,
-  Bm25RuntimeIndex,
+  LexicalVaultIndex,
   chunk_markdown_json,
-  collect_candidate_reasons as collect_candidate_reasons_json,
   chunk_plain_text_json,
   source_revision_matches,
   count_keyword_matches,
   create_context_preview,
-  cosine_similarity_or_nan,
   create_content_hash,
   create_indexed_db_record_key,
   extract_structured_reasoning,
   extract_vault_links_json,
   initSync,
   tokenizer_version,
-  IvfRuntimeIndex,
   is_protected_rag_document_extension_json,
   count_files_by_extensions_json,
   plan_exclude_path_metadata_json,
@@ -107,18 +101,12 @@ import {
   plan_native_vault_stats_json,
   plan_native_tool_compatibility_fallback_json,
   plan_native_vault_tool_request_json,
-  plan_bm25_candidate_resolution_json,
-  plan_bm25_hit_lookup_json,
-  plan_bm25_source_lookups_json,
   plan_chat_meta_json,
   plan_chat_messages_json,
   plan_chat_save_metadata_json,
   plan_context_budget_append_json,
   plan_context_sources_json,
-  plan_diverse_result_indices_json,
   plan_index_pending_files_json,
-  plan_empty_file_index_record_json,
-  plan_file_index_records_json,
   plan_indexed_db_bounded_cleanup_json,
   plan_indexed_db_bounded_retention_json,
   plan_indexed_db_storage_layout_json,
@@ -126,8 +114,6 @@ import {
   plan_plugin_owned_file_maintenance_json,
   plan_stale_index_source_paths_json,
   plan_folder_mention_file_indices_json,
-  plan_merged_retrieval_candidates_by_entry_id,
-  plan_query_result_score_json,
   plan_rag_file_content_probe_indices_json,
   plan_rag_file_indexability_json,
   plan_rag_file_type_summary_json,
@@ -143,9 +129,6 @@ import {
   plan_chat_model_state_json,
   plan_rag_status_json,
   plan_reference_file_indices_json,
-  plan_rerank_messages_json,
-  plan_rerank_response_json,
-  plan_rerank_result_order_json,
   plan_tool_result_source_references_json,
   plan_research_citation_indices_json,
   plan_research_candidate_selection_json,
@@ -165,30 +148,16 @@ import {
   should_append_mcp_path_hint_rust,
   format_mcp_connection_error,
   should_offer_context7_for_prompt,
-  plan_structural_heading_neighbors_json,
-  plan_structural_linked_paths_json,
-  plan_vector_store_add_json,
-  plan_vector_file_index_batch_json,
-  plan_vector_record_batch_json,
-  plan_vector_store_lookup_by_file_paths_json,
-  plan_vector_store_lookup_by_ids_json,
-  plan_vector_store_remove_file_json,
-  plan_vector_store_replace_file_json,
-  plan_vector_store_stats_json,
   plan_vault_link_candidates_json,
   plan_vault_link_fallback_index_json,
-  rank_top_k_pairs,
-  recall_at_k,
-  select_relevant_result_indices,
   tokenize_json,
-  VectorRuntimeIndex,
 } from '../../.local/generated/rag-wasm/rag_wasm.js';
 import * as ragWasmGenerated from '../../.local/generated/rag-wasm/rag_wasm.js';
-import type { Chunk } from './indexer';
-import type { SourceProcessingInput, SourceProcessingSummary } from './source-processing';
+import type { Chunk } from './corpus-types';
+import type { SourceProcessingInput, SourceProcessingSummary } from './source-processing-types';
 import { RAG_WASM_BASE64 } from '../../.local/generated/rag-wasm-bytes';
 
-const RUST_RECALL_UNKNOWN_INDEX = 0xffffffff;
+
 
 export interface RustVectorScore {
   index: number;
@@ -520,24 +489,115 @@ export function parseBm25MatchAggregateJson(raw: string): RustBm25MatchAggregate
   }
 }
 
-export class RustBm25RuntimeIndex {
-  private constructor(private readonly inner: Bm25RuntimeIndex) {}
 
-  static fromJson(payload: string, tokenizerVersion: number): RustBm25RuntimeIndex | null {
-    if (!isStringValue(payload) || !isValidNonNegativeInteger(tokenizerVersion)) return null;
-    if (!ensureRustCore()) return null;
-    try {
-      return new RustBm25RuntimeIndex(Bm25RuntimeIndex.from_json(payload, tokenizerVersion));
-    } catch {
-      return null;
-    }
-  }
 
-  static empty(tokenizerVersion: number): RustBm25RuntimeIndex | null {
+/** 파일 하나를 lexical index에 넣을 때 선택적으로 전달하는 메타데이터입니다. */
+export interface RustLexicalFileMetadata {
+  title?: string;
+  headings?: string | readonly string[];
+  tags?: string | readonly string[];
+  aliases?: string | readonly string[];
+}
+
+/** lexical 검색 요청의 term 하나입니다. term은 이미 토큰화된 형식이어야 합니다. */
+export interface RustLexicalTermRequest {
+  term: string;
+  weight?: number;
+  expanded?: boolean;
+}
+
+/** lexical 검색 요청의 facet 하나입니다. */
+export interface RustLexicalFacetRequest {
+  id: string;
+  weight?: number;
+  terms?: readonly RustLexicalTermRequest[];
+  phrases?: readonly string[];
+}
+
+/** lexical 검색 요청입니다. allowedPaths는 정확한 source path 집합입니다. */
+export interface RustLexicalSearchRequest {
+  facets: readonly RustLexicalFacetRequest[];
+  allowedPaths?: readonly string[];
+  limit?: number;
+}
+
+/** lexical term별 일치 집계입니다. */
+export interface RustLexicalTermInventory {
+  term: string;
+  documents: number;
+  passages: number;
+  occurrences: number;
+}
+
+/** lexical phrase별 일치 집계입니다. */
+export interface RustLexicalPhraseInventory {
+  phrase: string;
+  documents: number;
+  passages: number;
+  occurrences: number;
+}
+
+/** lexical facet별 일치 집계입니다. */
+export interface RustLexicalFacetInventory {
+  id: string;
+  documents: number;
+  passages: number;
+  occurrences: number;
+}
+
+/** lexical 검색의 전수 일치 집계입니다. */
+export interface RustLexicalInventory {
+  documents: number;
+  passages: number;
+  occurrences: number;
+  terms: RustLexicalTermInventory[];
+  phrases: RustLexicalPhraseInventory[];
+  facets: RustLexicalFacetInventory[];
+}
+
+/** 일치한 문서 하나의 요약입니다. */
+export interface RustLexicalDocumentSummary {
+  path: string;
+  score: number;
+  facets: string[];
+  passageCount: number;
+  startLine: number;
+  endLine: number;
+}
+
+/** 순위화된 passage 하나입니다. */
+export interface RustLexicalPassageMatch {
+  path: string;
+  startLine: number;
+  endLine: number;
+  heading: string;
+  score: number;
+  facets: string[];
+  matchedTerms: string[];
+  phraseMatches: string[];
+  preview: string;
+}
+
+/** lexical 검색 응답입니다. */
+export interface RustLexicalSearchResponse {
+  version: number;
+  tokenizerVersion: number;
+  inventory: RustLexicalInventory;
+  documents: RustLexicalDocumentSummary[];
+  passages: RustLexicalPassageMatch[];
+}
+
+const LEXICAL_METADATA_LIST_KEYS = ['headings', 'tags', 'aliases'] as const;
+
+/** passage 단위 lexical index의 WASM 래퍼입니다. */
+export class RustLexicalVaultIndex {
+  private constructor(private readonly inner: LexicalVaultIndex) {}
+
+  static empty(tokenizerVersion: number): RustLexicalVaultIndex | null {
     if (!isValidNonNegativeInteger(tokenizerVersion)) return null;
     if (!ensureRustCore()) return null;
     try {
-      return new RustBm25RuntimeIndex(new Bm25RuntimeIndex(tokenizerVersion));
+      return new RustLexicalVaultIndex(new LexicalVaultIndex(tokenizerVersion));
     } catch {
       return null;
     }
@@ -547,253 +607,235 @@ export class RustBm25RuntimeIndex {
     this.inner.free();
   }
 
-  addDocument(docId: string, text: string, sourcePath: string, tokenizerVersion: number): void {
-    this.inner.add_document(docId, text, sourcePath, tokenizerVersion);
-  }
-
-  addNewDocument(docId: string, text: string, sourcePath: string, tokenizerVersion: number): void {
-    this.inner.add_new_document(docId, text, sourcePath, tokenizerVersion);
-  }
-
-  removeDocument(docId: string, tokenizerVersion: number): void {
-    this.inner.remove_document(docId, tokenizerVersion);
-  }
-
-  removeSource(sourcePath: string, tokenizerVersion: number): void {
-    this.inner.remove_source(sourcePath, tokenizerVersion);
-  }
-
-  search(query: string): RustBm25SearchScore[] | null {
-    try {
-      const raw = this.inner.search_json(query);
-      const parsed: unknown = JSON.parse(raw);
-      if (!Array.isArray(parsed) || !parsed.every(isBm25SearchScore)) return null;
-      return parsed;
-    } catch {
-      return null;
-    }
-  }
-
-  searchTop(query: string, limit: number): RustBm25SearchScore[] | null {
-    try {
-      const raw = this.inner.search_top_json(query, limit);
-      const parsed: unknown = JSON.parse(raw);
-      if (!Array.isArray(parsed) || !parsed.every(isBm25SearchScore)) return null;
-      return parsed;
-    } catch {
-      return null;
-    }
-  }
-
-  searchRepresentativesJson(query: string, limit: number, allowedPaths?: readonly string[]): string {
-    try {
-      return this.inner.search_representatives_json(query, limit, JSON.stringify(allowedPaths ?? null));
-    } catch {
-      return '';
-    }
-  }
-
-  /** 여러 질의의 검색·집계를 한 번의 WASM bridge 호출로 반환합니다. */
-  batchSearchAndAggregateJson(payload: string): string {
-    try {
-      return this.inner.batch_search_and_aggregate_json(payload);
-    } catch {
-      return '';
-    }
-  }
-
-  aggregate(query: string, limit: number, allowedPaths?: readonly string[]): RustBm25MatchAggregate | null {
-    try {
-      return parseBm25MatchAggregateJson(allowedPaths === undefined
-        ? this.inner.aggregate_json(query, limit)
-        : this.inner.aggregate_scoped_json(query, limit, JSON.stringify(allowedPaths)));
-    } catch {
-      return null;
-    }
-  }
-
-  sourcePathForDoc(docId: string): string | undefined {
-    const value = this.inner.source_path_for_doc(docId);
-    return value.length > 0 ? value : undefined;
-  }
-
-  isReady(): boolean {
-    return this.inner.is_ready();
-  }
-
-  isTokenizerCurrent(tokenizerVersion: number): boolean {
-    return this.inner.is_tokenizer_current(tokenizerVersion);
-  }
-
-
-  /** 선택 필드와 함께 문서를 추가·교체합니다. 추가하면 true입니다. */
-  addDocumentFields(
-    docId: string,
+  /** 파일 하나를 passage로 나눠 추가·교체하고 IndexedDB에 저장할 prepared bytes를 반환합니다. */
+  addFileText(
+    path: string,
     text: string,
-    sourcePath: string,
-    fields: {
-      path?: string;
-      title?: string;
-      headings?: readonly string[];
-      tags?: readonly string[];
-    },
-    tokenizerVersion: number,
-  ): boolean {
+    metadata: RustLexicalFileMetadata | undefined,
+    maxPassageChars = 2000,
+  ): Uint8Array | null {
+    if (!isStringValue(path) || path.length === 0 || !isStringValue(text)) return null;
+    if (!Number.isSafeInteger(maxPassageChars) || maxPassageChars < 0) return null;
+    const metadataJson = serializeLexicalMetadata(metadata);
+    if (metadataJson === null) return null;
     try {
-      return (
-        this.inner.add_document_fields_json(
-          docId,
-          text,
-          sourcePath,
-          JSON.stringify(fields),
-          tokenizerVersion,
-        ) === 1
-      );
+      const bytes = this.inner.add_file_text_json(path, text, metadataJson, maxPassageChars);
+      return bytes.length > 0 ? bytes : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** 저장된 prepared bytes를 검증해 추가·교체합니다. */
+  addPreparedFile(bytes: Uint8Array): boolean {
+    if (!(bytes instanceof Uint8Array) || bytes.length === 0) return false;
+    try {
+      return this.inner.add_prepared_file_bytes(bytes);
     } catch {
       return false;
     }
   }
 
-  /** 위치·필드 색인 상태를 검증해 반환합니다. */
-  positionIndexStatus(): {
-    positionedDocs: number;
-    totalDocs: number;
-    complete: boolean;
-  } | null {
+  /** 지정한 경로의 live 파일을 제거합니다. */
+  removeSource(path: string): boolean {
+    if (!isStringValue(path) || path.length === 0) return false;
     try {
-      const parsed: unknown = JSON.parse(this.inner.position_index_status_json());
-      if (!isStringRecordValueMap(parsed)) return null;
-      if (
-        !isNonNegativeSafeInteger(parsed.positionedDocs) ||
-        !isNonNegativeSafeInteger(parsed.totalDocs) ||
-        typeof parsed.complete !== 'boolean'
-      )
-        return null;
-      return {
-        positionedDocs: parsed.positionedDocs,
-        totalDocs: parsed.totalDocs,
-        complete: parsed.complete,
-      };
+      return this.inner.remove_source(path);
     } catch {
-      return null;
+      return false;
     }
   }
-  totalDocs(): number {
-    return this.inner.total_docs();
-  }
 
-  toJson(): string {
-    return this.inner.to_json();
-  }
-}
-
-export class RustVectorRuntimeIndex {
-  private constructor(
-    private readonly inner: VectorRuntimeIndex,
-    readonly rowCount: number,
-    readonly dimensions: number,
-  ) {}
-
-  static build(vectors: readonly (readonly number[])[]): RustVectorRuntimeIndex | null {
-    if (vectors.length === 0) return null;
-    const dimension = vectors[0]?.length ?? 0;
-    if (dimension <= 0) return null;
-    const flatVectors = encodeVectorMatrixF32(vectors, dimension);
-    if (flatVectors === null) return null;
-    if (!ensureRustCore()) return null;
+  /** 현재 색인 전체를 압축된 전역 snapshot bytes로 내보냅니다. */
+  exportSnapshot(): Uint8Array | null {
     try {
-      const inner = new VectorRuntimeIndex(flatVectors, dimension);
-      if (inner.row_count() !== vectors.length || inner.dimensions() !== dimension) {
-        inner.free();
-        return null;
-      }
-      return new RustVectorRuntimeIndex(inner, vectors.length, dimension);
+      const bytes = this.inner.export_snapshot_bytes();
+      return bytes.length > 0 ? bytes : null;
     } catch {
       return null;
     }
   }
 
-  dispose(): void {
-    this.inner.free();
-  }
-
-  rankTopK(query: readonly number[], topK: number): RustVectorScore[] | null {
-    if (topK <= 0) return [];
-    if (query.length !== this.dimensions || !isFiniteVector(query)) return null;
-    const queryValues = new Float32Array(query);
-    const pairs = this.inner.rank_top_k(queryValues, normalizeNonNegativeInteger(topK));
-    return decodeBoundedIndexScorePairs(pairs, this.rowCount);
-  }
-
-  rankTopKFiltered(
-    query: readonly number[],
-    rowIndices: readonly number[],
-    topK: number,
-  ): RustVectorScore[] | null {
-    if (topK <= 0) return [];
-    if (query.length !== this.dimensions || !isFiniteVector(query)) return null;
-    if (!isValidUint32Array(rowIndices, this.rowCount)) return null;
-    const queryValues = new Float32Array(query);
-    const pairs = this.inner.rank_top_k_filtered(
-      queryValues,
-      new Uint32Array(rowIndices),
-      normalizeNonNegativeInteger(topK),
-    );
-    return decodeBoundedIndexScorePairs(pairs, this.rowCount);
-  }
-}
-
-export class RustIvfRuntimeIndex {
-  private constructor(
-    private readonly inner: IvfRuntimeIndex,
-    readonly rowCount: number,
-    readonly dimensions: number,
-    readonly clusterCount: number,
-  ) {}
-
-  static build(
-    vectors: readonly (readonly number[])[],
-    requestedClusterCount: number,
-    iterations: number,
-  ): RustIvfRuntimeIndex | null {
-    if (vectors.length === 0) return null;
-    const dimension = vectors[0]?.length ?? 0;
-    if (dimension <= 0) return null;
-    const flatVectors = encodeVectorMatrixF32(vectors, dimension);
-    if (flatVectors === null) return null;
-    if (!ensureRustCore()) return null;
+  /** 압축된 전역 snapshot bytes로 색인 상태를 교체합니다. */
+  importSnapshot(bytes: Uint8Array): boolean {
+    if (!(bytes instanceof Uint8Array) || bytes.length === 0) return false;
     try {
-      const inner = new IvfRuntimeIndex(
-        flatVectors,
-        dimension,
-        normalizeNonNegativeInteger(requestedClusterCount),
-        normalizeNonNegativeInteger(iterations),
-      );
-      if (inner.row_count() !== vectors.length || inner.dimensions() !== dimension) {
-        inner.free();
-        return null;
-      }
-      return new RustIvfRuntimeIndex(inner, vectors.length, dimension, inner.cluster_count());
+      return this.inner.import_snapshot_bytes(bytes);
+    } catch {
+      return false;
+    }
+  }
+
+  /** 단일 순회 lexical 검색을 수행하고 검증된 응답을 반환합니다. */
+  search(request: RustLexicalSearchRequest): RustLexicalSearchResponse | null {
+    if (!request || !Array.isArray(request.facets)) return null;
+    try {
+      const raw = this.inner.search_json(JSON.stringify(request));
+      if (raw.length === 0) return null;
+      const parsed: unknown = JSON.parse(raw);
+      return isRustLexicalSearchResponse(parsed) ? parsed : null;
     } catch {
       return null;
     }
   }
 
-  dispose(): void {
-    this.inner.free();
+  totalDocuments(): number {
+    try {
+      return this.inner.total_documents();
+    } catch {
+      return 0;
+    }
   }
 
-  query(query: readonly number[], topK: number, probeCount: number): RustVectorScore[] | null {
-    if (topK <= 0) return [];
-    if (query.length !== this.dimensions || !isFiniteVector(query)) return null;
-    const pairs = this.inner.query(
-      new Float32Array(query),
-      normalizeNonNegativeInteger(topK),
-      normalizeNonNegativeInteger(probeCount),
-    );
-    return decodeBoundedIndexScorePairs(pairs, this.rowCount);
+  totalPassages(): number {
+    try {
+      return this.inner.total_passages();
+    } catch {
+      return 0;
+    }
+  }
+
+  tokenizerVersion(): number {
+    try {
+      return this.inner.tokenizer_version();
+    } catch {
+      return 0;
+    }
   }
 }
+
+export function serializeLexicalMetadata(metadata: RustLexicalFileMetadata | undefined): string | null {
+  if (metadata === undefined) return '{}';
+  if (!metadata || typeof metadata !== 'object') return null;
+  const serialized: Record<string, string | string[]> = {};
+  if (metadata.title !== undefined) {
+    if (!isStringValue(metadata.title)) return null;
+    serialized.title = metadata.title;
+  }
+  for (const key of LEXICAL_METADATA_LIST_KEYS) {
+    const value = metadata[key];
+    if (value === undefined) continue;
+    if (isStringValue(value)) {
+      serialized[key] = value;
+      continue;
+    }
+    if (!Array.isArray(value) || !value.every(isStringValue)) return null;
+    serialized[key] = [...value];
+  }
+  return JSON.stringify(serialized);
+}
+
+export function parseLexicalSearchResponseJson(raw: string): RustLexicalSearchResponse | null {
+  if (!isStringValue(raw)) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isRustLexicalSearchResponse(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function isRustLexicalSearchResponse(value: unknown): value is RustLexicalSearchResponse {
+  if (!value || typeof value !== 'object') return false;
+  const response = value as Partial<RustLexicalSearchResponse>;
+  return (
+    isValidNonNegativeInteger(response.version) &&
+    isValidNonNegativeInteger(response.tokenizerVersion) &&
+    isRustLexicalInventory(response.inventory) &&
+    Array.isArray(response.documents) &&
+    response.documents.every(isRustLexicalDocumentSummary) &&
+    Array.isArray(response.passages) &&
+    response.passages.every(isRustLexicalPassageMatch)
+  );
+}
+
+function isRustLexicalInventory(value: unknown): value is RustLexicalInventory {
+  if (!value || typeof value !== 'object') return false;
+  const inventory = value as Partial<RustLexicalInventory>;
+  return (
+    isValidNonNegativeInteger(inventory.documents) &&
+    isValidNonNegativeInteger(inventory.passages) &&
+    isValidNonNegativeInteger(inventory.occurrences) &&
+    Array.isArray(inventory.terms) &&
+    inventory.terms.every(isRustLexicalTermInventory) &&
+    Array.isArray(inventory.phrases) &&
+    inventory.phrases.every(isRustLexicalPhraseInventory) &&
+    Array.isArray(inventory.facets) &&
+    inventory.facets.every(isRustLexicalFacetInventory)
+  );
+}
+
+function isRustLexicalTermInventory(value: unknown): value is RustLexicalTermInventory {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<RustLexicalTermInventory>;
+  return (
+    isStringValue(item.term) &&
+    isValidNonNegativeInteger(item.documents) &&
+    isValidNonNegativeInteger(item.passages) &&
+    isValidNonNegativeInteger(item.occurrences)
+  );
+}
+
+function isRustLexicalPhraseInventory(value: unknown): value is RustLexicalPhraseInventory {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<RustLexicalPhraseInventory>;
+  return (
+    isStringValue(item.phrase) &&
+    isValidNonNegativeInteger(item.documents) &&
+    isValidNonNegativeInteger(item.passages) &&
+    isValidNonNegativeInteger(item.occurrences)
+  );
+}
+
+function isRustLexicalFacetInventory(value: unknown): value is RustLexicalFacetInventory {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<RustLexicalFacetInventory>;
+  return (
+    isStringValue(item.id) &&
+    isValidNonNegativeInteger(item.documents) &&
+    isValidNonNegativeInteger(item.passages) &&
+    isValidNonNegativeInteger(item.occurrences)
+  );
+}
+
+function isRustLexicalDocumentSummary(value: unknown): value is RustLexicalDocumentSummary {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<RustLexicalDocumentSummary>;
+  return (
+    isStringValue(item.path) &&
+    typeof item.score === 'number' &&
+    Number.isFinite(item.score) &&
+    Array.isArray(item.facets) &&
+    item.facets.every(isStringValue) &&
+    isValidNonNegativeInteger(item.passageCount) &&
+    isValidNonNegativeInteger(item.startLine) &&
+    isValidNonNegativeInteger(item.endLine)
+  );
+}
+
+function isRustLexicalPassageMatch(value: unknown): value is RustLexicalPassageMatch {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<RustLexicalPassageMatch>;
+  return (
+    isStringValue(item.path) &&
+    isValidNonNegativeInteger(item.startLine) &&
+    isValidNonNegativeInteger(item.endLine) &&
+    isStringValue(item.heading) &&
+    typeof item.score === 'number' &&
+    Number.isFinite(item.score) &&
+    Array.isArray(item.facets) &&
+    item.facets.every(isStringValue) &&
+    Array.isArray(item.matchedTerms) &&
+    item.matchedTerms.every(isStringValue) &&
+    Array.isArray(item.phraseMatches) &&
+    item.phraseMatches.every(isStringValue) &&
+    isStringValue(item.preview)
+  );
+}
+
+
+
+
 
 export interface RustFileIndexEntryInput {
   filePath: string;
@@ -1973,66 +2015,11 @@ export interface RustEmbeddingInputPlan {
   cumulativeChunkCounts: number[];
 }
 
-export function planEmbeddingInputsRust(texts: readonly string[]): RustEmbeddingInputPlan | null {
-  if (!ensureRustCore()) return null;
-  try {
-    const raw = plan_embedding_inputs_json(JSON.stringify(texts));
-    if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    const plan = parsed as Partial<RustEmbeddingInputPlan>;
-    if (
-      !isNonNegativeIntegerArray(plan.inputIndices) ||
-      !isNonNegativeIntegerArray(plan.outputIndices) ||
-      !isNonNegativeIntegerArray(plan.cumulativeChunkCounts) ||
-      plan.outputIndices.length !== texts.length ||
-      plan.inputIndices.length !== plan.cumulativeChunkCounts.length ||
-      !plan.inputIndices.every((index) => index < texts.length)
-    )
-      return null;
-    const uniqueCount = plan.inputIndices.length;
-    if (!plan.outputIndices.every((index) => index < uniqueCount)) return null;
-    const counts = plan.cumulativeChunkCounts;
-    if (
-      !counts.every((count, index) => count > (counts[index - 1] ?? 0) && count <= texts.length) ||
-      (counts.at(-1) ?? 0) !== texts.length
-    )
-      return null;
-    return {
-      inputIndices: plan.inputIndices,
-      outputIndices: plan.outputIndices,
-      cumulativeChunkCounts: plan.cumulativeChunkCounts,
-    };
-  } catch {
-    return null;
-  }
-}
 
-export function embeddingGemmaInputsRust(
-  texts: string[],
-  kind: 'query' | 'document',
-): string[] | null {
-  if (!ensureRustCore()) return null;
-  const result = embedding_gemma_inputs_json(JSON.stringify(texts), kind);
-  if (!result) return null;
-  const parsed: unknown = JSON.parse(result);
-  return Array.isArray(parsed) && parsed.every((text): text is string => typeof text === 'string')
-    ? parsed
-    : null;
-}
 
-export function localModelRangeMatchesRust(
-  start: number,
-  end: number,
-  total: number,
-  status: number,
-  length: number,
-  contentRange: string,
-): boolean {
-  return (
-    ensureRustCore() && local_model_range_matches(start, end, total, status, length, contentRange)
-  );
-}
+
+
+
 
 /** 현재 WASM 검색 토큰 규칙 버전을 반환합니다. 초기화에 실패하면 null입니다. */
 export function tokenizerVersionRust(): number | null {
@@ -2074,32 +2061,7 @@ export function countKeywordMatchesRust(
   }
 }
 
-export function collectCandidateReasonsRust(
-  candidates: readonly (string | null | undefined)[],
-  candidateIndexes: readonly number[],
-): string[] | null {
-  if (!ensureRustCore()) return null;
-  if (
-    !candidates.every(
-      (reason) => reason === undefined || reason === null || isStringValue(reason),
-    ) ||
-    !candidateIndexes.every((index) => Number.isSafeInteger(index) && index >= 0)
-  ) {
-    return null;
-  }
 
-  const plan = collect_candidate_reasons_json(
-    JSON.stringify(candidates.map((reason) => reason ?? '')),
-    JSON.stringify(candidateIndexes),
-  );
-  if (!plan) return [];
-  try {
-    const parsed: unknown = JSON.parse(plan);
-    return Array.isArray(parsed) && parsed.every(isStringValue) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
 
 export function createContextPreviewRust(text: string): string | null {
   if (!isStringValue(text)) return null;
@@ -2107,317 +2069,29 @@ export function createContextPreviewRust(text: string): string | null {
   return create_context_preview(text);
 }
 
-export function cosineSimilarityRust(
-  left: readonly number[],
-  right: readonly number[],
-): number | null {
-  if (!ensureRustCore()) return null;
-  const score = cosine_similarity_or_nan(new Float64Array(left), new Float64Array(right));
-  return Number.isFinite(score) ? score : null;
-}
 
-export function rankTopKPairsRust(
-  query: readonly number[],
-  vectors: readonly (readonly number[])[],
-  topK: number,
-): RustVectorScore[] | null {
-  if (topK <= 0) return [];
-  if (query.length === 0) return [];
-  if (!isFiniteVector(query)) return [];
 
-  const fallbackLimit = Math.max(0, Math.floor(topK));
-  if (fallbackLimit === 0) return [];
 
-  const compatibleRows: number[] = [];
-  const flatValues: number[] = [];
-  for (let index = 0; index < vectors.length; index++) {
-    const vector = vectors[index];
-    if (!vector || vector.length !== query.length || !isFiniteVector(vector)) continue;
-    compatibleRows.push(index);
-    flatValues.push(...vector);
-  }
 
-  if (compatibleRows.length === 0) return [];
 
-  // WASM 초기화 실패를 TypeScript cosine 계산으로 대체하지 않습니다.
-  // 호출부는 null을 빈 결과로 처리하고, 실패 사실은 WASM 상태로 드러냅니다.
-  if (!ensureRustCore()) return null;
 
-  const pairs = rank_top_k_pairs(
-    new Float64Array(query),
-    new Float64Array(flatValues),
-    query.length,
-    fallbackLimit,
-  );
-  return decodeRankPairs(pairs, compatibleRows);
-}
 
-function isFiniteVector(values: readonly number[]): boolean {
-  for (const value of values) {
-    if (!Number.isFinite(value)) return false;
-  }
-  return true;
-}
 
-export function calculateRecallAtKRust(
-  exactIds: readonly string[],
-  approximateIds: readonly string[],
-  topK: number,
-): number | null {
-  if (!Number.isFinite(topK)) return null;
-  const limit = Math.max(0, Math.floor(topK));
-  if (limit === 0) return 0;
-  if (!exactIds.every(isStringValue) || !approximateIds.every(isStringValue)) return null;
-  if (!ensureRustCore()) return null;
 
-  const exactIndexById = new Map<string, number>();
-  for (const id of exactIds.slice(0, limit)) {
-    if (!exactIndexById.has(id)) {
-      exactIndexById.set(id, exactIndexById.size);
-    }
-  }
-  const exactIndices = new Uint32Array(exactIndexById.size);
-  for (let index = 0; index < exactIndices.length; index++) {
-    exactIndices[index] = index;
-  }
-  const approximateTopK = approximateIds.slice(0, limit);
-  const approximateIndices = new Uint32Array(approximateTopK.length);
-  for (let index = 0; index < approximateTopK.length; index++) {
-    approximateIndices[index] =
-      exactIndexById.get(approximateTopK[index] ?? '') ?? RUST_RECALL_UNKNOWN_INDEX;
-  }
 
-  const score = recall_at_k(exactIndices, approximateIndices, limit);
-  return Number.isFinite(score) ? score : null;
-}
 
-export function planQueryResultScoreRust(
-  input: RustQueryResultScoreInput,
-): RustQueryResultScorePlan | null {
-  if (
-    !Number.isFinite(input.cosineScore) ||
-    !Number.isFinite(input.bm25Score) ||
-    !Number.isFinite(input.bm25Weight) ||
-    typeof input.hasBm25 !== 'boolean' ||
-    !isFiniteMetricRecord(input.sourceScores) ||
-    !isFiniteMetricRecord(input.sourceRanks) ||
-    !input.retrievalSources.every(isStringValue)
-  ) {
-    return null;
-  }
-  if (!ensureRustCore()) return null;
-  const rawPlan = plan_query_result_score_json(JSON.stringify(input));
-  if (rawPlan.length === 0) return null;
-  const parsed = JSON.parse(rawPlan) as unknown;
-  return normalizeQueryResultScorePlan(parsed);
-}
 
-export function selectRelevantResultIndicesRust(
-  candidates: readonly RustRelevantResultCandidate[],
-  threshold: number,
-  hasBm25: boolean,
-): number[] | null {
-  if (candidates.length === 0) return [];
-  if (!Number.isFinite(threshold)) return null;
-  if (!candidates.every(isValidRelevantResultCandidate)) return null;
-  if (!ensureRustCore()) return null;
 
-  const sourceOffsets = [0];
-  const sourceCodes: number[] = [];
-  const resultValues = new Float64Array(candidates.length * 6);
 
-  for (let index = 0; index < candidates.length; index++) {
-    const candidate = candidates[index];
-    const offset = index * 6;
-    resultValues[offset] = candidate.score;
-    resultValues[offset + 1] = candidate.vectorScore;
-    resultValues[offset + 2] = candidate.bm25Score;
-    resultValues[offset + 3] = normalizeNonNegativeInteger(candidate.keywordMatches);
-    resultValues[offset + 4] = candidate.sourceEvidenceScore;
-    resultValues[offset + 5] = candidate.bestEvidenceRank ?? Number.NaN;
-    sourceCodes.push(...candidate.retrievalSources.map(sourceToCode));
-    sourceOffsets.push(sourceCodes.length);
-  }
 
-  return (
-    decodeIndexArray(
-      select_relevant_result_indices(
-        new Float64Array([threshold, hasBm25 ? 1 : 0]),
-        new Uint32Array(sourceOffsets),
-        new Uint8Array(sourceCodes),
-        resultValues,
-      ),
-      candidates.length,
-    ) ?? null
-  );
-}
 
-export function planMergedRetrievalCandidatesByEntryIdRust(
-  candidates: readonly RustRetrievalCandidateMergeByEntryIdInput[],
-): RustMergedRetrievalCandidatePlan[] | null {
-  if (candidates.length === 0) return [];
-  if (!ensureRustCore()) return null;
 
-  const entryIds: string[] = [];
-  const sourceCodes = new Uint8Array(candidates.length);
-  const sourceScores = new Float64Array(candidates.length);
-  const ranks = new Float64Array(candidates.length);
 
-  for (let index = 0; index < candidates.length; index++) {
-    const candidate = candidates[index];
-    if (!candidate || !isValidRetrievalCandidateMergeByEntryIdInput(candidate)) return null;
-    entryIds.push(candidate.entryId);
-    sourceCodes[index] = sourceToCode(candidate.source);
-    sourceScores[index] = candidate.sourceScore ?? Number.NaN;
-    ranks[index] = candidate.rank ?? Number.NaN;
-  }
 
-  return decodeMergedRetrievalCandidatePlan(
-    plan_merged_retrieval_candidates_by_entry_id(
-      JSON.stringify(entryIds),
-      sourceCodes,
-      sourceScores,
-      ranks,
-    ),
-    candidates.length,
-  );
-}
 
-export function planBm25HitLookupRust(
-  hits: readonly RustBm25Hit[],
-  candidateLimit: number,
-  lookupMultiplier: number,
-): RustBm25HitLookupPlan | null {
-  if (candidateLimit <= 0) return { hits: [], lookupDocIds: [], maxScore: 1 };
-  if (!hits.every(isValidBm25Hit)) return null;
-  if (!ensureRustCore()) return null;
 
-  try {
-    const raw = plan_bm25_hit_lookup_json(
-      JSON.stringify(hits),
-      normalizePositiveInteger(candidateLimit),
-      normalizePositiveInteger(lookupMultiplier),
-    );
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!isBm25HitLookupPlan(parsed)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
 
-export function planBm25SourceLookupsRust(
-  hits: readonly RustBm25Hit[],
-  foundEntryIds: readonly string[],
-): string[] | null {
-  if (!hits.every(isValidBm25Hit) || !foundEntryIds.every(isStringValue)) return null;
-  if (!ensureRustCore()) return null;
 
-  try {
-    const raw = plan_bm25_source_lookups_json(JSON.stringify(hits), JSON.stringify(foundEntryIds));
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed) || !parsed.every(isStringValue)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export function planBm25CandidateResolutionRust(
-  input: RustBm25CandidateResolutionInput,
-): RustBm25CandidatePlan[] | null {
-  if (
-    input.candidateLimit < 0 ||
-    !Number.isFinite(input.maxScore) ||
-    !input.hits.every(isValidBm25Hit) ||
-    !input.foundEntries.every(isValidBm25EntryInput) ||
-    !input.pathEntries.every(isValidBm25EntryInput)
-  ) {
-    return null;
-  }
-  if (!ensureRustCore()) return null;
-
-  try {
-    const raw = plan_bm25_candidate_resolution_json(
-      JSON.stringify(input.hits),
-      JSON.stringify(input.foundEntries),
-      JSON.stringify(input.pathEntries),
-      normalizeNonNegativeInteger(input.candidateLimit),
-      input.maxScore,
-    );
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed) || !parsed.every(isBm25CandidatePlan)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export function planFileIndexRecordsRust(
-  entries: readonly RustFileIndexEntryInput[],
-  updated: number,
-): RustFileIndexRecordPlan[] | null {
-  if (!Number.isFinite(updated) || !entries.every(isValidFileIndexEntryInput)) return null;
-  if (!ensureRustCore()) return null;
-
-  try {
-    const raw = plan_file_index_records_json(JSON.stringify(entries), updated);
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed) || !parsed.every(isFileIndexRecordPlan)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export function planEmptyFileIndexRecordRust(
-  entry: RustFileIndexEntryInput,
-  updated: number,
-): RustFileIndexRecordPlan | null {
-  const { sourceMtime, sourceSize, contentHash, indexedAt, embeddingProvider, embeddingModel } =
-    entry;
-  if (
-    !Number.isFinite(updated) ||
-    !isValidFileIndexEntryInput(entry) ||
-    sourceMtime === undefined ||
-    sourceSize === undefined ||
-    contentHash === undefined ||
-    indexedAt === undefined ||
-    embeddingProvider === undefined ||
-    embeddingModel === undefined
-  ) {
-    return null;
-  }
-  if (!ensureRustCore()) return null;
-
-  try {
-    const raw = plan_empty_file_index_record_json(
-      JSON.stringify([
-        {
-          filePath: entry.filePath,
-          sourceMtime,
-          sourceSize,
-          contentHash,
-          indexedAt,
-          embeddingProvider,
-          embeddingModel,
-        },
-      ]),
-      updated,
-    );
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    const records: readonly unknown[] = Array.isArray(parsed) ? (parsed as readonly unknown[]) : [];
-    const record: unknown = records[0];
-    return isFileIndexRecordPlan(record) ? record : null;
-  } catch {
-    return null;
-  }
-}
 
 export function planIndexedDbStorageLayoutRust(
   pluginId: string,
@@ -2875,200 +2549,21 @@ export function planPluginOwnedFileMaintenanceRust(
   }
 }
 
-export function planVectorFileIndexBatchRust(
-  records: readonly RustVectorFileIndexBatchInput[],
-  embeddingProvider: string,
-  embeddingModel: string,
-  maxDeletions: number,
-): string[] | null {
-  if (
-    !records.every(isVectorFileIndexBatchInput) ||
-    ![embeddingProvider, embeddingModel].every((value) => value.trim().length > 0) ||
-    !isValidNonNegativeInteger(maxDeletions) ||
-    !ensureRustCore()
-  ) {
-    return null;
-  }
-  try {
-    const parsed: unknown = JSON.parse(
-      plan_vector_file_index_batch_json(
-        JSON.stringify(records),
-        embeddingProvider,
-        embeddingModel,
-        maxDeletions,
-      ),
-    );
-    if (!parsed || typeof parsed !== 'object') return null;
-    const paths = (parsed as { deleteFilePaths?: unknown }).deleteFilePaths;
-    return Array.isArray(paths) && paths.every(isStringValue) ? paths : null;
-  } catch {
-    return null;
-  }
-}
 
-export function planVectorRecordBatchRust(
-  records: readonly RustVectorRecordBatchInput[],
-  embeddingProvider: string,
-  embeddingModel: string,
-  expectedDimension: number,
-  maxDeletions: number,
-): string[] | null {
-  if (
-    !records.every(isVectorRecordBatchInput) ||
-    ![embeddingProvider, embeddingModel].every((value) => value.trim().length > 0) ||
-    !isValidNonNegativeInteger(expectedDimension) ||
-    expectedDimension === 0 ||
-    !isValidNonNegativeInteger(maxDeletions) ||
-    !ensureRustCore()
-  ) {
-    return null;
-  }
-  try {
-    const parsed: unknown = JSON.parse(
-      plan_vector_record_batch_json(
-        JSON.stringify(records),
-        embeddingProvider,
-        embeddingModel,
-        expectedDimension,
-        maxDeletions,
-      ),
-    );
-    if (!parsed || typeof parsed !== 'object') return null;
-    const ids = (parsed as { deleteIds?: unknown }).deleteIds;
-    return Array.isArray(ids) && ids.every(isStringValue) ? ids : null;
-  } catch {
-    return null;
-  }
-}
 
-export function planVectorStoreAddRust(
-  existingIds: readonly string[],
-  incomingIds: readonly string[],
-): RustVectorStoreMutationPlan | null {
-  if (!existingIds.every(isStringValue) || !incomingIds.every(isStringValue)) return null;
-  if (!ensureRustCore()) return null;
 
-  try {
-    const raw = plan_vector_store_add_json(
-      JSON.stringify(existingIds),
-      JSON.stringify(incomingIds),
-    );
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!isVectorStoreMutationPlan(parsed)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
 
-export function planVectorStoreReplaceFileRust(
-  existingFilePaths: readonly string[],
-  filePath: string,
-  incomingCount: number,
-): RustVectorStoreMutationPlan | null {
-  if (
-    !existingFilePaths.every(isStringValue) ||
-    !isStringValue(filePath) ||
-    !Number.isSafeInteger(incomingCount) ||
-    incomingCount < 0
-  ) {
-    return null;
-  }
-  if (!ensureRustCore()) return null;
 
-  try {
-    const raw = plan_vector_store_replace_file_json(
-      JSON.stringify(existingFilePaths),
-      filePath,
-      incomingCount,
-    );
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!isVectorStoreMutationPlan(parsed)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
 
-export function planVectorStoreRemoveFileRust(
-  existingFilePaths: readonly string[],
-  filePath: string,
-): RustVectorStoreMutationPlan | null {
-  if (!existingFilePaths.every(isStringValue) || !isStringValue(filePath)) return null;
-  if (!ensureRustCore()) return null;
 
-  try {
-    const raw = plan_vector_store_remove_file_json(JSON.stringify(existingFilePaths), filePath);
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!isVectorStoreMutationPlan(parsed)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
 
-export function planVectorStoreStatsRust(
-  filePaths: readonly string[],
-  now: number,
-): RustVectorStoreStatsPlan | null {
-  if (!filePaths.every(isStringValue) || !Number.isFinite(now)) return null;
-  if (!ensureRustCore()) return null;
 
-  try {
-    const raw = plan_vector_store_stats_json(JSON.stringify(filePaths), now);
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!isVectorStoreStatsPlan(parsed)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
 
-export function planVectorStoreLookupByFilePathsRust(
-  entryFilePaths: readonly string[],
-  requestedFilePaths: readonly string[],
-): number[] | null {
-  if (!entryFilePaths.every(isStringValue) || !requestedFilePaths.every(isStringValue)) return null;
-  if (!ensureRustCore()) return null;
 
-  try {
-    const raw = plan_vector_store_lookup_by_file_paths_json(
-      JSON.stringify(entryFilePaths),
-      JSON.stringify(requestedFilePaths),
-    );
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!isVectorStoreIndexPlan(parsed, entryFilePaths.length)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
 
-export function planVectorStoreLookupByIdsRust(
-  entryIds: readonly string[],
-  requestedIds: readonly string[],
-): number[] | null {
-  if (!entryIds.every(isStringValue) || !requestedIds.every(isStringValue)) return null;
-  if (!ensureRustCore()) return null;
 
-  try {
-    const raw = plan_vector_store_lookup_by_ids_json(
-      JSON.stringify(entryIds),
-      JSON.stringify(requestedIds),
-    );
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!isVectorStoreIndexPlan(parsed, entryIds.length)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
+
+
 
 export function planRagStatusRust(input: RustRagStatusInput): RustRagStatusPlan | null {
   if (
@@ -4656,6 +4151,15 @@ function resolveRustStringExport(name: string): ((input: string) => string) | nu
   return typeof candidate === 'function' ? (candidate as (input: string) => string) : null;
 }
 
+function resolveRustBinaryStringExport(
+  name: string,
+): ((first: string, second: string) => string) | null {
+  const candidate: unknown = (ragWasmGenerated as unknown as Record<string, unknown>)[name];
+  return typeof candidate === 'function'
+    ? (candidate as (first: string, second: string) => string)
+    : null;
+}
+
 export interface RustIndexedSearchQueryInput {
   question: string;
   scoringQuestion?: string;
@@ -5498,6 +5002,47 @@ export function planIndexedSearchQueriesRust(
   }
 }
 
+export interface RustQueryExpansionFacet {
+  id: string;
+  terms: readonly string[];
+}
+
+/**
+ * 모델이 제안한 facet별 질의 확장 JSON을 Rust 경계에서 검증·상한 적용합니다.
+ * export/엔진이 없으면 undefined, 응답이 잘못되면 null을 돌려 호출자가 폴백을 구분합니다.
+ */
+export function planQueryExpansionRust(
+  facetIds: readonly string[],
+  response: string,
+): RustQueryExpansionFacet[] | null | undefined {
+  if (!facetIds.every((id) => typeof id === 'string') || typeof response !== 'string') return null;
+  if (!ensureRustCore()) return undefined;
+  const run = resolveRustBinaryStringExport('plan_query_expansion_json');
+  if (!run) return undefined;
+  try {
+    const raw = run(JSON.stringify([...facetIds]), response);
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const facets = (parsed as { facets?: unknown }).facets;
+    if (!Array.isArray(facets)) return null;
+    const allowed = new Set(facetIds);
+    const result: RustQueryExpansionFacet[] = [];
+    for (const entry of facets as unknown[]) {
+      if (!entry || typeof entry !== 'object') return null;
+      const facet = entry as { id?: unknown; terms?: unknown };
+      if (typeof facet.id !== 'string' || !allowed.has(facet.id)) return null;
+      if (!Array.isArray(facet.terms) || !facet.terms.every((term) => typeof term === 'string')) {
+        return null;
+      }
+      result.push({ id: facet.id, terms: facet.terms });
+    }
+    return result.length > 0 ? result : null;
+  } catch {
+    return null;
+  }
+}
+
 /** 검색 facet과 근거 귀속으로 답변 facet 상태·필수 종합 여부를 계산합니다. */
 export function planIndexedReviewAnswerPlanRust(
   input: RustIndexedReviewAnswerPlanInput,
@@ -6049,134 +5594,17 @@ export function classifyMcpToolErrorRust(rawMsg: string): RustMcpToolErrorInfo |
   }
 }
 
-export function planStructuralLinkedPathsRust(
-  seedPaths: readonly string[],
-  edges: readonly RustStructuralLinkEdge[],
-): string[] | null {
-  if (!seedPaths.every(isStringValue) || !edges.every(isValidStructuralLinkEdge)) return null;
-  if (!ensureRustCore()) return null;
 
-  try {
-    const raw = plan_structural_linked_paths_json(JSON.stringify(seedPaths), JSON.stringify(edges));
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed) || !parsed.every(isStringValue)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
 
-export function planStructuralHeadingNeighborsRust(
-  input: RustStructuralHeadingNeighborInput,
-): number[] | null {
-  if (
-    !input.seeds.every(isValidStructuralHeadingSeed) ||
-    !input.entries.every(isValidStructuralEntryInput) ||
-    !input.headings.every(isValidStructuralHeadingInput)
-  ) {
-    return null;
-  }
-  if (!ensureRustCore()) return null;
 
-  try {
-    const raw = plan_structural_heading_neighbors_json(
-      JSON.stringify(input.seeds),
-      JSON.stringify(input.entries),
-      JSON.stringify(input.headings),
-    );
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed) || !parsed.every(isValidNonNegativeInteger)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
 
-export function planRerankResponseWithStatusRust(
-  rawResponse: string,
-  allowedIds: readonly string[],
-): RustRerankResponsePlan | null {
-  if (!allowedIds.every(isStringValue)) return null;
-  if (!ensureRustCore()) return null;
 
-  try {
-    const raw = plan_rerank_response_json(rawResponse, JSON.stringify(allowedIds));
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRerankResponsePlan(parsed)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
 
-export function planRerankMessagesRust(
-  question: string,
-  candidates: readonly RustRerankMessageCandidate[],
-  maxTextChars: number,
-): RustRerankMessagesPlan | null {
-  if (
-    !isStringValue(question) ||
-    !candidates.every(isRerankMessageCandidate) ||
-    !Number.isSafeInteger(maxTextChars) ||
-    maxTextChars < 0
-  ) {
-    return null;
-  }
-  if (!ensureRustCore()) return null;
-  const raw = plan_rerank_messages_json(question, JSON.stringify(candidates), maxTextChars);
-  if (raw.length === 0) return null;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return isRerankMessagesPlan(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
 
-export function planRerankResultOrderRust(
-  resultIds: readonly string[],
-  rankedIds: readonly string[],
-): number[] | null {
-  if (!resultIds.every(isStringValue) || !rankedIds.every(isStringValue)) return null;
-  if (!ensureRustCore()) return null;
 
-  try {
-    const raw = plan_rerank_result_order_json(JSON.stringify(resultIds), JSON.stringify(rankedIds));
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed) || !parsed.every(isValidNonNegativeInteger)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
 
-export function planDiverseResultIndicesRust(
-  candidates: readonly RustDiverseResultCandidate[],
-  topK: number,
-): number[] | null {
-  if (topK <= 0) return [];
-  if (candidates.length === 0) return [];
-  if (candidates.length <= topK) return candidates.map((_, index) => index);
-  if (!candidates.every(isDiverseResultCandidate)) return null;
-  if (!ensureRustCore()) return null;
 
-  try {
-    const raw = plan_diverse_result_indices_json(
-      JSON.stringify(candidates),
-      normalizeNonNegativeInteger(topK),
-    );
-    if (raw.length === 0) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!isBoundedIndexArray(parsed, candidates.length)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
+
 
 export interface RustSourceChunk extends Chunk {
   id: string;
@@ -7102,122 +6530,15 @@ function isRustMcpConnectionState(value: string): value is RustMcpConnectionStat
   );
 }
 
-function decodeRankPairs(
-  pairs: Float64Array,
-  compatibleRows: readonly number[],
-): RustVectorScore[] {
-  const scores: RustVectorScore[] = [];
-  for (let offset = 0; offset + 1 < pairs.length; offset += 2) {
-    const localIndex = pairs[offset];
-    const score = pairs[offset + 1];
-    if (!Number.isInteger(localIndex) || !Number.isFinite(score)) continue;
-    const originalIndex = compatibleRows[localIndex];
-    if (originalIndex === undefined) continue;
-    scores.push({ index: originalIndex, score });
-  }
-  return scores;
-}
 
-function decodeBoundedIndexScorePairs(
-  pairs: Float64Array,
-  maxExclusive: number,
-): RustVectorScore[] | null {
-  if (pairs.length % 2 !== 0) return null;
-  const scores: RustVectorScore[] = [];
-  for (let offset = 0; offset + 1 < pairs.length; offset += 2) {
-    const index = pairs[offset];
-    const score = pairs[offset + 1];
-    if (
-      !Number.isSafeInteger(index) ||
-      index < 0 ||
-      index >= maxExclusive ||
-      !Number.isFinite(score)
-    ) {
-      return null;
-    }
-    scores.push({ index, score });
-  }
-  return scores;
-}
 
-function decodeIndexArray(values: Float64Array, maxExclusive: number): number[] | null {
-  const indexes: number[] = [];
-  for (const value of values) {
-    if (!Number.isSafeInteger(value) || value < 0 || value >= maxExclusive) return null;
-    indexes.push(value);
-  }
-  return indexes;
-}
 
-function decodeMergedRetrievalCandidatePlan(
-  values: Float64Array,
-  candidateCount: number,
-): RustMergedRetrievalCandidatePlan[] | null {
-  const groups: RustMergedRetrievalCandidatePlan[] = [];
-  let offset = 0;
-  while (offset < values.length) {
-    const entryIndex = values[offset++];
-    const firstCandidateIndex = values[offset++];
-    const sourceCount = values[offset++];
-    const candidateIndexCount = values[offset++];
-    if (
-      !isBoundedInteger(entryIndex, candidateCount) ||
-      !isBoundedInteger(firstCandidateIndex, candidateCount) ||
-      !Number.isSafeInteger(sourceCount) ||
-      sourceCount < 0 ||
-      !Number.isSafeInteger(candidateIndexCount) ||
-      candidateIndexCount <= 0
-    ) {
-      return null;
-    }
 
-    const sources: RustMergedRetrievalSource[] = [];
-    for (let index = 0; index < sourceCount; index++) {
-      const sourceCode = values[offset++];
-      const sourceScore = values[offset++];
-      const rank = values[offset++];
-      if (!Number.isSafeInteger(sourceCode)) return null;
-      const source = sourceCodeToSource(sourceCode);
-      if (!source) return null;
-      sources.push({
-        source,
-        ...(Number.isFinite(sourceScore) ? { sourceScore } : {}),
-        ...(Number.isFinite(rank) ? { rank } : {}),
-      });
-    }
 
-    const candidateIndexes: number[] = [];
-    for (let index = 0; index < candidateIndexCount; index++) {
-      const candidateIndex = values[offset++];
-      if (!isBoundedInteger(candidateIndex, candidateCount)) return null;
-      candidateIndexes.push(candidateIndex);
-    }
-    groups.push({
-      entryIndex,
-      firstCandidateIndex,
-      candidateIndexes,
-      sources,
-    });
-  }
-  return offset === values.length ? groups : null;
-}
 
-function encodeVectorMatrixF32(
-  vectors: readonly (readonly number[])[],
-  dimension: number,
-): Float32Array | null {
-  const values = new Float32Array(vectors.length * dimension);
-  for (let rowIndex = 0; rowIndex < vectors.length; rowIndex++) {
-    const vector = vectors[rowIndex];
-    if (!vector || vector.length !== dimension) return null;
-    for (let dimensionIndex = 0; dimensionIndex < dimension; dimensionIndex++) {
-      const value = vector[dimensionIndex];
-      if (!Number.isFinite(value)) return null;
-      values[rowIndex * dimension + dimensionIndex] = value;
-    }
-  }
-  return values;
-}
+
+
+
 
 function isBoundedIndexArray(value: unknown, maxExclusive: number): value is number[] {
   return (
@@ -7226,13 +6547,9 @@ function isBoundedIndexArray(value: unknown, maxExclusive: number): value is num
   );
 }
 
-function isValidUint32(value: number): boolean {
-  return Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff;
-}
 
-function isBoundedInteger(value: number, maxExclusive: number): value is number {
-  return Number.isSafeInteger(value) && value >= 0 && value < maxExclusive;
-}
+
+
 
 function isStringValue(value: unknown): value is string {
   return typeof value === 'string';
@@ -7525,96 +6842,17 @@ function isMentionCandidate(value: unknown): value is RustMentionCandidate {
   );
 }
 
-function isFiniteMetricRecord(value: unknown): value is Partial<Record<string, number>> {
-  if (!value || typeof value !== 'object') return false;
-  return Object.entries(value).every(
-    ([key, metric]) => key.length > 0 && typeof metric === 'number' && Number.isFinite(metric),
-  );
-}
 
-function normalizeQueryResultScorePlan(value: unknown): RustQueryResultScorePlan | null {
-  if (!value || typeof value !== 'object') return null;
-  const plan = value as Partial<RustQueryResultScorePlan> & { bestEvidenceRank?: unknown };
-  const {
-    combinedBase,
-    rrfScore,
-    sourcePrior,
-    sourceEvidenceScore,
-    hasStructuralEvidence,
-    hasStrongStructuralEvidence,
-    combinedScore,
-    selectionReason,
-  } = plan;
-  if (
-    typeof combinedBase !== 'number' ||
-    !Number.isFinite(combinedBase) ||
-    typeof rrfScore !== 'number' ||
-    !Number.isFinite(rrfScore) ||
-    typeof sourcePrior !== 'number' ||
-    !Number.isFinite(sourcePrior) ||
-    typeof sourceEvidenceScore !== 'number' ||
-    !Number.isFinite(sourceEvidenceScore) ||
-    typeof hasStructuralEvidence !== 'boolean' ||
-    typeof hasStrongStructuralEvidence !== 'boolean' ||
-    typeof combinedScore !== 'number' ||
-    !Number.isFinite(combinedScore) ||
-    !isSourceSelectionReason(selectionReason)
-  ) {
-    return null;
-  }
-  if (
-    plan.bestEvidenceRank !== undefined &&
-    plan.bestEvidenceRank !== null &&
-    !Number.isFinite(plan.bestEvidenceRank)
-  ) {
-    return null;
-  }
-  return {
-    combinedBase,
-    rrfScore,
-    sourcePrior,
-    sourceEvidenceScore,
-    bestEvidenceRank: typeof plan.bestEvidenceRank === 'number' ? plan.bestEvidenceRank : undefined,
-    hasStructuralEvidence,
-    hasStrongStructuralEvidence,
-    combinedScore,
-    selectionReason,
-  };
-}
 
-function isRerankMessageCandidate(value: RustRerankMessageCandidate): boolean {
-  return (
-    isStringValue(value.id) &&
-    isStringValue(value.sourcePath) &&
-    isStringValue(value.heading) &&
-    isStringValue(value.text)
-  );
-}
 
-function isRerankMessagesPlan(value: unknown): value is RustRerankMessagesPlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<RustRerankMessagesPlan>;
-  return isStringValue(plan.systemContent) && isStringValue(plan.userContent);
-}
 
-function isRerankResponsePlan(value: unknown): value is RustRerankResponsePlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<RustRerankResponsePlan>;
-  return (
-    Array.isArray(plan.rankedIds) &&
-    plan.rankedIds.every(isStringValue) &&
-    isRerankStatus(plan.rerankStatus)
-  );
-}
 
-function isRerankStatus(value: unknown): value is RustRerankStatus {
-  return (
-    value === 'applied' ||
-    value === 'empty-rank-plan' ||
-    value === 'invalid-json' ||
-    value === 'skipped-empty-allowed-ids'
-  );
-}
+
+
+
+
+
+
 
 function isSourceSelectionReason(value: unknown): value is RustSourceSelectionReason {
   return (
@@ -7627,30 +6865,9 @@ function isSourceSelectionReason(value: unknown): value is RustSourceSelectionRe
   );
 }
 
-function isBm25HitLookupPlan(value: unknown): value is RustBm25HitLookupPlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<RustBm25HitLookupPlan>;
-  return (
-    Array.isArray(plan.hits) &&
-    plan.hits.every(isValidBm25Hit) &&
-    Array.isArray(plan.lookupDocIds) &&
-    plan.lookupDocIds.every(isStringValue) &&
-    Number.isFinite(plan.maxScore)
-  );
-}
 
-function isBm25CandidatePlan(value: unknown): value is RustBm25CandidatePlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<RustBm25CandidatePlan>;
-  const entryIndex = plan.entryIndex;
-  return (
-    (plan.entrySet === 'found' || plan.entrySet === 'path') &&
-    typeof entryIndex === 'number' &&
-    Number.isSafeInteger(entryIndex) &&
-    entryIndex >= 0 &&
-    Number.isFinite(plan.sourceScore)
-  );
-}
+
+
 
 function isStringNumberRecord(value: unknown): value is Record<string, number> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -7696,11 +6913,7 @@ function isRustExcludePathMetadataPlan(value: unknown): value is RustExcludePath
   );
 }
 
-function isBm25SearchScore(value: unknown): value is RustBm25SearchScore {
-  if (!value || typeof value !== 'object') return false;
-  const score = value as Partial<RustBm25SearchScore>;
-  return isStringValue(score.docId) && Number.isFinite(score.score);
-}
+
 
 function isBm25MatchChunk(value: unknown): value is RustBm25MatchChunk {
   if (!value || typeof value !== 'object') return false;
@@ -7739,51 +6952,11 @@ function isBm25MatchAggregate(value: unknown): value is RustBm25MatchAggregate {
   );
 }
 
-function isDiverseResultCandidate(value: unknown): value is RustDiverseResultCandidate {
-  if (!value || typeof value !== 'object') return false;
-  const candidate = value as Partial<RustDiverseResultCandidate>;
-  return (
-    Number.isFinite(candidate.score) &&
-    Array.isArray(candidate.vector) &&
-    candidate.vector.every((item) => Number.isFinite(item)) &&
-    isStringValue(candidate.sourcePath) &&
-    (candidate.heading === undefined || isStringValue(candidate.heading))
-  );
-}
 
-function isValidFileIndexEntryInput(input: RustFileIndexEntryInput): boolean {
-  return (
-    isStringValue(input.filePath) &&
-    (input.sourceMtime === undefined || Number.isFinite(input.sourceMtime)) &&
-    (input.sourceSize === undefined || Number.isFinite(input.sourceSize)) &&
-    (input.contentHash === undefined || isStringValue(input.contentHash)) &&
-    (input.indexedAt === undefined || Number.isFinite(input.indexedAt)) &&
-    (input.endLine === undefined || Number.isFinite(input.endLine)) &&
-    (input.embeddingProvider === undefined || isStringValue(input.embeddingProvider)) &&
-    (input.embeddingModel === undefined || isStringValue(input.embeddingModel)) &&
-    (input.updated === undefined || Number.isFinite(input.updated))
-  );
-}
 
-function isFileIndexRecordPlan(value: unknown): value is RustFileIndexRecordPlan {
-  if (!value || typeof value !== 'object') return false;
-  const record = value as Partial<RustFileIndexRecordPlan>;
-  const vectorCount = record.vectorCount;
-  return (
-    isStringValue(record.filePath) &&
-    (record.sourceMtime === undefined || Number.isFinite(record.sourceMtime)) &&
-    (record.sourceSize === undefined || Number.isFinite(record.sourceSize)) &&
-    (record.contentHash === undefined || isStringValue(record.contentHash)) &&
-    (record.indexedAt === undefined || Number.isFinite(record.indexedAt)) &&
-    (record.embeddingProvider === undefined || isStringValue(record.embeddingProvider)) &&
-    (record.embeddingModel === undefined || isStringValue(record.embeddingModel)) &&
-    typeof record.hasCompleteMetadata === 'boolean' &&
-    typeof vectorCount === 'number' &&
-    Number.isSafeInteger(vectorCount) &&
-    vectorCount >= 0 &&
-    Number.isFinite(record.updated)
-  );
-}
+
+
+
 
 function isIndexedDbStorageLayout(value: unknown): value is RustIndexedDbStorageLayout {
   if (!value || typeof value !== 'object') return false;
@@ -7944,32 +7117,9 @@ function isIndexedDbBoundedRetentionPlan(
   );
 }
 
-function isVectorFileIndexBatchInput(value: RustVectorFileIndexBatchInput): boolean {
-  return (
-    isStringValue(value.filePath) &&
-    value.filePath.length > 0 &&
-    typeof value.isEligible === 'boolean' &&
-    typeof value.hasCompleteMetadata === 'boolean' &&
-    (value.embeddingProvider === undefined || isStringValue(value.embeddingProvider)) &&
-    (value.embeddingModel === undefined || isStringValue(value.embeddingModel))
-  );
-}
 
-function isVectorRecordBatchInput(value: RustVectorRecordBatchInput): boolean {
-  return (
-    isStringValue(value.id) &&
-    value.id.length > 0 &&
-    (value.embeddingProvider === undefined || isStringValue(value.embeddingProvider)) &&
-    (value.embeddingModel === undefined || isStringValue(value.embeddingModel)) &&
-    isValidNonNegativeInteger(value.dimension) &&
-    typeof value.fileIndexExists === 'boolean' &&
-    typeof value.metadataComplete === 'boolean' &&
-    (value.contentHash === undefined || isStringValue(value.contentHash)) &&
-    (value.fileContentHash === undefined || isStringValue(value.fileContentHash)) &&
-    Number.isFinite(value.updated) &&
-    (value.fileUpdated === undefined || Number.isFinite(value.fileUpdated))
-  );
-}
+
+
 
 function isRagAutomaticRecoveryFileInput(value: RustRagAutomaticRecoveryFileInput): boolean {
   return (
@@ -8096,62 +7246,13 @@ function isRagPerformanceGuardPolicyState(
   );
 }
 
-function isVectorStoreMutationPlan(value: unknown): value is RustVectorStoreMutationPlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<RustVectorStoreMutationPlan>;
-  return (
-    Array.isArray(plan.sources) &&
-    plan.sources.every(isVectorStoreSourcePlan) &&
-    typeof plan.removedCount === 'number' &&
-    Number.isSafeInteger(plan.removedCount) &&
-    plan.removedCount >= 0 &&
-    typeof plan.changed === 'boolean'
-  );
-}
 
-function isVectorStoreSourcePlan(value: unknown): value is RustVectorStoreSourcePlan {
-  if (!value || typeof value !== 'object') return false;
-  const source = value as Partial<RustVectorStoreSourcePlan>;
-  return (
-    (source.source === 'existing' || source.source === 'incoming') &&
-    typeof source.index === 'number' &&
-    Number.isSafeInteger(source.index) &&
-    source.index >= 0
-  );
-}
 
-function isVectorStoreStatsPlan(value: unknown): value is RustVectorStoreStatsPlan {
-  if (!value || typeof value !== 'object') return false;
-  const plan = value as Partial<RustVectorStoreStatsPlan>;
-  return (
-    typeof plan.totalEntries === 'number' &&
-    Number.isSafeInteger(plan.totalEntries) &&
-    plan.totalEntries >= 0 &&
-    typeof plan.totalFiles === 'number' &&
-    Number.isSafeInteger(plan.totalFiles) &&
-    plan.totalFiles >= 0 &&
-    typeof plan.totalVectors === 'number' &&
-    Number.isSafeInteger(plan.totalVectors) &&
-    plan.totalVectors >= 0 &&
-    Number.isFinite(plan.averageVectorsPerFile) &&
-    (plan.lastUpdated === null || Number.isFinite(plan.lastUpdated)) &&
-    Array.isArray(plan.indexedFilePaths) &&
-    plan.indexedFilePaths.every(isStringValue)
-  );
-}
 
-function isVectorStoreIndexPlan(value: unknown, maxExclusive: number): value is number[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (index) =>
-        typeof index === 'number' &&
-        Number.isSafeInteger(index) &&
-        index >= 0 &&
-        index < maxExclusive,
-    )
-  );
-}
+
+
+
+
 
 function isValidRagStatusFileInput(input: RustRagStatusFileInput): boolean {
   return isStringValue(input.path) && Number.isFinite(input.mtime) && Number.isFinite(input.size) &&
@@ -8874,47 +7975,13 @@ function isFolderLimitReason(value: unknown): value is RustFolderLimitReason {
   return value === 'complete' || value === 'max-files';
 }
 
-function isValidStructuralLinkEdge(edge: RustStructuralLinkEdge): boolean {
-  return (
-    typeof edge.sourcePath === 'string' &&
-    edge.sourcePath.length > 0 &&
-    typeof edge.targetPath === 'string' &&
-    edge.targetPath.length > 0
-  );
-}
 
-function isValidStructuralHeadingSeed(seed: RustStructuralHeadingSeed): boolean {
-  return (
-    isStringValue(seed.id) &&
-    seed.id.length > 0 &&
-    isStringValue(seed.filePath) &&
-    seed.filePath.length > 0 &&
-    isValidNonNegativeInteger(seed.startLine) &&
-    isValidNonNegativeInteger(seed.endLine) &&
-    (seed.heading === undefined || isStringValue(seed.heading))
-  );
-}
 
-function isValidStructuralEntryInput(entry: RustStructuralEntryInput): boolean {
-  return (
-    isStringValue(entry.id) &&
-    entry.id.length > 0 &&
-    isStringValue(entry.filePath) &&
-    entry.filePath.length > 0 &&
-    isValidNonNegativeInteger(entry.startLine) &&
-    (entry.heading === undefined || isStringValue(entry.heading)) &&
-    typeof entry.compatible === 'boolean'
-  );
-}
 
-function isValidStructuralHeadingInput(heading: RustStructuralHeadingInput): boolean {
-  return (
-    isStringValue(heading.filePath) &&
-    heading.filePath.length > 0 &&
-    isValidNonNegativeInteger(heading.startLine) &&
-    isValidNonNegativeInteger(heading.level)
-  );
-}
+
+
+
+
 
 function isRustMcpJsonValidationResult(value: unknown): value is RustMcpJsonValidationResult {
   if (!value || typeof value !== 'object') return false;
@@ -8960,70 +8027,19 @@ function isRustMcpToolErrorKind(value: unknown): value is RustMcpToolErrorKind {
   );
 }
 
-function isValidRelevantResultCandidate(candidate: RustRelevantResultCandidate): boolean {
-  return (
-    Number.isFinite(candidate.score) &&
-    Number.isFinite(candidate.vectorScore) &&
-    Number.isFinite(candidate.bm25Score) &&
-    Number.isFinite(candidate.keywordMatches) &&
-    Number.isFinite(candidate.sourceEvidenceScore) &&
-    (candidate.bestEvidenceRank === undefined || Number.isFinite(candidate.bestEvidenceRank)) &&
-    candidate.retrievalSources.every(isStringValue)
-  );
-}
 
-function isValidRetrievalCandidateMergeByEntryIdInput(
-  input: RustRetrievalCandidateMergeByEntryIdInput,
-): boolean {
-  return (
-    isStringValue(input.entryId) &&
-    sourceToCode(input.source) !== 0 &&
-    (input.sourceScore === undefined || Number.isFinite(input.sourceScore)) &&
-    (input.rank === undefined || Number.isFinite(input.rank))
-  );
-}
 
-function isValidBm25Hit(hit: RustBm25Hit): boolean {
-  return (
-    typeof hit.docId === 'string' &&
-    hit.docId.length > 0 &&
-    typeof hit.sourcePath === 'string' &&
-    hit.sourcePath.length > 0 &&
-    Number.isFinite(hit.score)
-  );
-}
 
-function isValidBm25EntryInput(entry: RustBm25EntryInput): boolean {
-  return (
-    typeof entry.id === 'string' &&
-    entry.id.length > 0 &&
-    typeof entry.filePath === 'string' &&
-    entry.filePath.length > 0 &&
-    typeof entry.compatible === 'boolean'
-  );
-}
 
-function isValidUint32Array(values: readonly number[], maxExclusive?: number): boolean {
-  return values.every(
-    (value) => isValidUint32(value) && (maxExclusive === undefined || value < maxExclusive),
-  );
-}
 
-function sourceToCode(source: string): number {
-  if (source === 'bm25') return 1;
-  if (source === 'vector') return 2;
-  if (source === 'structural') return 4;
-  if (source === 'ann') return 5;
-  return 0;
-}
 
-function sourceCodeToSource(sourceCode: number): string | null {
-  if (sourceCode === 1) return 'bm25';
-  if (sourceCode === 2) return 'vector';
-  if (sourceCode === 4) return 'structural';
-  if (sourceCode === 5) return 'ann';
-  return null;
-}
+
+
+
+
+
+
+
 
 function normalizePositiveInteger(value: number): number {
   if (!Number.isFinite(value)) return 1;

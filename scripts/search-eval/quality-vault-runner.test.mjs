@@ -131,7 +131,7 @@ async function goldVm({ at, change, restoreOnRelease = false } = {}) {
   });
   const acquireRagEngineOnlySnapshot = vi.fn(async () => {
     await checkpoint('lease');
-    return { ragEngine: {}, documentCorpus: {}, release };
+    return { lexicalIndexService: { search() {} }, release };
   });
   const read = vi.fn(() => [source]);
   const literal = literalProtocolFixture([source], item.terms, item.hardExcludedPaths);
@@ -219,7 +219,7 @@ it('the bundled oracle reader checks gold after asynchronous source enumeration'
   const getAbstractFileByPath = vi.fn();
   const host = { app: { vault: { getAbstractFileByPath } }, getCandidatePaths: async () => ['synthetic.md'] };
   let current = true;
-  const lease = { documentCorpus: { getIndexedFilePaths: async () => {
+  const lease = { lexicalIndexService: { getIndexedPaths: async () => {
     await Promise.resolve();
     current = false;
     return ['synthetic.md'];

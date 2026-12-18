@@ -7,6 +7,7 @@
 // 사용: node scripts/search-eval/run-vault.mjs --vault .test-vault --queries 24 [--json out.json]
 
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,14 +36,29 @@ async function main() {
   const directory = await mkdtemp(path.join(tempRoot, 'vault-'));
   const statusPath = path.join(directory, 'status.json');
   const outputPath = path.join(directory, 'report.json');
+  const scriptPath = path.join(directory, 'evaluate.js');
   const code = buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs: timeoutMinutes * 60_000, requirePort: !args.includes('--allow-baseline') });
   const cli = option('--obsidian-cli') ?? '/Applications/Obsidian.app/Contents/MacOS/obsidian-cli';
   try {
-    const launch = execFileSync(cli, [`vault=${vault}`, 'eval', `code=${code}`], {
+    // Obsidian.com은 4KB를 넘는 eval 인자를 조용히 무시하므로 짧은 로더로 파일을 실행합니다.
+    const digest = createHash('sha256').update(code, 'utf8').digest('hex');
+    const payload = Buffer.from(JSON.stringify([scriptPath, vault]), 'utf8').toString('base64');
+    const loader = [
+      '(() => { try {',
+      `const [filename, expectedVault] = JSON.parse(require('node:buffer').Buffer.from('${payload}', 'base64').toString('utf8'));`,
+      'if (app.vault?.getName?.() !== expectedVault) return 0;',
+      "const bytes = require('node:fs').readFileSync(filename);",
+      `if (require('node:crypto').createHash('sha256').update(bytes).digest('hex') !== '${digest}') return 0;`,
+      "eval(bytes.toString('utf8')); return 1;",
+      '} catch { return 0; } })()',
+    ].join('');
+    if (Buffer.byteLength(`code=${loader}`, 'utf8') > 4096) throw new Error('평가 로더 인자가 너무 깁니다.');
+    await writeFile(scriptPath, code, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    const launch = execFileSync(cli, [`vault=${vault}`, 'eval', `code=${loader}`], {
       encoding: 'utf8',
       timeout: 30 * 60_000,
     });
-    if (launch.includes('Error:')) throw new Error('Obsidian 평가 스크립트를 시작하지 못했습니다.');
+    if (launch.trim() !== '=> 1') throw new Error('Obsidian 평가 스크립트를 시작하지 못했습니다.');
     const deadline = Date.now() + timeoutMinutes * 60_000;
     let status = null;
     while (Date.now() < deadline) {
@@ -92,11 +108,23 @@ export function buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs
     '    writeStatus({ running: true, hostPid: process.pid, stage });',
     '    const plugin = app.plugins.plugins["superpower-inside"];',
     '    const port = plugin && typeof plugin.getSearchPort === "function" ? plugin.getSearchPort() : null;',
+    '    const lexicalService = plugin && typeof plugin.getLexicalIndexService === "function" ? plugin.getLexicalIndexService() : null;',
     '    const engine = plugin && plugin.ragEngine ? plugin.ragEngine : null;',
     '    const searchPath = port ? "search-port" : engine ? "rag-engine" : null;',
     '    if (!searchPath) { writeStatus({ completed: false, stage: "search-unavailable" }); return; }',
     `    if (${requirePort} && !port) { writeStatus({ completed: false, stage: "new-search-port-required" }); return; }`,
-    '    if (engine) {',
+    '    if (lexicalService && typeof lexicalService.getStatus === "function") {',
+    `      const deadline = Date.now() + ${timeoutMs};`,
+    '      let state = lexicalService.getStatus()?.state ?? "ready";',
+    '      while (state === "loading" || state === "building") {',
+    '        stage = "indexing";',
+    '        writeStatus({ running: true, hostPid: process.pid, stage, readiness: state });',
+    '        if (Date.now() >= deadline) { writeStatus({ completed: false, stage, readiness: state }); return; }',
+    '        await new Promise((resolve) => setTimeout(resolve, 1000));',
+    '        state = lexicalService.getStatus()?.state ?? "ready";',
+    '      }',
+    '      if (state === "failed") { writeStatus({ completed: false, stage: "engine-unavailable", readiness: state }); return; }',
+    '    } else if (engine) {',
     `      const deadline = Date.now() + ${timeoutMs};`,
     '      let readiness = engine.getCandidateReadiness?.() ?? "ready";',
     '      while (readiness === "initializing" || readiness === "indexing") {',
@@ -109,7 +137,7 @@ export function buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs
     '      if (readiness === "unavailable") { writeStatus({ completed: false, stage: "engine-unavailable", readiness }); return; }',
     '    }',
     '    const pluginVersion = plugin && plugin.manifest ? plugin.manifest.version : null;',
-    '    const indexedPaths = plugin && plugin.documentCorpus && typeof plugin.documentCorpus.getIndexedFilePaths === "function" ? await plugin.documentCorpus.getIndexedFilePaths() : [];',
+    '    const indexedPaths = lexicalService && typeof lexicalService.getIndexedPaths === "function" ? lexicalService.getIndexedPaths() : [];',
     '    if (searchPath === "search-port" && indexedPaths.length === 0) { writeStatus({ completed: false, stage: "no-indexed-paths" }); return; }',
     '    const files = (indexedPaths.length > 0 ? indexedPaths.map((path) => app.vault.getAbstractFileByPath(path)).filter(Boolean) : searchPath === "search-port" ? [] : app.vault.getMarkdownFiles()).slice().sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));',
     `    const target = Math.min(${queries}, files.length);`,
@@ -207,7 +235,7 @@ export function buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs
     '      kind: "product-search-live-aggregate",',
     '      searchPath,',
     '      pluginVersion,',
-    '      candidateReadiness: engine && typeof engine.getCandidateReadiness === "function" ? engine.getCandidateReadiness() : null,',
+    '      candidateReadiness: lexicalService && typeof lexicalService.getStatus === "function" ? (lexicalService.getStatus()?.state ?? null) : engine && typeof engine.getCandidateReadiness === "function" ? engine.getCandidateReadiness() : null,',
     '      probeCorpus: indexedPaths.length > 0 ? "indexed-paths" : "unfiltered-markdown",',
     '      searchPortFnAvailable: typeof plugin?.getSearchPort === "function",',
     '      vaultMarkdownFiles: files.length,',

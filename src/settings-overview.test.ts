@@ -14,7 +14,7 @@ vi.mock('obsidian', () => ({
   Setting: class {},
 }));
 import { setLanguage, t } from './i18n';
-import type { RagStatusSummary } from './rag/status';
+import type { RagStatusSummary } from './rag/status-summary';
 import {
   buildSettingsOverviewSnapshot,
   resolveSettingsRetrievalReadiness,
@@ -148,48 +148,6 @@ describe('설정 Overview snapshot', () => {
     );
   });
 
-  it('임베딩 전용 Ternlight는 일반 프로바이더 집계에서 제외한다', () => {
-    const snapshot = buildSettingsOverviewSnapshot({
-      settings: buildSettings({
-        providerProfiles: [
-          {
-            id: 'ternlight',
-            name: 'Ternlight',
-            strategy: 'ternlight',
-            apiKey: '',
-            enabled: true,
-            models: [
-              {
-                id: 'ternlight-base',
-                kind: 'embedding',
-                verification: { chatStatus: 'unknown', embeddingStatus: 'success' },
-              },
-            ],
-          },
-          {
-            id: 'chat',
-            name: 'Chat provider',
-            strategy: 'openAICompatible',
-            apiKey: '',
-            baseUrl: 'https://example.com/v1',
-            enabled: true,
-            models: [
-              {
-                id: 'auto',
-                kind: 'general',
-                verification: { chatStatus: 'success', embeddingStatus: 'unknown' },
-              },
-            ],
-          },
-        ],
-      }),
-      runtime: buildRuntime(),
-    });
-
-    expect(snapshot.providerRows.map((row) => row.id)).toEqual(['provider-profile-chat']);
-    expect(snapshot.metrics.find((metric) => metric.id === 'providers')?.value).toBe('1/1');
-  });
-
   it('OpenAI 호환 프로필의 빈 URL과 마지막 검증 실패를 준비됨으로 표시하지 않는다', () => {
     const snapshot = buildSettingsOverviewSnapshot({
       settings: buildSettings({
@@ -205,7 +163,7 @@ describe('설정 Overview snapshot', () => {
               {
                 id: 'auto',
                 kind: 'general',
-                verification: { chatStatus: 'unknown', embeddingStatus: 'unknown' },
+                verification: { chatStatus: 'unknown' },
               },
             ],
           },
@@ -219,7 +177,7 @@ describe('설정 Overview snapshot', () => {
               {
                 id: 'model',
                 kind: 'general',
-                verification: { chatStatus: 'failed', embeddingStatus: 'unknown' },
+                verification: { chatStatus: 'failed' },
               },
             ],
           },
@@ -407,7 +365,7 @@ describe('설정 Overview snapshot', () => {
               {
                 id: 'auto',
                 kind: 'general',
-                verification: { chatStatus: 'success', embeddingStatus: 'unknown' },
+                verification: { chatStatus: 'success' },
               },
             ],
           },

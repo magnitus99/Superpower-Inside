@@ -251,7 +251,7 @@ describe('공식 제공자 한도 조회 어댑터', () => {
     });
     expect(mocks.request).toHaveBeenCalledTimes(1);
   });
-  it.each(['openAICompatible', 'ollama', 'ternlight'] as const)(
+  it.each(['openAICompatible', 'ollama'] as const)(
     '%s에는 한도 조회 네트워크를 보내지 않는다',
     async (strategy) => {
       const result = await fetchProviderQuota(profile(strategy));

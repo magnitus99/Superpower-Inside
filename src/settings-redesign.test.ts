@@ -19,7 +19,7 @@ describe('설정 화면 리디자인 구조', () => {
   });
   it('YAML 제외 영역에서 토글 명령의 현재 핫키와 기본 설정 화면 진입을 제공한다', () => {
     const start = settingsSource.indexOf('private buildFrontmatterExclusions(');
-    const end = settingsSource.indexOf('private buildIndexingOptionsSection(', start);
+    const end = settingsSource.indexOf('private buildSearchQualitySection(', start);
     const source = settingsSource.slice(start, end);
     expect(source).toContain('getDocumentExclusionHotkeyLabel');
     expect(source).toContain('openDocumentExclusionHotkeys');
@@ -35,7 +35,7 @@ describe('설정 화면 리디자인 구조', () => {
   });
   it('YAML 제외 문서 목록은 읽기 전용이고 문서 변경 시 새로고침한다', () => {
     const start = settingsSource.indexOf('private buildFrontmatterExclusions(');
-    const end = settingsSource.indexOf('private buildIndexingOptionsSection(', start);
+    const end = settingsSource.indexOf('private buildSearchQualitySection(', start);
     const source = settingsSource.slice(start, end);
     expect(source).toContain('getFrontmatterExcludedFiles');
     expect(source).toContain("'aria-live': 'polite'");
@@ -197,34 +197,44 @@ describe('설정 화면 리디자인 구조', () => {
     );
   });
 
-  it('임베딩 연결이 없으면 상태 제목과 이유를 구분해 안내를 중복하지 않는다', () => {
-    const start = settingsSource.indexOf('private buildEmbeddingProviderSection(');
-    const end = settingsSource.indexOf(
-      'this.disposeLocalModelSettings',
-      settingsSource.indexOf('const localNote', start),
-    );
+  it('RAG 상태 패널은 lexical 색인 서비스와 공유 준비 상태를 사용한다', () => {
+    const start = settingsSource.indexOf('private renderRagStatusBody(): void {');
+    const end = settingsSource.indexOf('private buildControlsSection(', start);
     const source = settingsSource.slice(start, end);
-    expect(source.match(/t\('ragIndexerSelectEmbeddingModel'\)/g)).toHaveLength(1);
-    expect(source).toContain("t('ragOverviewUnavailable')");
-    expect(source).toContain("selectedProvider ? 'shield-check' : 'circle-alert'");
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(source).toContain('this.plugin.getLexicalIndexService?.()?.getStatus()');
+    expect(source).toContain('this.plugin.getRetrievalReadiness()');
+    expect(source).toContain("t('chatReadinessRagNotReady')");
+    expect(source).toContain("t('chatReadinessRagIndexing')");
+    expect(source).toContain('createSettingsStatusRow');
   });
 
-  it('임베딩 안내와 모델 파일은 공통 접힘 안에 두고 적용과 취소는 앞에 둔다', () => {
-    const start = settingsSource.indexOf('private buildEmbeddingProviderSection(');
-    const end = settingsSource.indexOf('const rag = this.plugin.settings.rag;', start);
-    const source = settingsSource.slice(start, end);
-    const details = source.indexOf('const modelDetails = this.createRagDisclosure(');
-    expect(details).toBeGreaterThan(source.indexOf('const cancelBtn'));
-    expect(source).toContain("'embedding-model-details'");
-    expect(source).toContain("t('localModelsTitle')");
-    expect(source).toContain(
-      'const noteContainer = selectedProvider ? modelDetails.content : section;',
-    );
-    expect(source).toContain('noteContainer.createDiv(');
-    expect(source).toMatch(/buildLocalEmbeddingModelSettings\(\s*modelDetails.content,/);
-    const localSource = readFileSync(resolve(root, 'src/llm/local-embedding-settings.ts'), 'utf8');
-    expect(localSource).not.toContain('.setHeading()');
-    expect(localSource).toContain("text: t('localModelsDetail')");
+  it('임베딩 provider·모델 선택 UI를 설정 화면에서 제거한다', () => {
+    expect(settingsSource).not.toContain('private buildEmbeddingProviderSection(');
+    expect(settingsSource).not.toContain('buildLocalEmbeddingModelSettings(');
+    expect(settingsSource).not.toContain('buildEmbeddingGemmaCaution(');
+    expect(settingsSource).not.toContain('deleteLocalEmbeddingModel(');
+    expect(settingsSource).not.toContain('local-embedding');
+    expect(settingsSource).not.toContain('rag.embeddingProvider');
+    expect(settingsSource).not.toContain('rag.embeddingModel');
+  });
+
+  it('제거된 BM25·청크·자동 업데이트·성능 보호 설정을 UI에 노출하지 않는다', () => {
+    for (const removed of [
+      'private buildIndexingOptionsSection(',
+      'rag.chunkSize',
+      'rag.autoUpdateEnabled',
+      'rag.autoUpdateIntervalMin',
+      'rag.enableBM25',
+      'rag.bm25Weight',
+      'rag.performanceGuardEnabled',
+      'rag.performanceTuningMode',
+      'rag.maxEmbeddingBatchSize',
+      'getRagSetupWarning',
+      'renderRagUnavailableState',
+    ]) {
+      expect(settingsSource).not.toContain(removed);
+    }
   });
 
   it('기본 모델 파일은 카드 대신 평평한 행으로 표시하고 적용 버튼은 내용 폭을 따른다', () => {
@@ -236,30 +246,24 @@ describe('설정 화면 리디자인 구조', () => {
     );
   });
 
-  it('검색 품질은 기본값을 표시하고 세 항목만 초기화한다', () => {
+  it('검색 품질은 최소 점수 기본값을 표시하고 기본값으로 초기화한다', () => {
     const start = settingsSource.indexOf('private buildSearchQualitySection(');
     const end = settingsSource.indexOf('private buildChatTab(', start);
     const section = settingsSource.slice(start, end);
-    expect(section.match(/t\('searchQualityDefault'/g)).toHaveLength(3);
-    expect(section).toContain('Object.assign(this.plugin.settings.rag, DEFAULT_SEARCH_QUALITY)');
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(section.match(/t\('searchQualityDefault'/g)).toHaveLength(1);
+    expect(section).toContain('this.plugin.settings.rag.minScore = DEFAULT_SEARCH_QUALITY.minScore');
     expect(section).toContain('this.debouncedRagSave()');
     expect(section).toContain('this.buildSearchQualitySection(containerEl)');
-  });
-  it('청크 크기 변경은 인덱스 세대를 바꾸므로 RAG 런타임 재초기화로 저장한다', () => {
-    const start = settingsSource.indexOf('private buildIndexingOptionsSection(');
-    const end = settingsSource.indexOf('private buildSearchQualitySection(', start);
-    const section = settingsSource.slice(start, end);
-    const handlerStart = section.indexOf('this.plugin.settings.rag.chunkSize = num');
-    const handler = section.slice(handlerStart, handlerStart + 200);
-
-    expect(start).toBeGreaterThanOrEqual(0);
-    expect(handlerStart).toBeGreaterThanOrEqual(0);
-    expect(handler).toContain('this.debouncedRagSave()');
+    expect(section).not.toContain('enableBM25');
+    expect(section).not.toContain('bm25Weight');
   });
   it('검색 대상 형식은 제외 설정 바로 다음에 표시하고 규칙 변경 시 갱신한다', () => {
     const start = settingsSource.indexOf('private buildRagFoundationSection(');
-    const end = settingsSource.indexOf('private buildFileTypeScopeSection(', start);
+    const end = settingsSource.indexOf('private buildRagStatusPanel(', start);
     const foundation = settingsSource.slice(start, end);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
     expect(foundation).toMatch(/buildExcludeOptionsSection[\s\S]*buildTargetFileTypesSection/);
     expect(settingsSource).toContain('currentRevision !== revision');
     expect(settingsSource).toContain('this.fileScopeRenderer?.()');
@@ -403,31 +407,22 @@ describe('설정 화면 리디자인 구조', () => {
     );
   });
 
-  it('수동 인덱싱은 준비 상태를 표시하고 자동 인덱싱 대상 확인은 숨긴 채 finally에서 해제한다', () => {
+  it('수동 인덱싱은 lexical 색인을 재구축하고 old RAG 자동 인덱싱 machinery를 포함하지 않는다', () => {
     const manualStart = mainSource.indexOf("id: 'reindex-vault'");
-    const manualEnd = mainSource.indexOf("id: 'open-agent-diagnostics-view'", manualStart);
+    const manualEnd = mainSource.indexOf('const settingsTab = new SuperpowerInsideSettingTab', manualStart);
     const manual = mainSource.slice(manualStart, manualEnd);
     expect(manualStart).toBeGreaterThanOrEqual(0);
-    expect(manual).toContain('beginPreparation()');
-    expect(manual).toContain('endPreparation(signal)');
-    expect(manual.indexOf('beginPreparation()')).toBeLessThan(
-      manual.indexOf('calculateRagStatus('),
-    );
-    expect(manual.indexOf('endPreparation(signal)')).toBeGreaterThan(
-      manual.indexOf('reindexAll()'),
-    );
+    expect(manualEnd).toBeGreaterThan(manualStart);
+    expect(manual).toContain('const service = this.getOrCreateLexicalIndex();');
+    expect(manual).toContain('await service.rebuild();');
+    expect(manual).toContain("t('vaultIndexingStarted')");
+    expect(manual).toContain("t('vaultIndexingDone'");
 
-    const autoStart = mainSource.indexOf('private async autoIndex(');
-    const autoEnd = mainSource.indexOf('\n  private async initMCP', autoStart);
-    const auto = mainSource.slice(autoStart, autoEnd);
-    expect(autoStart).toBeGreaterThanOrEqual(0);
-    expect(auto).toContain('beginPreparation({ publishStatus: false })');
-    expect(auto).toContain('endPreparation(signal)');
-    expect(auto).toContain('readAutomaticRecoveryPendingState(');
-    expect(auto.indexOf('beginPreparation({ publishStatus: false })')).toBeLessThan(
-      auto.indexOf('readAutomaticRecoveryPendingState('),
-    );
-    expect(auto.indexOf('endPreparation(signal)')).toBeGreaterThan(auto.indexOf('indexPending('));
+    expect(mainSource).not.toContain('private async autoIndex(');
+    expect(mainSource).not.toContain('setupAutoUpdate');
+    expect(mainSource).not.toContain('readAutomaticRecoveryPendingState(');
+    expect(mainSource).not.toContain('beginPreparation');
+    expect(mainSource).not.toContain('endPreparation');
   });
 
   it('General의 세부 설정, 진단, 전체 초기화는 disclosure로 점진 공개한다', () => {
@@ -638,42 +633,35 @@ describe('설정 화면 리디자인 구조', () => {
     expect(methodSource).not.toContain('superpower-inside-settings-warning');
   });
 
-  it('RAG 인덱스 통계는 비동기 상태 계산 이후 grid를 비워 중복 카드를 만들지 않는다', () => {
-    const renderStatsStart = settingsSource.indexOf('private async renderStats(');
-    const getStatusIndex = settingsSource.indexOf(
-      'const status = await this.getRagStatus();',
-      renderStatsStart,
-    );
-    const emptyIndex = settingsSource.indexOf('gridEl.empty();', renderStatsStart);
-
-    const statsSource = settingsSource.slice(
-      renderStatsStart,
-      settingsSource.indexOf('private buildTargetFileTypesSection', renderStatsStart),
-    );
-
-    expect(renderStatsStart).toBeGreaterThanOrEqual(0);
-    expect(getStatusIndex).toBeGreaterThan(renderStatsStart);
-    expect(emptyIndex).toBeGreaterThan(getStatusIndex);
-    // 통계 카드만 보이면 '색인 완료'로 읽히므로 준비 상태와 근거를 함께 렌더합니다.
-    expect(statsSource).toContain('getSearchStatusSnapshot');
-    expect(statsSource).toContain('describeSearchStatus');
-    expect(statsSource).toContain("t('searchStatusReadinessLabel')");
+  it('RAG 인덱스 상태는 lexical 서비스의 동기 스냅샷을 사용하고 embedding 안내를 표시하지 않는다', () => {
+    const renderStart = settingsSource.indexOf('private renderRagStatusBody(): void {');
+    const renderEnd = settingsSource.indexOf('private buildControlsSection(', renderStart);
+    const statusSource = settingsSource.slice(renderStart, renderEnd);
+    expect(renderStart).toBeGreaterThanOrEqual(0);
+    expect(statusSource).toContain('getLexicalIndexService');
+    expect(statusSource).toContain('getStatus()');
+    expect(statusSource).toContain('getRetrievalReadiness');
+    expect(statusSource).toContain('createSettingsStatusRow');
+    expect(settingsSource).not.toContain("t('ragOverviewFixEmbedding')");
+    expect(settingsSource).not.toContain("t('ragOverviewCheckProvider')");
   });
 
-  it('RAG 탭은 작업 중심 흐름으로 네 개의 공통 섹션을 배치한다', () => {
+  it('RAG 탭은 상태·검색 기반·검색 품질 순서로 공통 섹션을 배치한다', () => {
     const methodStart = settingsSource.indexOf('private buildRAGTab(containerEl: HTMLElement)');
-    const methodEnd = settingsSource.indexOf('\n  private buildRagAdvancedSection', methodStart);
+    const methodEnd = settingsSource.indexOf('\n  private buildRagStatusPanel', methodStart);
     const methodSource = settingsSource.slice(methodStart, methodEnd);
     const expectedOrder = [
       'buildRagStatusPanel',
       'buildRagFoundationSection',
-      'buildRagAdvancedSection',
+      'buildSearchQualitySection',
     ];
 
     expect(methodStart).toBeGreaterThanOrEqual(0);
+    expect(methodEnd).toBeGreaterThan(methodStart);
     expect(methodSource).toContain('superpower-inside-rag-workspace');
     expect(methodSource).not.toContain('superpower-inside-rag-dashboard');
     expect(methodSource).not.toContain('superpower-inside-rag-settings-stack');
+    expect(methodSource).not.toContain('buildEmbeddingProviderSection');
 
     const positions = expectedOrder.map((name) => methodSource.indexOf(name));
     expect(positions.every((position) => position >= 0)).toBe(true);
@@ -682,7 +670,7 @@ describe('설정 화면 리디자인 구조', () => {
 
   it('RAG 탭은 공통 section, group, disclosure helper로 디자인 언어를 통일한다', () => {
     const methodStart = settingsSource.indexOf('private buildRAGTab(containerEl: HTMLElement)');
-    const methodEnd = settingsSource.indexOf('\n  private buildRagAdvancedSection', methodStart);
+    const methodEnd = settingsSource.indexOf('\n  private buildRagStatusPanel', methodStart);
     const methodSource = settingsSource.slice(methodStart, methodEnd);
 
     expect(methodSource).not.toContain("createEl('details'");
@@ -706,51 +694,53 @@ describe('설정 화면 리디자인 구조', () => {
   });
 
   it('RAG 인덱싱 상태와 필요한 행동은 하나의 운영 섹션에 배치한다', () => {
-    const statusStart = settingsSource.indexOf('private buildRagStatusPanel');
-    const statusEnd = settingsSource.indexOf('\n  private createRagStatusItem', statusStart);
+    const statusStart = settingsSource.indexOf('private buildRagStatusPanel(');
+    const statusEnd = settingsSource.indexOf('\n  private renderRagStatusBody', statusStart);
     const statusSource = settingsSource.slice(statusStart, statusEnd);
-    const methodStart = settingsSource.indexOf('private buildControlsSection');
+    const methodStart = settingsSource.indexOf('private buildControlsSection(');
     const methodEnd = settingsSource.indexOf('\n  private updateRagControlStates', methodStart);
     const methodSource = settingsSource.slice(methodStart, methodEnd);
 
+    expect(statusStart).toBeGreaterThanOrEqual(0);
     expect(methodStart).toBeGreaterThanOrEqual(0);
     expect(statusSource).toContain('buildControlsSection(section.body)');
     expect(methodSource).not.toContain('superpower-inside-rag-section');
     expect(methodSource).toContain('superpower-inside-rag-primary-actions');
     expect(methodSource).toContain('superpower-inside-rag-controls-group');
-    expect(methodSource).toContain('createRagDisclosure');
-    expect(methodSource).toContain('is-danger');
-    expect(methodSource).toContain('this.resetIndexButton = btn');
+    expect(methodSource).toContain('this.reindexAllButton = btn');
+    expect(methodSource).toContain('service.rebuild()');
+    expect(methodSource).toContain('runActionWithFeedback');
     const resetStart = settingsSource.indexOf('private resetRagDomReferences(): void');
     const resetEnd = settingsSource.indexOf('\n  display()', resetStart);
-    expect(settingsSource.slice(resetStart, resetEnd)).toContain('this.resetIndexButton = null');
+    expect(settingsSource.slice(resetStart, resetEnd)).toContain('this.reindexAllButton = null');
     expect(styles).toContain('.superpower-inside-rag-primary-actions');
     expect(styles).toContain('.superpower-inside-rag-controls-group button[hidden]');
   });
 
-  it('RAG 런타임을 만들 수 없을 때 빈 카드 대신 원인과 한 가지 복구 행동을 표시한다', () => {
-    const methodStart = settingsSource.indexOf('private renderRagUnavailableState(');
-    const methodEnd = settingsSource.indexOf('\n  private renderRagStatusSummary', methodStart);
+  it('RAG 준비 상태는 lexical 서비스 상태와 공유 readiness를 사용한다', () => {
+    const methodStart = settingsSource.indexOf('private renderRagStatusBody(): void {');
+    const methodEnd = settingsSource.indexOf('private buildControlsSection(', methodStart);
     const methodSource = settingsSource.slice(methodStart, methodEnd);
-
     expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(methodSource).toContain("t('ragOverviewUnavailable')");
-    expect(methodSource).toContain("t('ragOverviewFixEmbedding')");
-    expect(methodSource).toContain("t('ragOverviewCheckProvider')");
-    expect(methodSource).toContain('resolveProviderModelRef(');
-    expect(methodSource).toContain("this.switchTab('providers')");
-    expect(methodSource).toContain('superpower-inside-rag-embedding-panel');
+    expect(methodSource).toContain("t('ragOverviewReady')");
+    expect(methodSource).toContain("t('chatReadinessRagNotReady')");
+    expect(methodSource).toContain("t('chatReadinessRagIndexing')");
+    expect(methodSource).toContain('createSettingsStatusRow');
+    expect(methodSource).not.toContain('resolveProviderModelRef(');
   });
 
-  it('RAG 비동기 상태 결과는 현재 연결된 설정 DOM에만 반영한다', () => {
-    const methodStart = settingsSource.indexOf('updateRagStats(indexingDetail?: string): void');
-    const methodEnd = settingsSource.indexOf('\n  private renderRagUnavailableState', methodStart);
+  it('RAG 상태 결과는 현재 연결된 설정 DOM에만 반영한다', () => {
+    const methodStart = settingsSource.indexOf('private renderRagStatusBody(): void {');
+    const methodEnd = settingsSource.indexOf('private buildControlsSection(', methodStart);
     const methodSource = settingsSource.slice(methodStart, methodEnd);
+    const updateStart = settingsSource.indexOf('updateRagStats(indexingDetail?: string): void');
+    const updateEnd = settingsSource.indexOf('\n  private buildExcludeListSetting', updateStart);
+    const updateSource = settingsSource.slice(updateStart, updateEnd);
 
     expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(methodSource).toContain('const isCurrentView = (): boolean =>');
-    expect(methodSource).toContain('timestampEl.isConnected');
-    expect(methodSource).toContain('if (!isCurrentView()) return;');
+    expect(updateStart).toBeGreaterThanOrEqual(0);
+    expect(methodSource).toContain('if (!body?.isConnected) return;');
+    expect(updateSource).toContain('this.ragStatusTimestamp?.isConnected');
     expect(settingsSource).toContain('private resetRagDomReferences(): void');
   });
 
@@ -761,119 +751,35 @@ describe('설정 화면 리디자인 구조', () => {
     const methodStart = settingsSource.indexOf('private updateRagIndexingProgress(');
     const methodEnd = settingsSource.indexOf('\n  updateRagStats(', methodStart);
     const methodSource = settingsSource.slice(methodStart, methodEnd);
-    const summaryStart = settingsSource.indexOf('private renderRagStatusSummary(');
-    const summaryEnd = settingsSource.indexOf('\n  private getRagActionMessage', summaryStart);
-    const summarySource = settingsSource.slice(summaryStart, summaryEnd);
-    const overviewStart = settingsSource.indexOf('private renderRagOverview(');
-    const overviewEnd = settingsSource.indexOf(
-      '\n  private getRagIndexingProgressRows',
-      overviewStart,
-    );
-    const overviewSource = settingsSource.slice(overviewStart, overviewEnd);
 
     expect(subscriptionStart).toBeGreaterThanOrEqual(0);
     expect(subscriptionSource).toContain('this.plugin.isRagIndexing()');
     expect(subscriptionSource).toContain('this.updateRagIndexingProgress()');
     expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(overviewSource).toContain('.superpower-inside-rag-overview-status');
-    expect(overviewSource).toContain('.superpower-inside-rag-overview-detail');
-    expect(overviewSource).toContain('.superpower-inside-rag-overview-progress');
-    expect(methodSource).toContain('.superpower-inside-rag-overview-copy');
-    expect(methodSource).toContain('this.renderRagOverview(');
-    expect(summarySource).toContain('this.renderRagOverview(');
+    expect(methodSource).toContain('this.updateRagControlStates()');
+    expect(methodSource).toContain('this.renderRagStatusBody()');
     expect(methodSource).not.toContain('this.getRagStatus()');
     expect(methodSource).not.toContain('this.updateRagStatsSection()');
     expect(methodSource).not.toContain('this.updateRagUpdateList()');
     expect(styles).toContain('.superpower-inside-rag-overview-progress');
-    expect(styles).toContain('.superpower-inside-rag-overview-progress-label');
-    expect(styles).toContain('.superpower-inside-rag-overview-progress-value');
-    expect(styles).toMatch(
-      /\.superpower-inside-rag-overview-progress\s*\{[^}]*list-style:\s*none/s,
-    );
-    expect(styles).toMatch(
-      /\.superpower-inside-rag-overview-progress-item\s*\{[^}]*grid-template-columns:/s,
-    );
-    expect(styles).toMatch(
-      /\.superpower-inside-rag-overview-progress\[hidden\]\s*\{\s*display:\s*none;\s*\}/s,
-    );
-    expect(styles).toMatch(
-      /\.superpower-inside-rag-overview-progress-value\s*\{[^}]*font-variant-numeric:\s*tabular-nums;[^}]*overflow-wrap:\s*anywhere/s,
-    );
-  });
-
-  it('공유 진행의 이전 오류 actions와 진행 행은 기존 display 규칙보다 우선해 숨긴다', () => {
-    expect(styles).toMatch(/\.superpower-inside-rag-overview-copy\s*>\s*\.superpower-inside-hidden\s*,\s*\.superpower-inside-rag-overview-actions\.superpower-inside-hidden\s*\{\s*display:\s*none;\s*\}/s);
   });
 
   it('RAG 상태 요약과 진행 갱신은 공유 readiness와 action 우선순위를 따른다', () => {
-    const progressStart = settingsSource.indexOf('private updateRagIndexingProgress(');
-    const progressEnd = settingsSource.indexOf('\n  updateRagStats(', progressStart);
-    const progressSource = settingsSource.slice(progressStart, progressEnd);
-    const summaryStart = settingsSource.indexOf('private renderRagStatusSummary(');
-    const summaryEnd = settingsSource.indexOf('\n  private renderRagOverview(', summaryStart);
+    const summaryStart = settingsSource.indexOf('private renderRagStatusBody(): void {');
+    const summaryEnd = settingsSource.indexOf('\n  private buildControlsSection(', summaryStart);
     const summarySource = settingsSource.slice(summaryStart, summaryEnd);
-    const overviewStart = summaryEnd;
-    const overviewEnd = settingsSource.indexOf(
-      '\n  private getRagIndexingProgressRows',
-      overviewStart,
-    );
-    const overviewSource = settingsSource.slice(overviewStart, overviewEnd);
-    const actionStart = settingsSource.indexOf('private getRagActionMessage(');
-    const actionEnd = settingsSource.indexOf('\n  private getAutoUpdateLabel', actionStart);
-    const actionSource = settingsSource.slice(actionStart, actionEnd);
-    const readiness = 'const retrievalReadiness = this.plugin.getRetrievalReadiness();';
+    const readiness = 'const readiness = this.plugin.getRetrievalReadiness();';
 
-    for (const source of [progressSource, summarySource]) {
-      expect(source).toContain(readiness);
-      expect(source).toContain("retrievalReadiness === 'degraded'");
-      expect(source).toContain("retrievalReadiness === 'preparing'");
-      expect(source).toContain("t('chatReadinessRagNotReady')");
-      expect(source).toContain("t('chatReadinessRagNotReadyDetail')");
-      expect(source).toContain("t('chatReadinessRagIndexing')");
-      expect(source).toContain("'danger'");
-      expect(source).toContain("'neutral'");
-    }
-    // 준비 중에도 색인 숫자를 함께 보여 주어 '완료'처럼 읽히지 않게 합니다.
-    expect(summarySource).toContain("t('ragOverviewDetail'");
-    expect(summarySource).not.toContain("t('chatReadinessRagIndexingDetail')");
-
-    const statusLabelStart = summarySource.indexOf('const statusLabel =');
-    const statusDetailStart = summarySource.indexOf('const detail =', statusLabelStart);
-    const statusLabelSource = summarySource.slice(statusLabelStart, statusDetailStart);
-    const statusOrder = [
-      'isPaused',
-      "retrievalReadiness === 'degraded'",
-      "retrievalReadiness === 'preparing'",
-      "t('ragOverviewReady')",
-    ].map((value) => statusLabelSource.indexOf(value));
-    expect(statusOrder).toEqual([...statusOrder].sort((left, right) => left - right));
-
-    expect(overviewSource).toContain("tone: 'success' | 'warning' | 'danger' | 'neutral' | undefined");
-    expect(overviewSource).toContain(
-      "statusEl.classList.remove('is-success', 'is-warning', 'is-danger')",
-    );
-    expect(overviewSource).not.toContain('is-neutral');
-
-    for (const value of [
-      "guardState?.mode === 'paused'",
-      "retrievalReadiness === 'degraded'",
-      'this.plugin.isRagIndexing()',
-      "retrievalReadiness === 'preparing'",
-      'const updateCount',
-    ]) {
-      expect(actionSource).toContain(value);
-    }
-    const actionOrder = [
-      "guardState?.mode === 'paused'",
-      "retrievalReadiness === 'degraded'",
-      'this.plugin.isRagIndexing()',
-      "retrievalReadiness === 'preparing'",
-      'const updateCount',
-    ].map((value) => actionSource.indexOf(value));
-    expect(actionOrder).toEqual([...actionOrder].sort((left, right) => left - right));
-    expect(actionSource).toContain("t('settingsAuto130')");
-    expect(actionSource).toContain("t('ragRetrievalDegradedAction')");
-    expect(actionSource).toContain("t('ragRetrievalPreparingAction')");
+    expect(summarySource).toContain(readiness);
+    expect(summarySource).toContain("readiness === 'ready'");
+    expect(summarySource).toContain("readiness === 'degraded'");
+    expect(summarySource).toContain("readiness === 'preparing'");
+    expect(summarySource).toContain("t('chatReadinessRagNotReady')");
+    expect(summarySource).toContain("t('chatReadinessRagNotReadyDetail')");
+    expect(summarySource).toContain("t('chatReadinessRagIndexing')");
+    expect(summarySource).toContain("'danger'");
+    expect(summarySource).toContain("'neutral'");
+    expect(summarySource).toContain("t('ragOverviewReady')");
   });
 
   it('Providers 탭은 현재 상태와 연결 목록 순서로 공통 workspace를 사용한다', () => {
@@ -1081,7 +987,8 @@ describe('설정 화면 리디자인 구조', () => {
     const verifySource = settingsSource.slice(verifyStart, verifyEnd);
     expect(verifySource).toContain('const persistVerification = async');
     expect(verifySource).toContain('getProviderConnectionSetupWarning(profile)');
-    expect(verifySource).toContain('profileState.embeddingSupported');
+    expect(verifySource).toContain('profileState.chatSupported');
+    expect(verifySource).not.toContain('profileState.embeddingSupported');
     expect(verifySource).toContain(
       'await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false })',
     );
@@ -1100,16 +1007,13 @@ describe('설정 화면 리디자인 구조', () => {
     expect(repopulateSource).not.toContain("refreshBus.emit('models'");
   });
 
-  it('RAG 상태 경고도 실제 임베딩 실행과 같은 usable provider 경계를 사용한다', () => {
-    const methodStart = settingsSource.indexOf('private getRagSetupWarning(): string | null');
-    const methodEnd = settingsSource.indexOf('\n  private diagnoseRAGInitFailure', methodStart);
-    const methodSource = settingsSource.slice(methodStart, methodEnd);
-
-    expect(methodStart).toBeGreaterThanOrEqual(0);
-    expect(methodSource).toContain('resolveProviderProfileState');
-    expect(methodSource).toContain('resolveUsableProviderModelRef');
-    expect(methodSource).toContain("profileState.tone === 'needs-url'");
-    expect(methodSource).toContain("profileState.tone === 'failed'");
+  it('RAG 상태 경고는 임베딩 provider 대신 lexical 준비 상태만 확인한다', () => {
+    expect(settingsSource).not.toContain('private getRagSetupWarning()');
+    expect(settingsSource).not.toContain('private diagnoseRAGInitFailure(');
+    expect(settingsSource).not.toContain('embeddingModelRef');
+    expect(settingsSource).toContain('private async getRagStatus()');
+    expect(settingsSource).toContain('this.plugin.getRagRuntimeState()');
+    expect(settingsSource).toContain('this.plugin.ensureRagRuntimeInitialized()');
   });
 
   it('펼친 Provider는 선택 헤더와 연결된 상세 문맥을 시각적으로 구분한다', () => {

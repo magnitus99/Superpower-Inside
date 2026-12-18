@@ -31,7 +31,8 @@ it('합성 제품도 실제 raw corpus와 Native literal API로 조사 포함 �
   let product, inventory, source;
   try {
     product = await runtime.createSyntheticProduct(qualityFixture.documents, ledger);
-    expect(product.host.documentCorpus.getSourceBodyHeaders).toBeTypeOf('function');
+    expect(product.host.lexicalIndexService.getRecords).toBeTypeOf('function');
+    expect(product.host.literalStore.deleteLiteralPages).toBeTypeOf('function');
     source = await runtime.collectIndexedSearchSource(product.host, '항구시험');
     inventory = await source.openLiteralInventory(['항구시험']);
     const summary = await inventory.getSummary();
@@ -50,7 +51,7 @@ it('96개 밖 literal 전용 단서도 실제 원문 심사와 dossier에 도달
   let product;
   try {
     product = await runtime.createSyntheticProduct(documents, ledger);
-    const reads = vi.spyOn(product.host.app.vault, 'readBinary');
+    const reads = vi.spyOn(product.host.app.vault, 'cachedRead');
     const { source, result } = await runtime.runProductCase(product.host, testCase, ledger);
     expect(source.discoveryCandidates.some((candidate) => candidate.path === target.path)).toBe(false);
     expect(source.reviewPaths).toHaveLength(96);
@@ -68,7 +69,7 @@ it('이미 발견한 문서의 literal 위치 힌트가 같은 필수정보의 �
   try {
     product = await runtime.createSyntheticProduct(qualityFixture.documents, ledger);
     const testCase = qualityFixture.cases.find((item) => item.id === 'multi-chunk-conditions');
-    const engine = product.host.ragEngine;
+    const engine = product.host;
     const original = engine.openLiteralInventory;
     engine.openLiteralInventory = undefined;
     const baseline = await runtime.runProductCase(product.host, testCase, ledger);

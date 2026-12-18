@@ -8,7 +8,7 @@ import { it } from 'vitest';
 const scripts = dirname(fileURLToPath(import.meta.url));
 const context = resolve(scripts, '../.thinkrail/context/_rust-scripts');
 const msvcArch = { x64: 'x86_64', arm64: 'aarch64', ia32: 'i686' }[process.arch];
-const toolchain = process.platform === 'win32' && msvcArch ? `1.100.0-${msvcArch}-pc-windows-msvc` : '1.100.0';
+const toolchain = process.platform === 'win32' && msvcArch ? `1.100.1-${msvcArch}-pc-windows-msvc` : '1.100.1';
 const cargoPrefix = ['run', toolchain, 'cargo'];
 
 it('Rust 및 bindgen 버전을 워크스페이스·CLI·CI에서 일치시킨다', async () => {
@@ -115,7 +115,7 @@ it('로컬 Rust 검사는 고정 도구·오프라인 플래그를 적용하고 
   for (const call of result.calls.slice(1)) {
     assert.equal(resolve(call.cwd), context);
     assert.equal(call.offline, 'true');
-    assert.equal(call.target, join(context, '.local/cache/rust/rustup-1.100.0'));
+    assert.equal(call.target, join(context, '.local/cache/rust/rustup-1.100.1'));
     assert.equal(call.toolchain, toolchain);
     assert.ok(call.path.startsWith(join(f.root, 'tool chain', 'bin')));
   }
@@ -168,7 +168,7 @@ it('보안 검사는 버전 불일치에서 중단하고, 별도 실행에서 �
   assert.match(mismatch.stderr, /1\.95\.0/u);
   assert.deepEqual(mismatch.calls, []);
 
-  f.put('rust-toolchain.toml', '[toolchain]\nchannel = "1.100.0"\n');
+  f.put('rust-toolchain.toml', '[toolchain]\nchannel = "1.100.1"\n');
   f.put('.local/generated/rag-wasm/rag_wasm.js', 'original');
   const result = f.execute({ FIXTURE_DRIFT: '1' });
   assert.equal(result.status, 1);
@@ -265,16 +265,4 @@ it('설치 후 버전 검사에 실패하면 해당 종료 코드를 보존하�
   assert.equal(result.status, 37, result.stderr);
   assert.deepEqual(commands, [install('wasm-bindgen-cli', '0.2.130'), [installed('wasm-bindgen'), '--version']]);
   assert.deepEqual(delays, []);
-});
-
-it('Ternlight 누락·checksum 불일치는 설치 출력에 쓰지 않는다', () => {
-  const f = fixture('copy-ternlight-assets');
-  const missing = f.execute();
-  assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /asset is missing/u);
-  f.put('node_modules/@ternlight/base/pkg-node/tern_engine_bg.wasm', 'synthetic');
-  const invalid = f.execute();
-  assert.equal(invalid.status, 1);
-  assert.match(invalid.stderr, /checksum mismatch: [0-9a-f]{64}/u);
-  assert.equal(existsSync(join(f.root, '.local')), false);
 });

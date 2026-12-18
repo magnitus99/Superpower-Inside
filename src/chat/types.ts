@@ -117,7 +117,7 @@ export interface SourceCitation {
 export interface ChatRetrievalRecord {
   query: string;
   status?: 'error';
-  diagnostics: import('../rag/retrieval-pipeline').RetrievalProviderDiagnostic[];
+  diagnostics: import('../rag/retrieval-diagnostics').RetrievalProviderDiagnostic[];
   results: {
     filePath: string;
     line?: number;

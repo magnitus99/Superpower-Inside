@@ -3,49 +3,29 @@ import { connectTestGemini } from '../test/gemini';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '../i18n';
 import type { ProviderConfig } from '../settings';
-import type { TernlightRuntimeOptions } from './ternlight-runtime';
 import {
   fetchProviderModels,
   fetchProviderModelsForStrategy,
   fetchOllamaModelInfo,
   fetchAnthropicModelInfo,
   normalizeOpenAICompatibleBaseUrl,
-  testEmbeddingGeneration,
-  testEmbeddingGenerationForStrategy,
   testProviderGeneration,
   testProviderGenerationForStrategy,
-  validateEmbeddingConnection,
   validateProviderConnection,
 } from './validation';
 
 const requestUrlMock = vi.hoisted(() => vi.fn());
-const ternlightEmbedMock = vi.hoisted(() => vi.fn());
-const gemmaMocks = vi.hoisted(() => ({ embed: vi.fn(), close: vi.fn() }));
 
 vi.mock('obsidian', () => ({
   requestUrl: requestUrlMock,
 }));
 
-vi.mock('./embedding', () => ({
-  TernlightEmbeddingProvider: class {
-    embed = ternlightEmbedMock;
-  },
-  EmbeddingGemmaProvider: class {
-    embed = gemmaMocks.embed;
-    close = gemmaMocks.close;
-  },
-}));
 
 const baseConfig: ProviderConfig = {
   apiKey: 'stored-key',
   models: [],
   enabled: true,
 };
-const ternlightRuntime = {
-  app: {} as TernlightRuntimeOptions['app'],
-  pluginId: 'test-plugin',
-  pluginVersion: 'test-version',
-} satisfies TernlightRuntimeOptions;
 
 describe('provider validation', () => {
   it('Claude 상세 조회는 선택 ID와 인증 헤더를 보내고 다른 ID의 한도를 거부한다', async () => {
@@ -179,14 +159,10 @@ describe('provider validation', () => {
     expect(
       await testProviderGenerationForStrategy('openAIChatGPT', baseConfig, 'selected-model'),
     ).toMatchObject({ valid: true });
-    expect(
-      await testEmbeddingGenerationForStrategy('openAIChatGPT', 'selected-model', baseConfig),
-    ).toMatchObject({ valid: false });
     expect(requestUrlMock).toHaveBeenCalledTimes(2);
   });
   beforeEach(() => {
     requestUrlMock.mockReset();
-    ternlightEmbedMock.mockReset();
     setLanguage('ko');
   });
 
@@ -317,65 +293,6 @@ describe('provider validation', () => {
     );
   });
 
-  it('Ollama Local 임베딩 연결 테스트는 태그 목록만 조회하고 임베딩을 생성하지 않는다', async () => {
-    requestUrlMock.mockResolvedValueOnce({
-      status: 200,
-      json: { models: [{ name: 'local-embedding-model' }] },
-      text: '',
-    });
-
-    const result = await validateEmbeddingConnection('ollama', 'local-embedding-model', baseConfig);
-
-    expect(result.valid).toBe(true);
-    expect(requestUrlMock).toHaveBeenCalledTimes(1);
-    expect(requestUrlMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        url: 'http://localhost:11434/api/tags',
-        method: 'GET',
-        headers: {},
-        throw: false,
-      }),
-    );
-  });
-
-  it('Ollama Local embedding validation uses the configured Base URL', async () => {
-    requestUrlMock
-      .mockResolvedValueOnce({
-        status: 200,
-        json: { models: [{ name: 'local-embedding-model' }] },
-        text: '',
-      })
-      .mockResolvedValueOnce({
-        status: 200,
-        json: { embeddings: [[0.1, 0.2]] },
-        text: '',
-      });
-    const config = {
-      ...baseConfig,
-      baseUrl: 'http://127.0.0.1:11555/api',
-    };
-
-    await expect(
-      validateEmbeddingConnection('ollama', 'local-embedding-model', config),
-    ).resolves.toEqual(expect.objectContaining({ valid: true }));
-    await expect(
-      testEmbeddingGeneration('ollama', 'local-embedding-model', config),
-    ).resolves.toEqual(expect.objectContaining({ valid: true }));
-
-    expect(requestUrlMock).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        url: 'http://127.0.0.1:11555/api/tags',
-      }),
-    );
-    expect(requestUrlMock).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        url: 'http://127.0.0.1:11555/api/embed',
-      }),
-    );
-  });
-
   it('OpenAI-compatible profile strategy fetches models from the configured base URL', async () => {
     requestUrlMock.mockResolvedValueOnce({
       status: 200,
@@ -398,80 +315,6 @@ describe('provider validation', () => {
         throw: false,
       }),
     );
-  });
-
-  it('embedding validation fails before network calls for unsupported profile strategies', async () => {
-    const result = await testEmbeddingGenerationForStrategy('claude', 'claude-sonnet', baseConfig);
-
-    expect(result.valid).toBe(false);
-    expect(result.error).toBe('이 프로바이더 연결은 임베딩을 지원하지 않습니다.');
-    expect(requestUrlMock).not.toHaveBeenCalled();
-  });
-
-  it('검증 오류는 현재 UI 언어에 맞춰 다시 계산한다', async () => {
-    const korean = await fetchProviderModelsForStrategy('ternlight', baseConfig);
-
-    setLanguage('en');
-    const english = await fetchProviderModelsForStrategy('ternlight', baseConfig);
-
-    expect(korean.error).toBe('Ternlight는 임베딩만 지원합니다.');
-    expect(english.error).toBe('Ternlight supports embeddings only.');
-  });
-
-  it('잘못된 임베딩 응답을 현재 UI 언어로 설명한다', async () => {
-    requestUrlMock.mockResolvedValueOnce({
-      status: 200,
-      json: { data: [] },
-      text: '',
-    });
-
-    const result = await testEmbeddingGeneration('openai', 'text-embedding-3-small', baseConfig);
-
-    expect(result).toMatchObject({
-      valid: false,
-      error: '프로바이더가 올바르지 않은 임베딩 응답을 반환했습니다.',
-    });
-  });
-
-  it('Ternlight 모델과 runtime 검증 오류를 현재 UI 언어로 설명한다', async () => {
-    const unknownModel = await validateEmbeddingConnection(
-      'ternlight',
-      'unknown-model',
-      baseConfig,
-    );
-    const unavailable = await testEmbeddingGenerationForStrategy(
-      'ternlight',
-      'ternlight-base',
-      baseConfig,
-    );
-
-    expect(unknownModel.error).toBe('알 수 없는 Ternlight 모델입니다: unknown-model');
-    expect(unavailable.error).toBe('Ternlight 임베딩 엔진을 사용할 수 없습니다.');
-  });
-
-  it('Ternlight 벡터 차원 오류에 실제 차원을 포함한다', async () => {
-    ternlightEmbedMock.mockResolvedValueOnce([0.1, 0.2, 0.3]);
-
-    const result = await testEmbeddingGenerationForStrategy(
-      'ternlight',
-      'ternlight-base',
-      baseConfig,
-      ternlightRuntime,
-    );
-
-    expect(result.error).toBe('Ternlight가 올바르지 않은 임베딩 벡터를 반환했습니다: 3차원');
-  });
-
-  it('EmbeddingGemma의 768차원 검증 뒤 검사용 작업자를 정리한다', async () => {
-    gemmaMocks.embed.mockResolvedValueOnce(Array.from({ length: 768 }, () => 0.1));
-    const result = await testEmbeddingGenerationForStrategy(
-      'ternlight',
-      'embeddinggemma-300m',
-      baseConfig,
-      ternlightRuntime,
-    );
-    expect(result).toMatchObject({ valid: true, models: ['embeddinggemma-300m'] });
-    expect(gemmaMocks.close).toHaveBeenCalled();
   });
 
   it('Custom OpenAI 호환 모델 검색 URL을 /v1/models로 정규화한다', async () => {
@@ -552,100 +395,6 @@ describe('provider validation', () => {
         headers: {
           'Content-Type': 'application/json',
         },
-      }),
-    );
-  });
-
-  it('OpenAI 임베딩 연결 테스트는 모델 목록만 조회하고 /embeddings에 input을 보내지 않는다', async () => {
-    requestUrlMock.mockResolvedValueOnce({
-      status: 200,
-      json: { data: [{ id: 'text-embedding-3-small' }, { id: 'gpt-4o-mini' }] },
-      text: '',
-    });
-
-    const result = await validateEmbeddingConnection(
-      'openai',
-      'text-embedding-3-small',
-      baseConfig,
-    );
-
-    expect(result.valid).toBe(true);
-    expect(result.models).toEqual(['gpt-4o-mini', 'text-embedding-3-small']);
-    expect(requestUrlMock).toHaveBeenCalledTimes(1);
-    expect(requestUrlMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        url: 'https://api.openai.com/v1/models',
-        method: 'GET',
-        throw: false,
-      }),
-    );
-  });
-
-  it('Custom OpenAI-compatible 임베딩 생성 테스트는 custom base URL의 embeddings endpoint를 호출한다', async () => {
-    requestUrlMock.mockResolvedValueOnce({
-      status: 200,
-      json: { data: [{ embedding: [0.3, 0.4] }] },
-      text: '',
-    });
-
-    const result = await testEmbeddingGeneration('customOpenAI:local', 'custom-embedding', {
-      ...baseConfig,
-      id: 'local',
-      name: 'Local',
-      baseUrl: 'http://localhost:1234/v1',
-    });
-
-    expect(result.valid).toBe(true);
-    expect(requestUrlMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        url: 'http://localhost:1234/v1/embeddings',
-        method: 'POST',
-        body: JSON.stringify({ input: 'test', model: 'custom-embedding' }),
-        throw: false,
-      }),
-    );
-  });
-
-  it('Custom OpenAI-compatible 임베딩 생성 테스트는 API 키가 비어 있으면 Authorization 헤더를 생략한다', async () => {
-    requestUrlMock.mockResolvedValueOnce({
-      status: 200,
-      json: { data: [{ embedding: [0.3, 0.4] }] },
-      text: '',
-    });
-
-    await testEmbeddingGeneration('customOpenAI:local', 'custom-embedding', {
-      ...baseConfig,
-      id: 'local',
-      name: 'Local',
-      apiKey: '',
-      baseUrl: 'http://localhost:1234/v1',
-    });
-
-    expect(requestUrlMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      }),
-    );
-  });
-
-  it('임베딩 생성 테스트만 /embeddings endpoint를 호출한다', async () => {
-    requestUrlMock.mockResolvedValueOnce({
-      status: 200,
-      json: { data: [{ embedding: [0.1, 0.2] }] },
-      text: '',
-    });
-
-    const result = await testEmbeddingGeneration('openai', 'text-embedding-3-small', baseConfig);
-
-    expect(result.valid).toBe(true);
-    expect(requestUrlMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        url: 'https://api.openai.com/v1/embeddings',
-        method: 'POST',
-        body: JSON.stringify({ input: 'test', model: 'text-embedding-3-small' }),
-        throw: false,
       }),
     );
   });

@@ -1,166 +1,63 @@
 /* tslint:disable */
 
 /**
- * JS wrapper가 재사용할 수 있는 BM25 runtime index.
+ * passage 단위 lexical 색인입니다.
  */
-export class Bm25RuntimeIndex {
+export class LexicalVaultIndex {
     free(): void;
     [Symbol.dispose](): void;
     /**
-     * document 하나를 runtime index에 추가하거나 교체한다.
-     */
-    add_document(doc_id: string, text: string, source_path: string, tokenizer_version: number): void;
-    /**
-     * 선택 필드 JSON과 함께 document 하나를 추가하거나 교체한다. 추가하면 1, 거부하면 0이다.
+     * 텍스트 한 파일을 passage로 나눠 추가·교체하고 준비된 binary를 반환한다.
      *
-     * `fields_json`은 `{"title":"...","headings":["..."],"path":"...","tags":["..."]}` 형식이다.
-     * 빈 문자열이면 선택 필드 없이 `sourcePath`만 경로 필드로 색인한다.
+     * 실패하면 빈 vector를 반환하고 색인을 바꾸지 않는다.
      */
-    add_document_fields_json(doc_id: string, text: string, source_path: string, fields_json: string, tokenizer_version: number): number;
+    add_file_text_json(path: string, text: string, metadata_json: string, max_passage_chars: number): Uint8Array;
     /**
-     * bounded JSON 문서 batch를 한 번의 bridge 호출로 검증하고 추가한다.
-     */
-    add_documents_json(documents_json: string, tokenizer_version: number, known_unique: boolean): number;
-    /**
-     * 중복이 없다고 보장된 document 하나를 runtime index에 추가한다.
-     */
-    add_new_document(doc_id: string, text: string, source_path: string, tokenizer_version: number): void;
-    /**
-     * 질의와 일치한 문서별 발생 횟수를 JSON 문자열로 반환한다.
+     * 준비된 파일 binary를 검증해 추가·교체한다.
      *
-     * 점수·순위가 아니라 집계 인벤토리용 수치다. 상위 `limit`개 source path만
-     * 직렬화하고 총계는 전체 일치 기준을 유지한다.
+     * 검증 실패 시 `false`를 반환하고 색인을 바꾸지 않는다.
      */
-    aggregate_json(query: string, limit: number): string;
+    add_prepared_file_bytes(bytes: Uint8Array | number[]): boolean;
     /**
-     * 허용 경로를 목록 절단 전 적용해 범위 내 총계만 반환합니다.
-     */
-    aggregate_scoped_json(query: string, limit: number, paths_json: string): string;
-    /**
-     * Apply one binary page without tokenizing. Discard the candidate runtime on failure.
-     */
-    apply_posting_page(page: Uint8Array | number[]): boolean;
-    /**
-     * 여러 facet 질의의 검색·집계를 한 번의 bridge 호출로 반환합니다.
+     * 현재 live 색인 상태를 압축 스냅샷 binary로 내보낸다.
      *
-     * 입력은 `{"queries":[{"query":"…","limit":N}],
-     * "aggregates":[{"query":"…","limit":N}],"allowedPaths":[…]?}`이며,
-     * 출력은 `{"queries":[{"hits":[…] }],"aggregates":[…]}`입니다.
-     * `allowedPaths`는 batch 전체에 한 번만 적용합니다. aggregate 항목 안의
-     * `allowedPaths`는 조용히 무시하지 않고 입력 오류로 처리합니다.
-     * 검색은 점수 내림차순으로 정렬한 뒤 source path별 첫 hit만 남기고
-     * rank는 허용 청크 score 목록의 1 기반 순위입니다.
+     * 실패하면 빈 vector를 반환한다.
      */
-    batch_search_and_aggregate_json(input_json: string): string;
+    export_snapshot_bytes(): Uint8Array;
     /**
-     * Seal the validated ordered checkpoint base before applying a delta or serving a query.
+     * 압축 스냅샷 binary를 검증해 색인 상태를 통째로 교체한다.
+     *
+     * 실패하면 `false`를 반환하고 색인을 바꾸지 않는다.
      */
-    finish_posting_import(expected: number): boolean;
+    import_snapshot_bytes(bytes: Uint8Array | number[]): boolean;
     /**
-     * legacy 또는 compact JSON payload에서 runtime index를 만든다.
-     */
-    static from_json(payload: string, fallback_tokenizer_version: number): Bm25RuntimeIndex;
-    /**
-     * document가 하나 이상 있는지 반환한다.
-     */
-    is_ready(): boolean;
-    /**
-     * tokenizer contract version이 최신인지 반환한다.
-     */
-    is_tokenizer_current(tokenizer_version: number): boolean;
-    /**
-     * 빈 BM25 runtime index를 만든다.
+     * 빈 lexical 색인을 만든다.
      */
     constructor(tokenizer_version: number);
     /**
-     * Export one bounded binary posting page. Empty means EOF, one byte means unsupported.
+     * 색인 상태를 바꾸지 않고 파일 본문을 prepared binary로 준비한다.
      */
-    next_posting_page(reset: boolean): Uint8Array;
+    prepare_file_bytes(path: string, text: string, metadata_json: string, max_passage_chars: number): Uint8Array;
     /**
-     * 위치·필드 색인 상태를 JSON 문자열로 반환한다.
-     *
-     * `positionedDocs`가 `totalDocs`보다 작으면 legacy snapshot처럼 위치 정보가 없는 문서가
-     * 섞여 있다는 뜻이다. 구문·근접·필드 질의는 그 문서를 검증 대상에서 제외하므로, 이 값이
-     * 다르면 원문으로 다시 색인해야 위치 기반 질의의 재현율이 회복된다.
+     * 지정한 경로의 live 파일을 제거한다. live가 아니면 `false`입니다.
      */
-    position_index_status_json(): string;
+    remove_source(path: string): boolean;
     /**
-     * document 하나를 runtime index에서 제거한다.
+     * 검색 요청 `JSON`을 실행하고 응답 `JSON`을 반환한다. 요청이 잘못되면 빈 문자열입니다.
      */
-    remove_document(doc_id: string, tokenizer_version: number): void;
+    search_json(request_json: string): string;
     /**
-     * source path에 속한 document들을 runtime index에서 제거한다.
-     */
-    remove_source(source_path: string, tokenizer_version: number): void;
-    /**
-     * 질의문(구문·근접·필드·prefix 포함) score 목록을 JSON 문자열로 반환한다.
-     *
-     * 평문 term 질의는 기존 BM25 점수·순서 계약을 그대로 유지한다.
-     */
-    search_json(query: string): string;
-    /**
-     * 개별 fallback도 batch와 같은 scoped 대표 경로를 반환합니다.
-     * batch의 입력 크기 제한은 적용하지 않으며 빈 배열 범위는 어느 경로도 허용하지 않습니다.
-     */
-    search_representatives_json(query: string, limit: number, paths_json: string): string;
-    /**
-     * 질의문(구문·근접·필드·prefix 포함) 상위 score 목록만 JSON 문자열로 반환한다.
-     */
-    search_top_json(query: string, limit: number): string;
-    /**
-     * 확장 사다리 결과를 JSON으로 직렬화한다.
-     *
-     * `{"step":0,"required":3,"clauseCount":3,"hits":[{"docId":"…","score":1.0}]}` 형태다.
-     */
-    search_top_relaxed_json(query: string, limit: number): string;
-    /**
-     * doc id에 대응되는 source path를 반환한다. 없으면 빈 문자열이다.
-     */
-    source_path_for_doc(doc_id: string): string;
-    /**
-     * compact v3 JSON payload로 직렬화한다.
-     */
-    to_json(): string;
-    /**
-     * Returns the complete compact snapshot, or an empty string if it exceeds the UTF-8 cap.
-     */
-    to_json_bounded(max_bytes: number): string;
-    /**
-     * tokenizer contract version을 반환한다.
+     * tokenizer 계약 version을 반환한다.
      */
     tokenizer_version(): number;
     /**
-     * indexed document 수를 반환한다.
+     * live 문서 수를 반환한다.
      */
-    total_docs(): number;
-}
-
-/**
- * JS wrapper가 재사용할 수 있는 IVF ANN runtime index.
- */
-export class IvfRuntimeIndex {
-    free(): void;
-    [Symbol.dispose](): void;
+    total_documents(): number;
     /**
-     * cluster count를 반환한다.
+     * live passage 수를 반환한다.
      */
-    cluster_count(): number;
-    /**
-     * vector dimension을 반환한다.
-     */
-    dimensions(): number;
-    /**
-     * flattened row-major vector matrix로 IVF runtime index를 만든다.
-     */
-    constructor(vectors: Float32Array | number[], dimensions: number, requested_cluster_count: number, iterations: number);
-    /**
-     * centroid probe와 candidate scoring을 Rust 내부에서 수행해 top-k row index/score pair를 반환한다.
-     */
-    query(query: Float32Array | number[], top_k: number, probe_count: number): Float64Array;
-    /**
-     * original row count를 반환한다.
-     */
-    row_count(): number;
+    total_passages(): number;
 }
 
 /**
@@ -212,34 +109,6 @@ export class LiteralSourceScanner {
 }
 
 /**
- * JS wrapper가 재사용할 수 있는 normalized vector runtime index.
- */
-export class VectorRuntimeIndex {
-    free(): void;
-    [Symbol.dispose](): void;
-    /**
-     * vector dimension을 반환한다.
-     */
-    dimensions(): number;
-    /**
-     * flattened row-major vector matrix로 runtime index를 만든다.
-     */
-    constructor(vectors: Float32Array | number[], dimensions: number);
-    /**
-     * 모든 valid row에서 top-k row index/score pair를 반환한다.
-     */
-    rank_top_k(query: Float32Array | number[], top_k: number): Float64Array;
-    /**
-     * 지정된 row index 후보 안에서 top-k row index/score pair를 반환한다.
-     */
-    rank_top_k_filtered(query: Float32Array | number[], row_indices: Uint32Array | number[], top_k: number): Float64Array;
-    /**
-     * original row count를 반환한다.
-     */
-    row_count(): number;
-}
-
-/**
  * JSON 본문 복사 없이 UTF-8 버퍼를 워커에 전달하는 XLSX 추출 결과입니다.
  */
 export class XlsxSourceText {
@@ -268,26 +137,6 @@ export class XlsxSourceText {
 }
 
 /**
- * retrieval source score/rank를 source-aware RAG relevance 계산 입력으로 요약한다.
- */
-export function analyze_retrieval_sources(source_codes: Uint8Array | number[], source_scores: Float64Array | number[], source_ranks: Float64Array | number[]): Float64Array;
-
-/**
- * flattened vector matrix의 각 row를 가장 가까운 centroid index로 배정한다.
- */
-export function assign_vector_clusters(vectors: Float64Array | number[], centroids: Float64Array | number[], dimensions: number): Float64Array;
-
-/**
- * flattened posting list에서 `BM25` doc index와 score 쌍을 계산한다.
- */
-export function bm25_score_pairs(term_offsets: Uint32Array | number[], doc_indices: Uint32Array | number[], term_frequencies: Float64Array | number[], doc_lengths: Float64Array | number[], total_docs: number, avg_doc_length: number): Float64Array;
-
-/**
- * flattened vector matrix에서 `IVF ANN` 초기 centroid matrix를 계산한다.
- */
-export function build_initial_centroids(vectors: Float64Array | number[], dimensions: number, requested_cluster_count: number): Float64Array;
-
-/**
  * Markdown을 heading/code block/paragraph 경계 기준으로 chunk JSON으로 만든다.
  */
 export function chunk_markdown_json(content: string, max_chunk_size: number, overlap_chars: number): string;
@@ -303,19 +152,9 @@ export function chunk_plain_text_json(content: string, max_chunk_size: number, o
 export function classify_mcp_tool_error_json(raw_msg: string): string;
 
 /**
- * 후보 reason 목록을 인덱스 순서로 중복 제거해 반환한다.
- */
-export function collect_candidate_reasons(candidate_reasons_json: string, candidate_indexes_json: string): string;
-
-/**
  * `TypeScript` 호스트에 노출할 `Rust` 코어 버전을 반환한다.
  */
 export function core_version(): string;
-
-/**
- * `WASM` 호출용 cosine similarity. invalid vector는 `NaN`으로 반환한다.
- */
-export function cosine_similarity_or_nan(left: Float64Array | number[], right: Float64Array | number[]): number;
 
 /**
  * 파일 확장자 목록 기준 카운트를 계산한다.
@@ -336,11 +175,6 @@ export function create_content_hash(content: string): string;
  * context source preview를 만든다.
  */
 export function create_context_preview(text: string): string;
-
-/**
- * 벡터 entry snapshot 배열 fingerprint를 생성한다.
- */
-export function create_entries_fingerprint(entry_ids_json: string, content_hashes_json: string, indexed_ats_json: string, vector_lengths_json: string): string;
 
 /**
  * Creates a collision-resistant deterministic key for one namespaced `IndexedDB` record.
@@ -368,11 +202,6 @@ export function derive_native_tool_coverage_receipt_json(results_json: string): 
  * codes and conservative `false` decisions.
  */
 export function derive_research_coverage_receipt_json(input_json: string): string;
-
-/**
- * 검색 질의와 문서에 공식 `EmbeddingGemma` 접두사를 적용한다.
- */
-export function embedding_gemma_inputs_json(texts_json: string, kind: string): string | undefined;
 
 /**
  * 확장자에 맞는 추출기를 실행하고 결과를 JSON으로 반환합니다.
@@ -463,11 +292,6 @@ export function is_rag_frontmatter_excluded_json(frontmatter_json: string): bool
 export function is_recommendable_exclude_extension_json(extension: string): boolean;
 
 /**
- * RAG 후보가 최종 context 후보로 유지될 만큼 관련 있는지 판단한다.
- */
-export function is_relevant_result(config: Float64Array | number[], source_codes: Uint8Array | number[]): boolean;
-
-/**
  * 명시 폴더의 개념 비교와 종합은 인용문 한 곳을 찾는 요청과 구분한다.
  */
 export function is_scoped_vault_research_intent(question: string): boolean;
@@ -481,11 +305,6 @@ export function is_valid_settings_folder(input: string): boolean;
  * Detects explicit requests that require whole-vault coverage instead of top-k retrieval.
  */
 export function is_whole_vault_research_intent(question: string): boolean;
-
-/**
- * 다운로드 응답의 HTTP 상태, 구간과 길이가 요청과 일치하는지 검사한다.
- */
-export function local_model_range_matches(start: number, end: number, total: number, status: number, length: number, content_range: string): boolean;
 
 /**
  * 여러 배치 계획을 배치 내부 순위 `RRF`·`path` stable 순으로 병합합니다.
@@ -563,41 +382,6 @@ export function plan_agentic_tool_turn_json(input_json: string): string;
 export function plan_assistant_response_classification_json(content: string, reasoning: string): string;
 
 /**
- * BM25 hit, id lookup entry, file-path lookup entry를 최종 candidate plan으로 해석한다.
- */
-export function plan_bm25_candidate_resolution_json(hits_json: string, found_entries_json: string, path_entries_json: string, candidate_limit: number, max_score: number): string;
-
-/**
- * BM25 score hit 목록을 score 순서로 제한하고 lookup plan을 JSON으로 반환한다.
- */
-export function plan_bm25_hit_lookup_json(hits_json: string, candidate_limit: number, lookup_multiplier: number): string;
-
-/**
- * BM25 index에 문서 하나를 추가/교체한 새 index JSON plan을 만든다.
- */
-export function plan_bm25_index_add_document_json(index_json: string, doc_id: string, text: string, source_path: string, tokenizer_version: number): string;
-
-/**
- * BM25 index에서 문서 하나를 제거한 새 index JSON plan을 만든다.
- */
-export function plan_bm25_index_remove_document_json(index_json: string, doc_id: string, tokenizer_version: number): string;
-
-/**
- * BM25 index에서 source path에 속한 문서를 제거한 새 index JSON plan을 만든다.
- */
-export function plan_bm25_index_remove_source_json(index_json: string, source_path: string, tokenizer_version: number): string;
-
-/**
- * BM25 index와 raw query에서 doc score JSON plan을 만든다.
- */
-export function plan_bm25_search_json(index_json: string, query: string): string;
-
-/**
- * BM25 hit 중 id lookup에서 발견되지 않은 source file path 목록을 JSON으로 반환한다.
- */
-export function plan_bm25_source_lookups_json(hits_json: string, found_entry_ids_json: string): string;
-
-/**
  * Chat context mention type별 index와 auto-RAG policy를 계산한다.
  */
 export function plan_chat_context_mentions_json(mention_types_json: string): string;
@@ -667,26 +451,6 @@ export function plan_context_budget_append_json(remaining_chars: number, text: s
 export function plan_context_sources_json(results_json: string, verifications_json: string, first_index: number, prefix: string): string;
 
 /**
- * Query result 후보의 source path/heading 문자열을 포함해 MMR diversity index plan을 만든다.
- */
-export function plan_diverse_result_indices_json(candidates_json: string, top_k: number): string;
-
-/**
- * 동일 문자열을 재사용하도록 글자수순 입력, 원순서 복원과 누적 처리 수를 반환한다.
- */
-export function plan_embedding_inputs_json(texts_json: string): string | undefined;
-
-/**
- * 청크가 없는 파일도 완료 상태로 유지할 file index record JSON plan을 만든다.
- */
-export function plan_empty_file_index_record_json(entry_json: string, updated: number): string;
-
-/**
- * evidence score 목록을 max-score, first-seen tie 순서로 candidate order plan으로 만든다.
- */
-export function plan_evidence_candidate_order_json(scores_json: string, available_evidence_ids_json: string): string;
-
-/**
  * 원문 수집의 다음 읽기 전용 호출을 결정합니다.
  */
 export function plan_evidence_collection_json(input: string): string;
@@ -695,11 +459,6 @@ export function plan_evidence_collection_json(input: string): string;
  * 설정의 제외 경로 항목 하나에 대한 팝오버 메타데이터를 계산한다.
  */
 export function plan_exclude_path_metadata_json(input_json: string): string;
-
-/**
- * vector entry metadata snapshot에서 file index record JSON plan을 만든다.
- */
-export function plan_file_index_records_json(entries_json: string, updated: number): string;
 
 /**
  * 확장 query keyword가 많이 나타나는 folder file sample index를 관련도 순으로 고른다.
@@ -789,16 +548,6 @@ export function plan_local_rag_admission_json(input_json: string): string;
  * MCP server 후보 순서를 Rust에서 계산한다.
  */
 export function plan_mcp_server_candidates_json(preferred_server_names_json: string, enabled_server_names_json: string, connection_statuses_json: string): string;
-
-/**
- * retrieval provider 후보를 entry별로 병합할 numeric plan을 계산한다.
- */
-export function plan_merged_retrieval_candidates(entry_indices: Uint32Array | number[], source_codes: Uint8Array | number[], source_scores: Float64Array | number[], source_ranks: Float64Array | number[]): Float64Array;
-
-/**
- * retrieval provider 후보를 `entry id`별로 병합할 numeric plan을 계산한다.
- */
-export function plan_merged_retrieval_candidates_by_entry_id(entry_ids_json: string, source_codes: Uint8Array | number[], source_scores: Float64Array | number[], source_ranks: Float64Array | number[]): Float64Array;
 
 /**
  * 토크나이저가 공개되지 않은 모델은 UTF-8 바이트를 보수적인 입력 토큰 상한으로 사용한다.
@@ -902,9 +651,12 @@ export function plan_provider_quota_json(input_json: string): string;
 export function plan_provider_verification_reset_json(models_json: string): string;
 
 /**
- * RAG query result score row를 `JSON` plan으로 계산한다.
+ * 모델이 제안한 facet별 질의 확장을 검증·상한 적용해 정규화한다.
+ *
+ * `facet_ids_json`은 로컬 검색 계획의 facet ID 배열(최대 3개), `response_json`은
+ * 모델 응답 JSON 문자열이다. 허용된 facet과 제한 안의 용어만 반환하며 실패 시 빈 문자열이다.
  */
-export function plan_query_result_score_json(input_json: string): string;
+export function plan_query_expansion_json(facet_ids_json: string, response_json: string): string;
 
 /**
  * Selects the files eligible for quiet recovery and one bounded smallest/oldest-first batch.
@@ -973,21 +725,6 @@ export function plan_reference_file_indices_json(source_path: string, file_paths
  * Plans blocked tool calls after canonicalizing JSON argument object key order.
  */
 export function plan_repeated_tool_call_indices_json(history_json: string, candidates_json: string, max_repeats: number, max_native_search_calls: number): string;
-
-/**
- * LLM reranker provider에 넘길 system/user message content를 JSON으로 계획한다.
- */
-export function plan_rerank_messages_json(question: string, candidates_json: string, max_text_chars: number): string;
-
-/**
- * LLM reranker raw 응답에서 허용된 ranked id 목록만 JSON으로 반환한다.
- */
-export function plan_rerank_response_json(raw_response: string, allowed_ids_json: string): string;
-
-/**
- * RAG reranker ranked id 목록을 전체 result index 순서 plan으로 변환한다.
- */
-export function plan_rerank_result_order_json(result_ids_json: string, ranked_ids_json: string): string;
 
 /**
  * Validates answer-wide coverage claims against a derived coverage receipt.
@@ -1090,16 +827,6 @@ export function plan_source_validation_warnings_json(references_json: string, ve
 export function plan_stale_index_source_paths_json(indexed_paths_json: string, valid_paths_json: string, max_deletions: number): string;
 
 /**
- * structural retrieval에서 같은 heading 주변 entry index plan을 JSON으로 반환한다.
- */
-export function plan_structural_heading_neighbors_json(seeds_json: string, entries_json: string, headings_json: string): string;
-
-/**
- * structural retrieval에서 link/backlink target path plan을 JSON으로 반환한다.
- */
-export function plan_structural_linked_paths_json(seed_paths_json: string, edges_json: string): string;
-
-/**
  * 호스트 메타데이터로 자동완성과 정확한 태그·하위 태그 파일 범위를 계산한다.
  */
 export function plan_tag_mentions_json(file_tags_json: string, query: string, max_files: number): string;
@@ -1135,51 +862,6 @@ export function plan_vault_link_fallback_index_json(fallback_basename: string, b
 export function plan_vault_query_expansion_json(question: string, response: string): string;
 
 /**
- * Plans stale file-index paths from a bounded host page.
- */
-export function plan_vector_file_index_batch_json(records_json: string, embedding_provider: string, embedding_model: string, max_deletions: number): string;
-
-/**
- * Plans stale vector ids from a bounded metadata-only host page.
- */
-export function plan_vector_record_batch_json(records_json: string, embedding_provider: string, embedding_model: string, expected_dimension: number, max_deletions: number): string;
-
-/**
- * 파일 경계에 맞는 벡터 검색 범위의 인덱스를 선택한다.
- */
-export function plan_vector_scope_indices_json(paths_json: string, prefixes_json: string): string;
-
-/**
- * vector store add mutation plan을 `JSON` 문자열로 만든다.
- */
-export function plan_vector_store_add_json(existing_ids_json: string, incoming_ids_json: string): string;
-
-/**
- * vector store file-path lookup index plan을 `JSON` 문자열로 만든다.
- */
-export function plan_vector_store_lookup_by_file_paths_json(entry_file_paths_json: string, requested_file_paths_json: string): string;
-
-/**
- * vector store id lookup index plan을 `JSON` 문자열로 만든다.
- */
-export function plan_vector_store_lookup_by_ids_json(entry_ids_json: string, requested_ids_json: string): string;
-
-/**
- * vector store file removal mutation plan을 `JSON` 문자열로 만든다.
- */
-export function plan_vector_store_remove_file_json(existing_file_paths_json: string, file_path: string): string;
-
-/**
- * vector store file replacement mutation plan을 `JSON` 문자열로 만든다.
- */
-export function plan_vector_store_replace_file_json(existing_file_paths_json: string, file_path: string, incoming_count: number): string;
-
-/**
- * vector store stats와 indexed file path plan을 `JSON` 문자열로 만든다.
- */
-export function plan_vector_store_stats_json(file_paths_json: string, now: number): string;
-
-/**
  * 실제 바이너리는 평문 64MiB 한도를 적용하기 전에 구조 추출기로 보냅니다.
  * PDF의 입력은 worker가 소유한 같은 buffer를 PDF worker에 이동해야 합니다.
  */
@@ -1196,29 +878,9 @@ export function prepare_source_text_json(extension: string, source_json: string,
 export function rag_automatic_recovery_delay_ms(attempt: number): number;
 
 /**
- * flattened vector matrix에서 top-k row index와 score 쌍을 반환한다.
- */
-export function rank_top_k_pairs(query: Float64Array | number[], vectors: Float64Array | number[], dimensions: number, top_k: number): Float64Array;
-
-/**
- * exact top-k와 approximate top-k index 목록으로 recall@k를 계산한다.
- */
-export function recall_at_k(exact_indices: Uint32Array | number[], approximate_indices: Uint32Array | number[], top_k: number): number;
-
-/**
- * flattened vector matrix와 cluster assignment로 centroid matrix를 다시 계산한다.
- */
-export function recompute_centroids(vectors: Float64Array | number[], assignments: Uint32Array | number[], previous_centroids: Float64Array | number[], dimensions: number): Float64Array;
-
-/**
  * 모든 답변 문단을 검토에서 채택한 실제 출처에 연결한 뒤 Markdown을 만듭니다.
  */
 export function render_indexed_review_answer_json(source_ids: string, response: string): string;
-
-/**
- * retrieval source rank map에서 RRF score를 계산한다.
- */
-export function rrf_score_or_nan(source_codes: Uint8Array | number[], ranks: Float64Array | number[], bm25_weight: number): number;
 
 /**
  * 검색 가능한 경로를 반환하되 발견·검토·원문 검증 완료로 승격하지 않습니다.
@@ -1231,20 +893,10 @@ export function scope_indexed_discovery_json(input: string): string;
 export function score_indexed_review_segments_json(input: string): string;
 
 /**
- * Query result 후보에서 기존 `TypeScript` MMR diversity selection과 같은 index를 고른다.
- */
-export function select_diverse_indices(scores: Float64Array | number[], vectors: Float64Array | number[], dimensions: number, source_keys: Uint32Array | number[], heading_keys: Uint32Array | number[], top_k: number): Float64Array;
-
-/**
  * Context7 검색에서 이름이 일치하는 단일 문서 ID만 선택한다.
  * 동명이거나 모호한 후보는 임의로 첫 결과를 선택하지 않는다.
  */
 export function select_plugin_context7_library_id(plugin_json: string, result_json: string): string;
-
-/**
- * RAG 후보 score 목록에서 최종 relevance gate를 통과한 원본 result index를 score 내림차순으로 반환한다.
- */
-export function select_relevant_result_indices(config: Float64Array | number[], source_offsets: Uint32Array | number[], source_codes: Uint8Array | number[], result_values: Float64Array | number[]): Float64Array;
 
 /**
  * MCP 경로 힌트가 필요한지 판정한다.
@@ -1274,11 +926,6 @@ export function split_reasoning_tags_json(content: string): string;
  * removed even when it does not form an executable call.
  */
 export function strip_compatibility_tool_calls(content: string): string;
-
-/**
- * 텍스트의 `BM25` term frequency map을 `JSON` 문자열로 반환한다.
- */
-export function token_frequencies_json(text: string): string;
 
 /**
  * 텍스트를 토큰화하고 `JavaScript` 호스트 브리지를 위한 `JSON` 문자열로 반환한다.
@@ -1335,58 +982,22 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
-    readonly __wbg_bm25runtimeindex_free: (a: number, b: number) => void;
-    readonly __wbg_ivfruntimeindex_free: (a: number, b: number) => void;
+    readonly __wbg_lexicalvaultindex_free: (a: number, b: number) => void;
     readonly __wbg_literalinventorytotals_free: (a: number, b: number) => void;
     readonly __wbg_literalsourcescanner_free: (a: number, b: number) => void;
-    readonly __wbg_vectorruntimeindex_free: (a: number, b: number) => void;
     readonly __wbg_xlsxsourcetext_free: (a: number, b: number) => void;
-    readonly analyze_retrieval_sources: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
-    readonly assign_vector_clusters: (a: number, b: number, c: number, d: number, e: number) => [number, number];
-    readonly bm25_score_pairs: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number];
-    readonly bm25runtimeindex_add_document: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
-    readonly bm25runtimeindex_add_document_fields_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
-    readonly bm25runtimeindex_add_documents_json: (a: number, b: number, c: number, d: number, e: number) => number;
-    readonly bm25runtimeindex_add_new_document: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
-    readonly bm25runtimeindex_aggregate_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly bm25runtimeindex_aggregate_scoped_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
-    readonly bm25runtimeindex_apply_posting_page: (a: number, b: number, c: number) => number;
-    readonly bm25runtimeindex_batch_search_and_aggregate_json: (a: number, b: number, c: number) => [number, number];
-    readonly bm25runtimeindex_finish_posting_import: (a: number, b: number) => number;
-    readonly bm25runtimeindex_from_json: (a: number, b: number, c: number) => number;
-    readonly bm25runtimeindex_is_ready: (a: number) => number;
-    readonly bm25runtimeindex_is_tokenizer_current: (a: number, b: number) => number;
-    readonly bm25runtimeindex_new: (a: number) => number;
-    readonly bm25runtimeindex_next_posting_page: (a: number, b: number) => [number, number];
-    readonly bm25runtimeindex_position_index_status_json: (a: number) => [number, number];
-    readonly bm25runtimeindex_remove_document: (a: number, b: number, c: number, d: number) => void;
-    readonly bm25runtimeindex_remove_source: (a: number, b: number, c: number, d: number) => void;
-    readonly bm25runtimeindex_search_json: (a: number, b: number, c: number) => [number, number];
-    readonly bm25runtimeindex_search_representatives_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
-    readonly bm25runtimeindex_search_top_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly bm25runtimeindex_search_top_relaxed_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly bm25runtimeindex_source_path_for_doc: (a: number, b: number, c: number) => [number, number];
-    readonly bm25runtimeindex_to_json: (a: number) => [number, number];
-    readonly bm25runtimeindex_to_json_bounded: (a: number, b: number) => [number, number];
-    readonly bm25runtimeindex_tokenizer_version: (a: number) => number;
-    readonly bm25runtimeindex_total_docs: (a: number) => number;
-    readonly build_initial_centroids: (a: number, b: number, c: number, d: number) => [number, number];
     readonly chunk_markdown_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly chunk_plain_text_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly classify_mcp_tool_error_json: (a: number, b: number) => [number, number];
-    readonly collect_candidate_reasons: (a: number, b: number, c: number, d: number) => [number, number];
     readonly core_version: () => [number, number];
-    readonly cosine_similarity_or_nan: (a: number, b: number, c: number, d: number) => number;
     readonly count_files_by_extensions_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly count_keyword_matches: (a: number, b: number, c: number, d: number) => number;
     readonly create_content_hash: (a: number, b: number) => [number, number];
     readonly create_context_preview: (a: number, b: number) => [number, number];
-    readonly create_entries_fingerprint: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly create_indexed_db_record_key: (a: number, b: number, c: number, d: number) => [number, number];
     readonly decode_source_bytes_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly derive_native_tool_coverage_receipt_json: (a: number, b: number) => [number, number];
     readonly derive_research_coverage_receipt_json: (a: number, b: number) => [number, number];
-    readonly embedding_gemma_inputs_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly extract_source_text_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly extract_structured_reasoning: (a: number, b: number) => [number, number];
     readonly extract_vault_links_json: (a: number, b: number) => [number, number];
@@ -1404,15 +1015,20 @@ export interface InitOutput {
     readonly is_protected_rag_document_extension_json: (a: number, b: number) => number;
     readonly is_rag_frontmatter_excluded_json: (a: number, b: number) => number;
     readonly is_recommendable_exclude_extension_json: (a: number, b: number) => number;
-    readonly is_relevant_result: (a: number, b: number, c: number, d: number) => number;
     readonly is_scoped_vault_research_intent: (a: number, b: number) => number;
     readonly is_valid_settings_folder: (a: number, b: number) => number;
     readonly is_whole_vault_research_intent: (a: number, b: number) => number;
-    readonly ivfruntimeindex_cluster_count: (a: number) => number;
-    readonly ivfruntimeindex_dimensions: (a: number) => number;
-    readonly ivfruntimeindex_new: (a: number, b: number, c: number, d: number, e: number) => number;
-    readonly ivfruntimeindex_query: (a: number, b: number, c: number, d: number, e: number) => [number, number];
-    readonly ivfruntimeindex_row_count: (a: number) => number;
+    readonly lexicalvaultindex_add_file_text_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
+    readonly lexicalvaultindex_add_prepared_file_bytes: (a: number, b: number, c: number) => number;
+    readonly lexicalvaultindex_export_snapshot_bytes: (a: number) => [number, number];
+    readonly lexicalvaultindex_import_snapshot_bytes: (a: number, b: number, c: number) => number;
+    readonly lexicalvaultindex_new: (a: number) => number;
+    readonly lexicalvaultindex_prepare_file_bytes: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
+    readonly lexicalvaultindex_remove_source: (a: number, b: number, c: number) => number;
+    readonly lexicalvaultindex_search_json: (a: number, b: number, c: number) => [number, number];
+    readonly lexicalvaultindex_tokenizer_version: (a: number) => number;
+    readonly lexicalvaultindex_total_documents: (a: number) => number;
+    readonly lexicalvaultindex_total_passages: (a: number) => number;
     readonly literalinventorytotals_append_source_json: (a: number, b: number, c: number) => number;
     readonly literalinventorytotals_finish_json: (a: number) => [number, number];
     readonly literalinventorytotals_new: (a: number, b: number) => number;
@@ -1421,7 +1037,6 @@ export interface InitOutput {
     readonly literalsourcescanner_next_page_json: (a: number, b: number, c: number) => [number, number];
     readonly literalsourcescanner_seal_input: (a: number) => number;
     readonly literalsourcescanner_summary_json: (a: number) => [number, number];
-    readonly local_model_range_matches: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly merge_indexed_evidence_plans_json: (a: number, b: number) => [number, number];
     readonly migrate_stored_mcp_servers_json: (a: number, b: number) => [number, number];
     readonly normalize_exclude_extension_json: (a: number, b: number) => [number, number];
@@ -1436,13 +1051,6 @@ export interface InitOutput {
     readonly parse_settings_number: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly plan_agentic_tool_turn_json: (a: number, b: number) => [number, number];
     readonly plan_assistant_response_classification_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly plan_bm25_candidate_resolution_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
-    readonly plan_bm25_hit_lookup_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly plan_bm25_index_add_document_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
-    readonly plan_bm25_index_remove_document_json: (a: number, b: number, c: number, d: number, e: number) => [number, number];
-    readonly plan_bm25_index_remove_source_json: (a: number, b: number, c: number, d: number, e: number) => [number, number];
-    readonly plan_bm25_search_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly plan_bm25_source_lookups_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly plan_chat_context_mentions_json: (a: number, b: number) => [number, number];
     readonly plan_chat_evidence_json: (a: number, b: number) => [number, number];
     readonly plan_chat_messages_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
@@ -1455,13 +1063,8 @@ export interface InitOutput {
     readonly plan_compatibility_tool_calls_json: (a: number, b: number) => [number, number];
     readonly plan_context_budget_append_json: (a: number, b: number, c: number) => [number, number];
     readonly plan_context_sources_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
-    readonly plan_diverse_result_indices_json: (a: number, b: number, c: number) => [number, number];
-    readonly plan_embedding_inputs_json: (a: number, b: number) => [number, number];
-    readonly plan_empty_file_index_record_json: (a: number, b: number, c: number) => [number, number];
-    readonly plan_evidence_candidate_order_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly plan_evidence_collection_json: (a: number, b: number) => [number, number];
     readonly plan_exclude_path_metadata_json: (a: number, b: number) => [number, number];
-    readonly plan_file_index_records_json: (a: number, b: number, c: number) => [number, number];
     readonly plan_folder_lexical_evidence_indices_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly plan_folder_mention_file_indices_json: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly plan_gemini_json: (a: number, b: number) => [number, number];
@@ -1479,8 +1082,6 @@ export interface InitOutput {
     readonly plan_indexed_search_queries_json: (a: number, b: number) => [number, number];
     readonly plan_local_rag_admission_json: (a: number, b: number) => [number, number];
     readonly plan_mcp_server_candidates_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
-    readonly plan_merged_retrieval_candidates: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
-    readonly plan_merged_retrieval_candidates_by_entry_id: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly plan_model_context_json: (a: number, b: number) => [number, number];
     readonly plan_native_tool_compatibility_fallback_json: (a: number, b: number) => [number, number];
     readonly plan_native_vault_filtered_indices_json: (a: number, b: number, c: number, d: number) => [number, number];
@@ -1500,7 +1101,7 @@ export interface InitOutput {
     readonly plan_provider_profile_state_json: (a: number, b: number) => [number, number];
     readonly plan_provider_quota_json: (a: number, b: number) => [number, number];
     readonly plan_provider_verification_reset_json: (a: number, b: number) => [number, number];
-    readonly plan_query_result_score_json: (a: number, b: number) => [number, number];
+    readonly plan_query_expansion_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly plan_rag_automatic_recovery_batch_json: (a: number, b: number) => [number, number];
     readonly plan_rag_automatic_recovery_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly plan_rag_file_content_probe_indices_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -1514,9 +1115,6 @@ export interface InitOutput {
     readonly plan_rag_storage_health_json: (a: number, b: number) => [number, number];
     readonly plan_reference_file_indices_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly plan_repeated_tool_call_indices_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
-    readonly plan_rerank_messages_json: (a: number, b: number, c: number, d: number, e: number) => [number, number];
-    readonly plan_rerank_response_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly plan_rerank_result_order_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly plan_research_answer_contract_json: (a: number, b: number) => [number, number];
     readonly plan_research_candidate_selection_json: (a: number, b: number) => [number, number];
     readonly plan_research_citation_indices_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
@@ -1536,8 +1134,6 @@ export interface InitOutput {
     readonly plan_source_validation_inputs_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly plan_source_validation_warnings_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly plan_stale_index_source_paths_json: (a: number, b: number, c: number, d: number, e: number) => [number, number];
-    readonly plan_structural_heading_neighbors_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
-    readonly plan_structural_linked_paths_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly plan_tag_mentions_json: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly plan_tool_result_source_references_json: (a: number, b: number) => [number, number];
     readonly plan_tool_result_summary_json: (a: number, b: number, c: number, d: number, e: number) => [number, number];
@@ -1545,34 +1141,18 @@ export interface InitOutput {
     readonly plan_vault_link_candidates_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly plan_vault_link_fallback_index_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly plan_vault_query_expansion_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly plan_vector_file_index_batch_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
-    readonly plan_vector_record_batch_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
-    readonly plan_vector_scope_indices_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly plan_vector_store_add_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly plan_vector_store_lookup_by_file_paths_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly plan_vector_store_lookup_by_ids_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly plan_vector_store_remove_file_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly plan_vector_store_replace_file_json: (a: number, b: number, c: number, d: number, e: number) => [number, number];
-    readonly plan_vector_store_stats_json: (a: number, b: number, c: number) => [number, number];
     readonly prepare_source_bytes_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly prepare_source_text_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly rag_automatic_recovery_delay_ms: (a: number) => number;
-    readonly rank_top_k_pairs: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
-    readonly recall_at_k: (a: number, b: number, c: number, d: number, e: number) => number;
-    readonly recompute_centroids: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly render_indexed_review_answer_json: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly rrf_score_or_nan: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly scope_indexed_discovery_json: (a: number, b: number) => [number, number];
     readonly score_indexed_review_segments_json: (a: number, b: number) => [number, number];
-    readonly select_diverse_indices: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number];
     readonly select_plugin_context7_library_id: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly select_relevant_result_indices: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly should_append_mcp_path_hint_rust: (a: number, b: number, c: number, d: number) => number;
     readonly should_offer_context7_for_prompt: (a: number, b: number) => number;
     readonly source_revision_matches: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
     readonly split_reasoning_tags_json: (a: number, b: number) => [number, number];
     readonly strip_compatibility_tool_calls: (a: number, b: number) => [number, number];
-    readonly token_frequencies_json: (a: number, b: number) => [number, number];
     readonly tokenize_json: (a: number, b: number) => [number, number];
     readonly tokenizer_version: () => number;
     readonly update_generated_artifact_registry_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
@@ -1582,11 +1162,6 @@ export interface InitOutput {
     readonly validate_indexed_review_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly validate_indexed_review_screen_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly validate_mcp_json: (a: number, b: number) => [number, number];
-    readonly vectorruntimeindex_dimensions: (a: number) => number;
-    readonly vectorruntimeindex_new: (a: number, b: number, c: number) => number;
-    readonly vectorruntimeindex_rank_top_k: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly vectorruntimeindex_rank_top_k_filtered: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
-    readonly vectorruntimeindex_row_count: (a: number) => number;
     readonly verify_indexed_evidence_json: (a: number, b: number) => [number, number];
     readonly xlsxsourcetext_metadata_parts_json: (a: number) => [number, number];
     readonly xlsxsourcetext_new: (a: number, b: number) => number;
@@ -1595,8 +1170,8 @@ export interface InitOutput {
     readonly xlsxsourcetext_take_text_bytes: (a: number) => [number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
-    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

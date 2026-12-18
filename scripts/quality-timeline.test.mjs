@@ -129,9 +129,8 @@ describe('검사 시점과 중복 제거', () => {
     expect(f.calls().map(({ args }) => args)).toEqual([
       ['branch', '--show-current'], ['status', '--porcelain'], ['install', '--package-lock-only', '--ignore-scripts'],
       ['run', 'release:check'], ['add', 'manifest.json', 'package.json', 'package-lock.json', 'versions.json', 'styles.css',
-        'THIRD_PARTY_NOTICES.md', '.local/generated', '.local/plugin/main.js', '.local/plugin/tern_engine_bg.wasm',
-        '.local/plugin/embeddinggemma-worker.js', '.local/plugin/pdf-worker.js', '.local/plugin/pdf-ocr-worker.js',
-        '.local/plugin/embeddinggemma-runtime.wasm', '.local/plugin/embeddinggemma-runtime.mjs'],
+        'THIRD_PARTY_NOTICES.md', '.local/generated', '.local/plugin/main.js',
+        '.local/plugin/pdf-worker.js', '.local/plugin/pdf-ocr-worker.js'],
       ['commit', '-m', `chore(release): ${version}`],
     ]);
   });

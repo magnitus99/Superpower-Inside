@@ -12,15 +12,10 @@ import {
 
 const config: ChatTraceConfigSnapshot = {
   rag: {
-    chunkSize: 1000,
-    overlap: 100,
-    embeddingProvider: 'ternlight',
-    embeddingModel: 'ternlight-base',
     minScore: 0.3,
-    enableBM25: true,
-    bm25Weight: 0.3,
-    annEnabled: true,
-    structuralGraphEnabled: true,
+    excludePaths: ['.git', 'node_modules'],
+    excludeExts: ['png'],
+    excludeChatFolder: true,
   },
   chat: {
     mcpToolExecutionPolicy: 'always-auto',
@@ -119,7 +114,7 @@ describe('chat debug trace', () => {
 
     expect(trace.version).toBe(1);
     expect(trace.input.question).toBe('질의 본문');
-    expect(trace.config.rag.embeddingProvider).toBe('ternlight');
+    expect(trace.config.rag.minScore).toBe(0.3);
     expect(trace.retrieval.queries[0]?.diagnostics[0]?.durationMs).toBe(12);
     expect(trace.retrieval.providerSummary).toHaveLength(1);
     expect(trace.tools[0]?.name).toBe('search');

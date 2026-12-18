@@ -19,8 +19,8 @@ references: [interface-design, chat-contract, vault-evidence, retrieval-index, p
 ## 모듈과 의존 경계
 
 - `chat-contract`: 대화 실행·세션·사용자 상호작용을 소유하며 `vault-evidence`, `provider-boundary`, `external-tools`를 조율한다.
-- `vault-evidence`: 공통 검색 입력 어댑터(`src/search`)와 `src/agent`의 근거 심사·후속 조사를 묶는 경계다. `retrieval-index`의 후보·코퍼스와 `deterministic-core`의 계획·검증 결과로 dossier를 만들고, `provider-boundary`를 통해 답변을 생성한다. 검색 화면은 같은 입력 어댑터를 별도로 사용한다.
-- `retrieval-index`: 원문 코퍼스·BM25·벡터·구조 후보와 색인 준비 상태를 소유한다. 임베딩은 `provider-boundary`, 생성물 수명은 `artifact-storage`, 계산은 `deterministic-core`에 의존한다.
+- `vault-evidence`: `src/search`·`src/agent`의 근거 조사·검증·dossier 생성을 묶는 경계다. 제품 주도 질의 확장과 단일 lexical 검색, 현재 원문 검증, 비교·열거·모호성 처리와 답변 계약을 소유하고 `provider-boundary`를 통해 답변을 생성한다. 검색 화면은 같은 lexical 검색 경로를 별도로 사용한다.
+- `retrieval-index`: 원문과 단일 lexical index(passage postings·정규화 본문·조건부 추출 캐시) 및 동기화 상태를 소유한다. 임베딩·벡터 저장소는 없다. 생성물 수명은 `artifact-storage`, 계산은 `deterministic-core`에 의존한다.
 - `provider-boundary`와 `external-tools`: 각각 모델 통신·보안 저장소, MCP transport·연결 상태를 소유하며 결정적 입력 매핑·검증에 `deterministic-core`를 사용한다. 도구 승인은 채팅 실행 경계가 조율한다.
 - `artifact-storage`: 플러그인 생성물의 등록·활성 lease·승인된 폐기를 소유하고 폐기 계획 계산은 `deterministic-core`에 맡긴다.
 - `deterministic-core`: 호스트 I/O와 독립적인 계산 및 wire 계약을 소유한다. 다른 제품 모듈을 역으로 호출하지 않는다.

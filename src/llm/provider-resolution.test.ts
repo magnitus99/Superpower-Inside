@@ -223,12 +223,12 @@ function createCanonicalSettings(): SuperpowerInsideSettings {
           {
             id: 'working',
             kind: 'general',
-            verification: { chatStatus: 'success', embeddingStatus: 'unknown' },
+            verification: { chatStatus: 'success' },
           },
           {
             id: 'failed',
             kind: 'general',
-            verification: { chatStatus: 'failed', embeddingStatus: 'unknown' },
+            verification: { chatStatus: 'failed' },
           },
         ],
       },

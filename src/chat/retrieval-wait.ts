@@ -10,7 +10,8 @@ export function waitForRetrievalReady(options: {
 }): Promise<RetrievalWaitResult> {
   return new Promise((resolve, reject) => {
     let timer: number | undefined;
-    const deadline = Date.now() + 10 * 60 * 1000;
+    // 색인 준비는 1분 예산 안에 끝나므로 장시간 무기한 대기하지 않는다.
+    const deadline = Date.now() + 65_000;
     const cleanup = (): void => {
       window.clearTimeout(timer);
       options.signal.removeEventListener('abort', abort);

@@ -18,14 +18,15 @@ export interface GeneratedArtifactFeature {
 
 /** 기능의 지원 상태만 선언합니다. 파일명과 저장 세대는 생성 시 자동 기록됩니다. */
 export const GENERATED_ARTIFACT_FEATURES: readonly GeneratedArtifactFeature[] = [
-  { id: 'rag-vectors', state: 'supported' },
-  { id: 'rag-bm25', state: 'supported' },
-  { id: 'rag-corpus', state: 'supported' },
+  { id: 'rag-vectors', state: 'retired' },
+  { id: 'rag-bm25', state: 'retired' },
+  { id: 'rag-corpus', state: 'retired' },
+  { id: 'lexical-index', state: 'supported' },
   { id: 'pdf-sources', state: 'supported' },
-  { id: 'embedding-cache', state: 'supported' },
+  { id: 'embedding-cache', state: 'retired' },
   { id: 'agent-diagnostics', state: 'retired' },
-  { id: 'local-model:ternlight-base', state: 'supported' },
-  { id: 'local-model:embeddinggemma-300m', state: 'supported' },
+  { id: 'local-model:ternlight-base', state: 'retired' },
+  { id: 'local-model:embeddinggemma-300m', state: 'retired' },
 ];
 
 interface RegistryStorage {

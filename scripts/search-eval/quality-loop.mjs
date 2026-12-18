@@ -88,7 +88,7 @@ export async function runSyntheticQuality() {
         const file = product.files.get(item.path);
         return item.revision === `${file.stat.mtime}:${file.stat.size}` && item.contentHash === runtime.createContentHash(product.texts.get(item.path));
       });
-      // BM25 token 집계는 별도로 유지하며 원문 literal 총계·전 페이지를 같은 정의로 대조합니다.
+      // lexical phrase 일치 집계는 별도로 유지하며 원문 literal 총계·전 페이지를 같은 정의로 대조합니다.
       const aggregationPass = literalAudit?.passed === true;
       rows.push({ ...quality, dossierBytes: new TextEncoder().encode(JSON.stringify(result.dossier)).length, discoveryMissing, oracleDocuments: oracle.documents, oraclePassages: oracle.passages, oracleOccurrences: oracle.occurrences,
         current, aggregationPass, firstLoss: discoveryMissing > 0 ? 'discovery' : quality.passed && current && aggregationPass ? 'none' : 'unknown', cappedRecall: null,

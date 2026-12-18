@@ -17,7 +17,7 @@ function model(overrides: Partial<ProviderModelConfig> = {}): ProviderModelConfi
   return {
     id: 'model',
     kind: 'general',
-    verification: { chatStatus: 'unknown', embeddingStatus: 'unknown' },
+    verification: { chatStatus: 'unknown' },
     ...overrides,
   };
 }
@@ -86,7 +86,6 @@ describe('provider API 형식과 endpoint 정규화', () => {
     }
     expect(providerStrategyUsesEditableBaseUrl('openAIChatGPT')).toBe(false);
     expect(providerStrategyUsesEditableBaseUrl('opencode')).toBe(false);
-    expect(providerStrategyUsesEditableBaseUrl('ternlight')).toBe(false);
   });
 
   it('provider와 모델 선언으로 API 형식을 자동 선택한다', () => {

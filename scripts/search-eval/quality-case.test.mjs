@@ -31,11 +31,20 @@ async function withProduct(test) {
 describe('합성/볼트 공통 제품 평가 경계', () => {
   it('최종 dossier나 reviewPaths에 없어도 raw discovery 후보의 hard 제외 누출은 실패한다', async () => {
     await withProduct(async (runtime, product, ledger) => {
-      const engine = product.host.ragEngine;
-      const batch = engine.queryBm25Batch.bind(engine);
-      engine.queryBm25Batch = async (...args) => {
-        const result = await batch(...args);
-        return { ...result, matches: [[{ path: forbidden.path, rank: 1, score: 1 }]] };
+      const service = product.host.lexicalIndexService;
+      const originalSearch = service.search.bind(service);
+      const originalPaths = service.getIndexedPaths.bind(service);
+      service.getIndexedPaths = () => [...originalPaths(), forbidden.path];
+      service.search = async (request) => {
+        const result = await originalSearch(request);
+        if (!result) return result;
+        return {
+          ...result,
+          documents: [
+            ...result.documents,
+            { path: forbidden.path, score: 1, facets: ['question'], passageCount: 1, startLine: 1, endLine: 1 },
+          ],
+        };
       };
       const consume = vi.fn();
       const error = await runtime.runProductCase(product.host, noAnswer, ledger, undefined, consume).then(() => null, (error) => error.message);
@@ -62,8 +71,7 @@ describe('합성/볼트 공통 제품 평가 경계', () => {
       if (mode === 'incomplete') {
         product.setAllowed([target.path, 'synthetic/not-indexed.md']);
       } else if (mode === 'failed-facet') {
-        product.host.ragEngine.queryBm25Batch = async () => null;
-        product.host.ragEngine.queryBm25Exhaustive = async () => null;
+        product.host.lexicalIndexService.search = async () => null;
       } else {
         const acquire = product.host.acquireSnapshot;
         product.host.acquireSnapshot = () => ({ ...acquire(), isCurrent: () => false });
@@ -131,7 +139,7 @@ describe('합성/볼트 공통 제품 평가 경계', () => {
     await withProduct(async (runtime, product, ledger) => {
       const controller = new AbortController();
       const invalidate = trackLease(product.host);
-      const corpus = product.host.documentCorpus;
+      const corpus = product.host.literalStore;
       const cleanup = corpus.deleteLiteralPages.bind(corpus);
       let consumed = false;
       const close = vi.spyOn(corpus, 'deleteLiteralPages').mockImplementation(async (...args) => {
@@ -155,8 +163,8 @@ describe('합성/볼트 공통 제품 평가 경계', () => {
       const { host } = product;
       const controller = new AbortController();
       const invalidate = trackLease(host);
-      const open = host.ragEngine.openLiteralInventory.bind(host.ragEngine);
-      host.ragEngine.openLiteralInventory = async (...args) => {
+      const open = host.openLiteralInventory.bind(host);
+      host.openLiteralInventory = async (...args) => {
         const handle = await open(...args);
         let summaries = 0;
         return { ...handle, getSummary: async () => {

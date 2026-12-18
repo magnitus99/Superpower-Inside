@@ -44,28 +44,17 @@ naive Ctrl+F보다 품질이 낮은 사례는 사례 단위 실패로 처리해 
 
 ## 검증 상태와 이력
 
-2026-10-29 기준. 상세 실행 서사는 남기지 않고 날짜·커밋(있으면)·확인 범위·명령·종료 상태·반복 횟수·차단·한계만 기록한다. 반복 측정한 검증은 횟수를 명령 열에 함께 적는다. 아래 표는 날짜별 실행 기록이고 현재 상태는 바로 다음 '현재 코드 재검증' 문단이 소유한다. 원문·문서명·질의·답변·개인 설정은 스펙·기억에 복제하지 않는다.
+2026-12-18 기준. 상세 실행 서사는 남기지 않고 날짜·커밋(있으면)·확인 범위·명령·종료 상태·반복 횟수·차단·한계만 기록한다. 반복 측정한 검증은 횟수를 명령 열에 함께 적는다. 아래 표는 날짜별 실행 기록이고 현재 상태는 바로 다음 '현재 코드 재검증' 문단이 소유한다. 원문·문서명·질의·답변·개인 설정은 스펙·기억에 복제하지 않는다.
 
-**현재 작업 트리의 검증 경계:** 독립 소비/평가 검토의 P2 네 건을 회귀부터 보완하고 재리뷰에서 모두 Closed/Approve를 받았다. 마지막 source 사건의 fresh 준비 보완 뒤 `quality:local`은 unit 3,575 passed·기존 1 skipped, 계약 186, Rust 729 passed·기존 2 ignored 및 전체 gate로 exit 0이다. 후속 production은 3,704,676 / 5,000,000 bytes다. 같은 Native 상태의 오프라인 RAG wrapper performance gate도 exit 0이며 실앱 처리량의 증거는 아니다. NFKC/token-v4 뒤 드러난 BM25 token 0과 원문 부분문자열 4회의 정의 차이는 서로 다른 단위로 보존하고, 호환되는 원문 literal API·요청 원장·현재 hash/출처 대조·dossier 연결을 추가했다. 최신 `quality:loop`는 독립 8사례의 필수 정보 18/18·발견/인용 누락 0·문서/행/발생과 실제 전 페이지 대조·provider/embedding/network 0으로 exit 0이다. 긴 영문 단어 내부 발견도 포함하며 기존 필수 assertion을 완화하지 않았다. corpus 저장·Native core·공유 Worker는 지정 범위 독립 승인을 받았고 당시 Native 725 passed·기존 2 ignored 및 부분 코호트가 통과했고, 소유권·보충·MAIN 범위도 독립 승인을 받았다. 조사/평가 범위의 최종 await 뒤 무효화, 대표 96개 슬롯, 추가/중복 정규화 needle 전수 대조, opener 부재 표시도 위 재리뷰·전체 검사 범위에 포함된다. 실제 111문서의 기존 후보 110개·검토 96개 밖 새 단서가 현재 원문 검증과 dossier에 도달하는 합성 회귀를 유지한다. 실제 field 6사례의 통과도 기존 bare BM25 benchmark RED의 면제나 실제 볼트 합격이 아니다. 필수 정보 보존과 별개로 밀도 개선·전체 recall·실제 모델 효과는 입증하지 않았으며 상세 근거는 artifact, 남은 순서는 ThinkRail TODO가 소유한다.
+**현재 코드 재검증(2026-12-18, 검색 엔진 재설계):** 단일 lexical passage 색인과 로컬 질의 계획·제품 주도 확장·현재 원문 검증 경로를 구현하고 임베딩·벡터·BM25·Ternlight 런타임과 설정·평가 의존을 제거했다. 프로덕션 번들은 3,248,018 bytes다. `npm run lint`·`npm run typecheck`·`npm run test:unit`(202 files passed·1 skipped, 2,741 passed·1 skipped)·`cargo test --workspace`(692 passed)와 `npm run test:contracts`(i18n·UX·오프라인 계약 186/186)·`npm run test:e2e`(4/4)·`npm run search:quality-gate`(15/15)가 통과했다. `npm run quality:loop`(합성 9사례, provider/embedding/network 0, lease 9회 반환), `npm run test:e2e:vault`(Obsidian 실볼트 24 probe, 계약 실패 0, 인용 절대 행 537/537, noAnswer 1/1, p50 1,104ms·p95 2,179ms), `quality:loop:vault`(serving-only lexical lease, 독립 고유 토큰 gold 1건 passed, release 1)가 통과했다. `npm run preview:build`·`npm run preview:verify`는 50개 시나리오로 exit 0이며 새 설정 상태 캡처를 포함한 관련 화면을 직접 확인했다. `search:eval`(42 질의 documentRecall 1·MRR 0.987·nDCG10 0.980·noAnswer 1), `search:bench`(10k heldout 84 질의 documentRecall 1·MRR 0.981·nDCG10 0.972), `rag:perf-gate`(5개 bridge 모두 예산 내)가 통과했다.
 
-`security:full`은 현재 개편에서 미실행이며 그 결과를 위 로컬 GREEN·배포 크기·오프라인 성능으로 대체하지 않는다. README의 나머지 색인 문서를 검토에서 제외하지 않고 각 원문 구간의 채택·제외를 판단한다는 약속도 현재 bounded 원문 심사와 동등한 보장이 아니다. README는 `release-contract`의 수정 권한에 따라 보존하며 이 차이를 실제 품질 합격으로 숨기지 않는다. 일반·승인 재개 채팅 호출부의 literal 옵션·source currentness·재개 scope·후속 최소 DTO를 보완했다. 정리 await 뒤 무효화 P2도 실제 다섯 회귀부터 수정해 지정 재리뷰에서 Closed/Approve를 받았고, 해당 66파일·846 tests 및 lint는 통과했다. corpus-only partial 실패도 coverage debt·owner를 보존한 Native deferred 계획으로 보완했다. 마지막 단일 독립 검토는 같은 stat의 관측 source 사건에 이전 추출 cache를 써 사건 표시를 지울 수 있는 P2를 지적했다. 부모가 실제 cache/PDF 경계의 assertion RED 1건부터 fresh 준비·preloaded snapshot 우회로 수정하고 위 최종 전체 검사를 통과했다. 원 검토의 Request changes를 소급 승인으로 바꾸지 않으며 사용자 결정대로 추가 독립 재검토·광범위 감사를 열지 않았다. 로컬 구현·검증 checkpoint는 여기서 마무리하고 실제 앱 e2e는 이번 마무리 범위에서 분리한다.
+**실제 앱·로컬 평가 실측:** 테스트 볼트 lexical 색인은 후보 13,865개 중 13,789문서(145,552구절) 성공·76실패이며 deferred 추출은 별도 백그라운드로 완료됐다. 콜드 텍스트 구축은 2회 73.3초·56.5초(60초 예산; 1회 초과), 지연 추출·압축은 별도 39.2초, 스냅샷 압축 15.7초·최종 스냅샷 90,980,132 bytes, 무변경 재로드는 6회 12.0–29.1초(최종 12.9초, 하드 60초 내·5초 목표 미달), 단일 파일 이벤트 동기화는 반복 측정 0.43–1.03초다. 로컬 엔진 전용 평가는 다국어 8건 3언어 coverage 1.0·검색 평균 41ms, benchmark 100건(autorag dev/heldout 및 scifact heldout은 split별 임계값 통과, scifact dev는 nDCG10 0.501·MRR10 0.460으로 임계값 미달), 사용자 5문항은 provider 미설정으로 질의 확장이 불가해 검증 기준 coverage 0·답변/fact/citation 지표 미측정이다.
 
-후속 BM25 복원 보완은 posting 문서 ID 공유·치명적 WASM instance 재사용 차단·현재 복원과 저장 이력의 진단 분리를 구현했다. 최종 `quality:local`은 lint·typecheck·unit 7,296 passed/2 skipped(기존 보관 작업 사본 포함)·오프라인 계약 186·Rust 737 passed/2 ignored·review·유출 검사 exit 0이고 독립 리뷰는 Approve다. `preview:verify` 48개 화면을 통과했으며 관련 합성 캡처를 직접 확인했다. 최신 3,745,971-byte 빌드의 실앱 모델 없는 기존 복원에서 BM25 135,835개가 저장 건수와 일치하고 준비 상태 정상·현재 복원 오류 없음·같은 세대의 검색 응답 완료를 확인했다. 실제 DOM은 이전 구축 이력과 현재 작업 없음을 구분했다. 이번 복원 API 대기는 약 18분 55초여서 기동 성능 개선은 미완료다. 실앱 픽셀 캡처는 빈 화면이라 증거에서 제외했다. 원래 trap의 정확한 내부 명령 원인·실제 의미검색/답변 품질·외부 장애 무발생은 확인하지 않았으며 강제 재색인·모델 호출·DB 삭제·커밋·푸시는 수행하지 않았다.
-
-BM25 작업자 수명 보완은 초기화·스냅샷 복원·큐·복구의 세대/identity/종료 검사, 최초 종료 사유 보존, terminal index의 재진입 차단 및 실제 load/recovery의 기존 barrier·lease 귀속을 구현했다. 추가 합성 회귀는 core 24개·host 13개·부모 재구축 잠금 2개이며 기존 assertion을 완화하지 않았다. 최종 `npm run quality:local`은 lint·typecheck·unit 7,266 passed/2 skipped(기존 작업 사본 포함)·오프라인 계약 186·review·볼트 유출·diff exit 0이다. 부모 지정 6파일 292 tests와 독립 리뷰 지정 372 tests가 통과했고 리뷰는 Approve다. `preview:build`·`preview:verify` 44개 case exit 0과 실패·사용자 중단의 관련 캡처를 재확인했다. `node esbuild.config.mjs production`은 3,728,437 / 5,000,000 bytes로 exit 0이다. 기존 번들은 Git 제외 공간에 보존했으며 실제 앱 재로드·최초 외부 종료 원인 재현·커밋·푸시는 하지 않았다. 이 합성 수명 검증은 실제 볼트·모델 품질이나 외부 장애 무발생 보장이 아니다.
-
-이전 checkpoint의 공통 UI preview 29개 case는 공식 reference/app.css 부재로 최종 검수가 미실행이었다. 이후 공통 작업 실패 사유 UI 변경은 설치된 기준 자산으로 `npm run preview:build`·`npm run preview:verify` 44개 case exit 0을 확인하고, 실패·미기록·정상·접힘/펼침·설정/검색·좁은 폭·밝은/어두운 테마의 해당 캡처를 직접 검수했다. 최종 `npm run quality:local`은 lint·typecheck·unit 7,201 passed/2 skipped(기존 작업 사본 포함)·계약 186·review·볼트 유출·diff exit 0이며, 독립 재검토는 미기록 단계 표시 P2 해소 후 Approve다. 기존 번들 백업 후 `node esbuild.config.mjs production`으로 3,725,221 bytes 빌드를 확인했다. 실제 앱 재로드·새 실패 재현은 수행하지 않았으며 이 UI 검증을 실제 검색·모델 품질 승인으로 대체하지 않는다. 사용자 결정에 따라 실앱·화면·ETA 오차·자원 성능·실제 볼트·대상 모델별 표시 답변 검증은 마지막 통합 단계에서 함께 수행한다. 앱 임의 실행이나 사용자 모델·설정·중단 상태 변경은 이 결정에 포함되지 않는다.
-
-**2026-11-27 운영 재검증:** Windows production 빌드·합성 품질 루프는 통과했다. 기존 검색 세대가 복원된 실제 테스트 볼트에서 일반 채팅 1건의 저장·재열기와 이전 세션 보존을 확인했다. 제품 원문 검증을 통과한 저장 인용 중 2/3이 독립 원문 행 대조에서 한 행 어긋났다. 채팅 scope 무효화와는 별개이며, 복원 직후 저장 body의 stat 일치도 현재 본문 해시 준비를 대신하지 못한다. 그 실행에서는 참고답안 충족을 입증하지 못해 후속 4건은 실행하지 않았다. 이후 최종 프롬프트·facet 전달 수정본으로 일반 채팅 5건 모두를 재실행했다. 저장·재열기 5/5와 현재 원문 행 대조 12/12는 통과했으나 최종 생성 답변은 4/5였다. 비교·조건·예외의 의미 충족과 모델별 3회 합격은 여전히 입증되지 않았다.
-
-**2026-11-28 통합 빌드 실측 범위:** 아래 두 회차는 복원과 채팅 검색·답변 변경이 함께 들어간 빌드의 과거 측정이다. 분리된 복원 전용 빌드의 측정이나 비교 답변의 승인 근거가 아니다. 최신 회차 기록의 크기(3,913,389 B)와 일치하는 보존 통합 번들의 Git blob은 `95587d65fad2ca6e2f60fe123edc4539e65c7d2b`, SHA-256은 `68b6b12c9c236ffaf32f2fa91edcb3e27f2cf2141ade3fec220aeaa498e2e861`이다. 분리 작업에서 당시 설치본과 해시를 다시 대조하지 않았으며 첫 회차의 빌드는 기록된 크기(3,895,286 B)로만 식별한다.
-
-**2026-11-28 1회차 통합 빌드(3,895,286 B):** 기존 posting checkpoint를 보존한 실앱 리로드가 47.005초 이내 `ready`, 첫 일반 질의 수락 47.299초였다. 지정 5문항의 저장·재열기는 5/5, 생성 검증은 4/5다. Q3의 부족 facet은 제한된 직접 탐색 이후에도 미지지였고 생성·교정이 각각 validator에서 거절됐다. `history-review`는 관측된 실패를 포함한 미완료이고, 독립 사람 평가 부재로 참조 대비 의미는 미판정이다.
-
-**2026-11-28 2회차 통합 빌드(3,913,389 B):** 실제 plugin reload first-ready는 45.541초, 첫 일반 질의 수락 45.818초였다. 지정 비교 질문은 독립 재발견·현재 본문을 거친 양측 출처 [1,4]로 양쪽을 명시해 종합했고, 이 빌드의 5/5가 교정 없이 validator를 통과하여 자동 저장·기록 목록 재열기를 마쳤다. 독립 의미 평가는 미관측이다. 단일 항목의 참조 조건 보존도 문자열/형식 성공만으로 판정하지 않았다.
+**차단·미실행:** 테스트 볼트에 선택된 제공자 인증·채팅 모델이 없어(기본 모델 없음) 실모델 답변 5문항·fact/citation 반복, 대상 모델별 연속 3회, `history-review` 독립 사람 평가는 실행하지 않았다. `security:full`은 `cargo-deny`·`cargo-audit`·`cargo-geiger`·`cargo-vet` 미설치(wasm-bindgen은 존재)와 npm audit 네트워크 전제 확인 전이라 미실행이며 로컬 GREEN으로 대체하지 않는다. 실행하지 않은 모델·사람·보안 결과는 합격으로 기록하지 않는다.
 
 | 날짜·커밋 | 확인 범위 | 명령·종료 상태·반복 횟수 | 차단·한계 |
 | --- | --- | --- | --- |
+| 2026-12-18 · 작업 트리 | 단일 lexical 검색 재설계, 구 임베딩·벡터·BM25·Ternlight 제거, lexical lease·run-vault·quality-vault·로컬 평가 하네스 수리, preview 50개·실앱 계약·성능 실측 | `npm run build` exit 0(3,248,018 B), `npm run test:unit` 202 files·2,741 passed·1 skipped, `cargo test --workspace` 692 passed, lint/typecheck/contracts 186/e2e 4/quality gates/preview 50/`quality:loop:vault` passed, `test:e2e:vault` 계약 실패 0, 로컬 평가 exit 1(scifact dev 임계값) | 실모델 답변·facts citation·history-review 사람·security:full 도구 미설치로 미실행; 콜드 1회 73.3초·최종 재로드 12.9초(5초 목표 미달); scifact dev nDCG 0.501/MRR 0.460 미달 |
 | 2026-11-28 · `964a82f` 기반 미커밋 트리 | production 3,913,389 B, 실앱 지정 Q3 우선 5건·양측 지지·검증된 생성 5/5·기존 기록 34건 보존·저장 인용 행 15/15·인라인 링크 41/41 | `npm run build` exit 0, `history-review check` exit 2(사람 평가 없음·관측 실패 없음), `quality:local` exit 1(단위 4,060 passed/2 skipped·Rust 747 passed/2 ignored·계약/review 통과 후 vault-leak 단계), 별도 diff check exit 0 | 누출 검사 11행 구절은 해당 파일의 HEAD에도 있고 검사 대상 볼트 텍스트의 일치는 저장 채팅에서만 확인됨. 정책·원장 보존, 누출 gate 미통과. 의미 품질·전수 recall·모델별 연속 3회 미입증 |
 | 2026-11-28 · `964a82f` 기반 작업 트리 | 249,607 청크 ACK·기존 posting 보존, 첫 일반 UI 수락, 새 기록 5건 재열기·동일 턴 7단계 관측·저장 인용의 원문 절대 행 42/42, 기존 21건 보존 | `npm run build` exit 0(검색 게이트 15/15, 3,895,286 B), `npm run quality:local` exit 0, 지정 리로드 1회·Q3 우선 지정 5건, `history-review check` exit 2 | 프로세스 콜드 스타트 아님. 재생 delta 0, 의미 검색 비활성. 후속 검색 제한 5건, Q3 근거만 표시. 독립 의미 평가·모델별 연속 3회 미입증 |
 | 2026-11-27 · 작업 트리 | 문단 ID 선택지·고정 필드 사유, 설치 SHA-256 10/10, 일반 생성 답변·저장·기록 재열기 5/5, 기존 11개 보존, 저장 인용 절대 행 11/11 | `npm run build` exit 0(3,837,965 bytes), 대상 Vitest 301개·Rust 회귀 통과, 리로드 1회·전송 5회·교정 2회 | Q3 facet 출처 불일치와 Q4 text 오류는 1회 교정으로 각각 회복. 의미 검색 비활성. 참조 대비 의미 충실도·전체 회수·다른 모델은 미입증 |
@@ -84,21 +73,7 @@ BM25 작업자 수명 보완은 초기화·스냅샷 복원·큐·복구의 세�
 
 표에서 커밋 해시가 없는 행은 당시 커밋 기록을 남기지 않았다.
 
-**합성·구현 검증 통과:** 사용자 지정 범위와 집계 일치, 발견 원장·후속 조사·상위 k와 분리한 문서별 열거·100문서 합성 열거, 미완료·예산 제한·검토 완료 구분, 실제 진행·추론 요약·검증 후 게시·상세 접기, 준비 대기 질문 보존과 한 번 재개, 문서·구현 차이 판정.
-
-**수정한 확인 결함:** 문자 예산 초과 구절 뒤 짧은 구절 선택 중단(`f79fc1b`), 문서 예산을 고유 경로가 아닌 청크 수로 계산한 `candidate_depth`(`759ad03`), BM25 작업자 순차 처리에서 미전송 요청에 timeout이 흐르던 계약(`93f3a36`), 번역 질의의 원래 주제 손실과 전체 원장 입력 예산 초과로 답변 호출이 건너뛰어지던 문제.
-
-**남은 수용 경계:** 아래 필수 시나리오별 독립 자료·질문·범위·설정·대상 모델 고정, 최초 손실의 관측·수정, 제한 검토와 전체 열거의 실제 표시 대조, 대상 모델별 같은 조건의 연속 3회 합격은 미완료다. 실제 환경·화면과 최종 보존/종료 판정을 포함한 실행 순서는 ThinkRail TODO가 소유하며 이 문단을 별도 활성 대기열로 재실행하지 않는다.
-
-**대기열 밖 잔여 한계:** vector 후보 단일 순회 미구현(계측·설계는 `vault-evidence`가 소유), worker bridge·제품 p95 미측정과 지연 개선 미입증(상태는 아래 보조 지표가, 목표는 `superpower-goals`가 소유), WASM glue에 남은 무소비 wire export 10개(이번 변경으로 TS 래퍼가 사라진 것이며 그 밖의 미소비 export는 이전부터 존재, `deterministic-core`), `cleanupStaleIndexedDbGenerations`는 미연결 도우미지만 승인 정리는 별도 경로로 이미 제공된다(`retrieval-index`).
-
-**확인된 손실:** 추적 원문 3개가 초안에는 생성되지만 선택·병합·현재 원문 검증을 거친 dossier에 도달하지 않았다(재생 순위 38·76·1,273). 최초 손실 단계는 미확정이며 문서 예산 수정으로 후보 깊이·선택 문서 수가 늘었어도 미도달은 남았다. 최신 실제 답변도 참조 답안의 관계·조건/예외 설명에 미달했고 선택 모델의 연속 3회 합격은 없다. 다른 대상 모델은 미실행이다.
-
-**전수 대조 범위:** 계획 용어 10개를 NFKC·Unicode 소문자·비중첩 부분 일치로 Markdown 현재 본문 10,605개와 대조해 1,711문서·9,269발생, 용어별 엔진 문서 집합의 누락·추가 0을 확인했다. 비Markdown 701개는 제외했고 제목·경로·중첩 청크·구간/발생 집계와 전체 시나리오·의미 확장은 이 대조의 범위가 아니다.
-
-**보조 지표:** 검색 요청 수신 → dossier 준비 p95는 미측정이다. 전체 응답 완료 시간은 품질 판정에 쓰지 않는다.
-
-**작업 대기열:** 남은 실행 항목은 ThinkRail TODO에 둔다. 세션이 바뀌면 이 절을 기준으로 대기열을 다시 만들고 완료·미완료 판정도 이 절과 대조한다.
+**남은 수용 경계:** 실제 모델 답변·facts·citation 정확도, 대상 모델별 같은 조건 연속 3회, 독립 사람 history-review, `security:full`, scifact dev 임계값과 5초 재로드 목표는 미완료다. 이번 검증은 실제 모델 품질·전수 recall·외부 장애 무발생의 증거가 아니다. 실행 순서는 ThinkRail TODO가 소유한다.
 
 ## 필수 시나리오와 합격 항목
 
@@ -131,7 +106,7 @@ BM25 작업자 수명 보완은 초기화·스냅샷 복원·큐·복구의 세�
 
 **화면 보조 명령.** `npm run preview:verify`는 Chrome·기준 자산 캐시·최신 preview 번들이 필요하다. 캐시가 없으면 실제 Obsidian CLI를 사용하는 `npm run preview:prepare`가 필요하며 검증 명령도 이를 자동 시도한다. 제품 코드 변경 뒤에는 `npm run preview:build`를 선행한다. 현재 CI에는 포함되지 않고, 합성 화면 검수를 실제 앱·모델 답변 검수로 대신하지 않는다.
 
-**실제 앱 보조 명령.** `npm run test:e2e:vault -- --vault <vault>`는 실행 중인 Obsidian, 플러그인 설치·색인 완료 볼트, 구성된 검색 경로가 필요하다. 기본 CLI는 macOS 앱 내부의 `obsidian-cli`이며 다른 위치는 `--obsidian-cli`로 지정한다. 대상 볼트는 명시해 자동 선택을 피한다. 이 하네스는 자기 문서 회수 집계이며 gold label이 없으므로 전수검색·표시 답변 합격 증거가 아니다. 산출물 취급은 위 데이터 보호 정본을 따른다.
+**실제 앱 보조 명령.** `npm run test:e2e:vault -- --vault <vault>`는 실행 중인 Obsidian, 플러그인 설치·색인 완료 볼트, 구성된 검색 경로가 필요하다. 기본 CLI는 macOS 앱 내부의 `obsidian-cli`이며 다른 위치는 `--obsidian-cli`로 지정한다(Windows는 설치된 `Obsidian.com` 경로). 대상 볼트는 명시해 자동 선택을 피한다. 이 하네스는 자기 문서 회수 집계이며 gold label이 없으므로 전수검색·표시 답변 합격 증거가 아니다. 산출물 취급은 위 데이터 보호 정본을 따른다.
 
 ### 지정 5문항 기록·의미·턴 추적 종료 게이트
 
@@ -188,7 +163,7 @@ Windows Rust 빌드·검사는 호스트의 MSVC C++ Build Tools·Windows SDK와
 
 기능·버그 수정·리팩터링은 회귀 테스트를 먼저 추가하거나 확장한다. lint 비활성·타입 검사 무시·as any·clippy allow·prettier-ignore로 실패를 우회하지 않는다. 설치된 의존성·생성물로 오프라인 검증하고 Rust는 --frozen을 사용한다. 의존성이 없으면 준비 필요로 실패하며 네트워크·모델 호출로 조용히 대체하지 않는다.
 
-전체 unit에는 설치된 패키징 Ternlight WASM 모델을 실제 실행하는 smoke가 포함된다. 이는 외부 제공자 호출이나 사용자 선택 모델·실제 표시 답변의 품질 평가가 아니며 모델을 호출하지 않는 `quality:loop`와도 다르다. 로컬 검사 권한으로 모델 자산 준비·다운로드를 임의 추가하지 않는다. `npm run build`는 WASM·검색 gate 외에 Ternlight 자산 복사도 포함한다. `security:full`의 Rust 경로에는 toolchain 준비·비-frozen 명령·외부 보안 검사가 있으므로 frozen 로컬 검사와 같은 명령으로 취급하지 않는다. 이 경로의 권한·설치·네트워크 전제를 확인하지 않고 자동 실행하거나 통과로 기록하지 않는다.
+전체 unit에는 실제 WASM lexical 검색과 worker 경로를 실행하는 합성 smoke가 포함된다. 이는 외부 제공자 호출이나 사용자 선택 모델·실제 표시 답변의 품질 평가가 아니며 모델을 호출하지 않는 `quality:loop`와도 다르다. `npm run build`는 WASM·worker 생성과 검색 gate를 포함한다. `security:full`의 Rust 경로에는 toolchain 준비·비-frozen 명령·외부 보안 검사(cargo-deny·audit·vet·geiger, npm audit)가 있으므로 frozen 로컬 검사와 같은 명령으로 취급하지 않는다. 이 경로의 권한·도구 설치·네트워크 전제를 확인하지 않고 자동 실행하거나 통과로 기록하지 않는다.
 
 quality:local은 HEAD 대비 스테이징·작업 파일·새 파일을 기준으로 필요한 검사를 고른다. CI는 --base로 실제 비교 커밋을 전달한다. TS는 lint → typecheck → `test:unit`을 실행하고, `src/chat/`·`src/search/`·`src/i18n.ts`·CSS·채팅 UX fixture 변경은 `test:contracts`(i18n·채팅 UX·오프라인 계약)를 추가한다. 스크립트/CSS/CI는 관련 계약, Rust/WASM 경계는 TS 및 Rust fmt·clippy·tests를 확인한다. 문서·설명·버전만 바꾸면 community review·볼트 유출·diff 및 링크·명령을 확인하고 변경 없는 Rust·성능·온라인 보안·Patina를 강제하지 않는다. `.md`만 바뀌면 community review·볼트 유출·diff check가 선택되고, `design.md`는 preview 검수 안내를, `crates/` 아래 명세는 TS·Rust 검사를, `tests/fixtures/`는 `test:unit`을(`chat-ux/`는 `test:contracts`도) 추가로 선택한다. 이 선택은 게이트를 완화하는 근거가 아니다.
 

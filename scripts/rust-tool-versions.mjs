@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
-export const rustVersion = '1.100.0';
+export const rustVersion = '1.100.1';
 export const bindgenVersion = '0.2.130';
 export const rustTarget = 'wasm32-unknown-unknown';
 export const cargoBin = join(process.env.CARGO_HOME || join(homedir(), '.cargo'), 'bin');

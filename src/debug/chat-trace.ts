@@ -45,15 +45,10 @@ function redactedClip(value: string | undefined, limit = MAX_TEXT_CHARS): string
 /** 추적에 함께 남기는 설정 스냅샷입니다. */
 export interface ChatTraceConfigSnapshot {
   rag: {
-    chunkSize: number;
-    overlap: number;
-    embeddingProvider: string;
-    embeddingModel: string;
     minScore: number;
-    enableBM25: boolean;
-    bm25Weight: number;
-    annEnabled: boolean;
-    structuralGraphEnabled: boolean;
+    excludePaths: string[];
+    excludeExts: string[];
+    excludeChatFolder: boolean;
   };
   chat: {
     mcpToolExecutionPolicy: string;

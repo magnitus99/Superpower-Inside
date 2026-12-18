@@ -20,7 +20,7 @@ describe('실볼트 하네스의 독립 합성 호스트', () => {
       app: {
         plugins: { plugins: { 'superpower-inside': {
           getSearchPort: () => port,
-          documentCorpus: { getIndexedFilePaths: async () => [file.path] },
+          getLexicalIndexService: () => ({ getIndexedPaths: () => [file.path] }),
           manifest: { version: 'synthetic' },
         } } },
         vault: { getMarkdownFiles: () => [file], cachedRead: async () => text, getAbstractFileByPath: () => file },
@@ -68,8 +68,10 @@ describe('실볼트 하네스의 독립 합성 호스트', () => {
       app: {
         plugins: { plugins: { 'superpower-inside': {
           getSearchPort: () => port,
-          ragEngine: { getCandidateReadiness: () => (++readinessCalls < 3 ? 'initializing' : 'ready') },
-          documentCorpus: { getIndexedFilePaths: async () => { indexedPathCalls += 1; return [file.path]; } },
+          getLexicalIndexService: () => ({
+            getStatus: () => ({ state: ++readinessCalls < 3 ? 'loading' : 'ready' }),
+            getIndexedPaths: () => { indexedPathCalls += 1; return [file.path]; },
+          }),
           manifest: { version: 'synthetic' },
         } } },
         vault: { getMarkdownFiles: () => [], cachedRead: async () => text, getAbstractFileByPath: () => file },

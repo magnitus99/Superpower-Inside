@@ -12,24 +12,16 @@ const modalSource = readFileSync(new URL('./prompt-library-modal.ts', import.met
 const stylesSource = readFileSync(new URL('../../styles.css', import.meta.url), 'utf8');
 
 describe('프롬프트 보관함 모달 구조', () => {
-  it('프로바이더 프로필 공통 모델 연결 경로를 사용한다', () => {
-    expect(modalSource).toContain('resolvePromptGenerationModelState(');
-    expect(modalSource).toContain('modelSelect.value = modelState.selectedModel');
-    expect(modalSource).toContain('createPromptGenerationProvider(');
+  it('수동 프롬프트 보관함 경로를 사용하고 볼트 생성 UI를 노출하지 않는다', () => {
+    expect(modalSource).toContain('createPromptEntry(');
+    expect(modalSource).toContain('setActivePromptEntry(');
+    expect(modalSource).toContain('resolvePromptModalSelection(');
+    expect(modalSource).not.toContain('createPromptGenerationProvider');
+    expect(modalSource).not.toContain('promptGeneration');
+    expect(modalSource).not.toContain('vectorStore');
     expect(modalSource).not.toContain('CHAT_PROVIDER_KEYS');
     expect(modalSource).not.toContain('createProviderFromModelValue');
   });
-
-  it('모델이 없거나 기본 선택이 유효하지 않으면 생성 흐름을 잠그고 이유를 표시한다', () => {
-    expect(modalSource).toContain('const hasSelectedModel = modelState.selectedModel.length > 0');
-    expect(modalSource).toContain('generateBtn.disabled = !hasSelectedModel');
-    expect(modalSource).toContain('directionSelect.disabled = !hasSelectedModel');
-    expect(modalSource).toContain("text: t('promptGenerationModelRequired')");
-    expect(modalSource).toContain("text: t('promptGenerationNoModelsReason')");
-    expect(modalSource).toContain("modelSelect.addEventListener('change'");
-    expect(modalSource).toContain('modelSelect.value.trim().length > 0');
-  });
-
   it('대화상자와 프롬프트 목록을 키보드로 탐색할 수 있다', () => {
     expect(modalSource).toContain("modal.setAttribute('role', 'dialog')");
     expect(modalSource).toContain("modal.setAttribute('aria-modal', 'true')");
@@ -115,20 +107,6 @@ describe('프롬프트 보관함 모달 구조', () => {
         'default-prompt',
       ),
     ).toBe('default-prompt');
-  });
-
-  it('느린 모델 요청은 닫기를 막지 않고 결과 저장 구간만 전역 잠금한다', () => {
-    const providerCall = modalSource.indexOf('await providerInfo.provider.chat(');
-    const saveMutation = modalSource.indexOf(
-      "await runMutationWhenIdle('titleInput'",
-      providerCall,
-    );
-
-    expect(providerCall).toBeGreaterThanOrEqual(0);
-    expect(saveMutation).toBeGreaterThan(providerCall);
-    expect(modalSource).toContain(
-      'if (isClosed || generationToken !== generationSequence) return;',
-    );
   });
 
   it('변경 작업이 예외로 끝나도 잠금을 해제한다', async () => {

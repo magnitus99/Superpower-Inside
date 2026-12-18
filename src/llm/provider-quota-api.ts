@@ -182,7 +182,6 @@ export async function fetchProviderQuota(
 ): Promise<ProviderQuotaResult> {
   if (!profile.enabled) return { status: 'disabled' };
   if (profile.strategy === 'openAICompatible') return { status: 'unsupported' };
-  if (profile.strategy === 'ternlight') return { status: 'not-applicable' };
   if (profile.strategy === 'ollama' && !profile.baseUrl?.startsWith('https://ollama.com'))
     return { status: 'not-applicable' };
   try {

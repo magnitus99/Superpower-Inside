@@ -855,15 +855,10 @@ describe('chat persistence', () => {
 
 const traceConfig: ChatTraceConfigSnapshot = {
   rag: {
-    chunkSize: 1000,
-    overlap: 100,
-    embeddingProvider: 'ternlight',
-    embeddingModel: 'ternlight-base',
     minScore: 0.3,
-    enableBM25: true,
-    bm25Weight: 0.3,
-    annEnabled: true,
-    structuralGraphEnabled: true,
+    excludePaths: ['.git'],
+    excludeExts: ['png'],
+    excludeChatFolder: true,
   },
   chat: {
     mcpToolExecutionPolicy: 'always-auto',

@@ -5,8 +5,8 @@
 //   stats()                     -> {chunkCount, bodyBytes, indexBytes, ...}
 //   free()                      -> void
 // 이 파일의 실행은 Node 단위 평가이며 제품 DB/IO end-to-end가 아니다.
-// 제품 검색 통합 경로는 chatimpl의 searchIndexedVault(SearchPort)이고, 여기서는 그 전 단계
-// (BM25 후보 추출 + 엔진 plan) 계약만 결정적으로 측정한다.
+// 두 어댑터 모두 새 단일 passage lexical WASM 색인(LexicalVaultIndex)을 사용한다.
+// 기준선은 색인 단일 단계, engine 어댑터는 같은 후보 위에 engine plan을 얹는다.
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -16,11 +16,10 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { ARTIFACT_PATHS } from '../artifact-paths.mjs';
 import { readEmbeddedWasmBytes } from '../load-embedded-wasm.mjs';
 
-export const SEARCH_EVAL_SCOPE = 'node-adapter-unit: BM25 WASM retrieval(+engine plan feature-detect), not product DB/IO end-to-end';
+export const SEARCH_EVAL_SCOPE = 'node-adapter-unit: lexical WASM retrieval(+engine plan feature-detect), not product DB/IO end-to-end';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let tokenizerVersion = null;
-const DOCUMENT_BATCH_SIZE = 128;
 
 let wasmModulePromise = null;
 let wasmInitialized = false;
@@ -41,77 +40,104 @@ export async function createSearchAdapter(name, options = {}) {
   throw new Error(`알 수 없는 어댑터: ${name}`);
 }
 
-// 기준선: 현재 제품 WASM의 BM25 runtime index를 그대로 사용한다.
+// 기준선: 현재 제품 WASM의 passage lexical index를 그대로 사용한다.
 export async function createBaselineAdapter(options = {}) {
   const module = await loadGeneratedWasm();
   await initWasm(module);
-  const index = new module.Bm25RuntimeIndex(tokenizerVersion);
-  const chunksByPath = new Map();
-  const chunkByDocId = new Map();
+  const index = new module.LexicalVaultIndex(tokenizerVersion);
+  const documentsByPath = new Map();
+  const chunkCountByPath = new Map();
+  const bytesByPath = new Map();
+  let chunkCount = 0;
   let bodyBytes = 0;
   let indexBytes = null;
+
+  const addDocument = (document) => {
+    if (documentsByPath.has(document.path)) removeDocument(document.path);
+    const content = assembledText(document);
+    const fields = documentFields(document, content);
+    const text = buildSearchText(document, fields, content);
+    const prepared = index.add_file_text_json(
+      document.path,
+      text,
+      metadataJson(fields),
+      2000,
+    );
+    if (!prepared || prepared.length === 0) {
+      throw new Error('lexical 평가 문서 적재에 실패했습니다.');
+    }
+    documentsByPath.set(document.path, document);
+    chunkCountByPath.set(document.path, document.chunks.length);
+    bytesByPath.set(document.path, document.bytes);
+    chunkCount += document.chunks.length;
+    bodyBytes += document.bytes;
+  };
+
+  const removeDocument = (sourcePath) => {
+    index.remove_source(sourcePath);
+    documentsByPath.delete(sourcePath);
+    chunkCount -= chunkCountByPath.get(sourcePath) ?? 0;
+    chunkCountByPath.delete(sourcePath);
+    bodyBytes -= bytesByPath.get(sourcePath) ?? 0;
+    bytesByPath.delete(sourcePath);
+  };
+
+  const runSearch = (question, k) => {
+    if (k < 1) return [];
+    const parsed = parseQuery(question);
+    const facets = buildFacets(module, parsed.query);
+    if (facets.length === 0) return [];
+    const raw = index.search_json(
+      JSON.stringify({ facets, limit: Math.min(500, Math.max(1, k)) }),
+    );
+    if (!raw) return [];
+    const response = JSON.parse(raw);
+    const results = [];
+    for (const document of response.documents ?? []) {
+      const info = documentsByPath.get(document.path);
+      if (!info) continue;
+      if (!matchesFieldFilters(info, parsed.filters)) continue;
+      results.push({
+        path: document.path,
+        startLine: document.startLine,
+        endLine: document.endLine,
+        text: info.text,
+        score: document.score,
+      });
+      if (results.length >= k) break;
+    }
+    return results;
+  };
+
   return {
-    name: 'baseline-bm25-wasm',
-    sentence: '현재 generated WASM BM25 단일 단계',
+    name: 'baseline-lexical-wasm',
+    sentence: '현재 generated WASM passage lexical 색인 단일 단계',
     async build(documents) {
-      chunksByPath.clear();
-      chunkByDocId.clear();
+      for (const sourcePath of [...documentsByPath.keys()]) removeDocument(sourcePath);
+      chunkCount = 0;
       bodyBytes = 0;
-      const batch = [];
-      for (const document of documents) {
-        bodyBytes += document.bytes;
-        chunksByPath.set(document.path, document.chunks);
-        for (const chunk of document.chunks) {
-          const docId = chunkDocId(document.path, chunk.index);
-          chunkByDocId.set(docId, { path: document.path, chunk });
-          batch.push({
-            id: docId,
-            text: buildSearchText(document, chunk),
-            sourcePath: document.path,
-            ...documentFields(document, chunk.text),
-          });
-          if (batch.length === DOCUMENT_BATCH_SIZE) {
-            flushBatch(index, batch);
-          }
-        }
+      for (const document of documents) addDocument(document);
+      if (options.measureIndexBytes) {
+        const snapshot = index.export_snapshot_bytes();
+        indexBytes = snapshot.length;
       }
-      flushBatch(index, batch);
-      if (options.measureIndexBytes) indexBytes = Buffer.byteLength(index.to_json(), 'utf8');
     },
     async query(question, k) {
-      return readTopHits(index, chunkByDocId, question, k);
+      return runSearch(question, k);
     },
     async update({ changedDocuments = [], removedPaths = [] } = {}) {
-      for (const removed of removedPaths) {
-        index.remove_source(removed, tokenizerVersion);
-        chunksByPath.delete(removed);
-        for (const [docId, entry] of chunkByDocId)
-          if (entry.path === removed) chunkByDocId.delete(docId);
-      }
-      for (const document of changedDocuments) {
-        index.remove_source(document.path, tokenizerVersion);
-        for (const [docId, entry] of chunkByDocId)
-          if (entry.path === document.path) chunkByDocId.delete(docId);
-        chunksByPath.set(document.path, document.chunks);
-        const batch = [];
-        for (const chunk of document.chunks) {
-          const docId = chunkDocId(document.path, chunk.index);
-          chunkByDocId.set(docId, { path: document.path, chunk });
-          batch.push({
-            id: docId,
-            text: buildSearchText(document, chunk),
-            sourcePath: document.path,
-            ...documentFields(document, chunk.text),
-          });
-          if (batch.length === DOCUMENT_BATCH_SIZE) flushBatch(index, batch);
-        }
-        flushBatch(index, batch);
+      for (const removed of removedPaths) removeDocument(removed);
+      for (const document of changedDocuments) addDocument(document);
+      if (options.measureIndexBytes) {
+        const snapshot = index.export_snapshot_bytes();
+        indexBytes = snapshot.length;
       }
       return { changedSources: changedDocuments.length, removedSources: removedPaths.length };
     },
     stats() {
       return {
-        chunkCount: index.total_docs(),
+        chunkCount,
+        passageCount: index.total_passages(),
         bodyBytes,
         indexBytes,
         plannerAvailable: null,
@@ -123,7 +149,7 @@ export async function createBaselineAdapter(options = {}) {
   };
 }
 
-// 후속: 스토리지/BM25 후보 위에 엔진 plan export를 얹는 하이브리드 단위 평가.
+// 후속: lexical 색인 후보 위에 엔진 plan export를 얹는 하이브리드 단위 평가.
 // plan/verify export가 generated WASM에 아직 없으면 query 시 명확히 실패한다.
 export async function createEnginePlannerAdapter(options = {}) {
   const module = await loadGeneratedWasm();
@@ -136,8 +162,8 @@ export async function createEnginePlannerAdapter(options = {}) {
   const baseline = await createBaselineAdapter(options);
   const documentsByPath = new Map();
   return {
-    name: 'engine-plan-bm25-candidates',
-    sentence: 'BM25 후보 + engine plan(구절 결정) 하이브리드',
+    name: 'engine-plan-lexical-candidates',
+    sentence: 'lexical 후보 + engine plan(구절 결정) 하이브리드',
     async build(documents) {
       await baseline.build(documents);
       documentsByPath.clear();
@@ -224,30 +250,131 @@ async function initWasm(module) {
   wasmInitialized = true;
 }
 
-function readTopHits(index, chunkByDocId, question, k) {
-  if (k < 1) return [];
-  const parsed = JSON.parse(index.search_top_json(question, k));
-  const results = [];
-  for (const hit of parsed) {
-    const entry = chunkByDocId.get(hit.docId);
-    if (!entry) continue;
-    results.push({
-      path: entry.path,
-      startLine: entry.chunk.startLine,
-      endLine: entry.chunk.endLine,
-      text: entry.chunk.text,
-      score: hit.score,
+function buildFacets(module, question) {
+  const raw = module.plan_indexed_search_queries_json(
+    JSON.stringify({ question, scoringQuestion: question, scopes: [] }),
+  );
+  if (!raw) return [];
+  const plan = JSON.parse(raw);
+  const facets = [];
+  for (const facet of plan.facets ?? []) {
+    const terms = uniqueTokens(module, facet.query).slice(0, 64);
+    const phrases = extractQuotedPhrases(facet.query).slice(0, 16);
+    if (terms.length === 0 && phrases.length === 0) continue;
+    facets.push({
+      id: facet.id,
+      weight: 1,
+      ...(terms.length > 0 ? { terms: terms.map((term) => ({ term, weight: 1 })) } : {}),
+      ...(phrases.length > 0 ? { phrases } : {}),
     });
+    if (facets.length >= 16) break;
   }
-  return results;
+  return facets;
 }
 
-function flushBatch(index, batch) {
-  if (batch.length === 0) return;
-  const expected = batch.length;
-  const added = index.add_documents_json(JSON.stringify(batch), tokenizerVersion, true);
-  if (added !== expected) throw new Error('BM25 평가 문서 batch 검증에 실패했습니다.');
-  batch.length = 0;
+const FIELD_PREFIX = /^(title|path|tag|tags|heading|headings|alias|aliases):(.*)$/i;
+
+// 명시적 field: 접두어는 질의 값만 색인에 넘기고, 결과는 해당 메타데이터 필드로 제한한다.
+function parseQuery(question) {
+  const tokens = question.trim().split(/\s+/u).filter((token) => token.length > 0);
+  const filters = [];
+  const plain = [];
+  for (const token of tokens) {
+    const match = FIELD_PREFIX.exec(token);
+    if (!match) {
+      plain.push(token);
+      continue;
+    }
+    const value = match[2];
+    if (!value) continue;
+    filters.push({ field: normalizeField(match[1]), value });
+    plain.push(value);
+  }
+  return { query: plain.join(' '), filters };
+}
+
+function normalizeField(value) {
+  const field = value.toLowerCase();
+  if (field === 'tags') return 'tag';
+  if (field === 'headings') return 'heading';
+  if (field === 'aliases') return 'alias';
+  return field;
+}
+
+function matchesFieldFilters(document, filters) {
+  if (filters.length === 0) return true;
+  for (const filter of filters) {
+    const check = fieldChecks[filter.field];
+    if (!check || !check(document, filter.value)) return false;
+  }
+  return true;
+}
+
+const fieldChecks = {
+  title: (document, value) =>
+    containsAll(
+      tokensOf(documentFields(document, assembledText(document)).title ?? ''),
+      tokensOf(value),
+    ),
+  path: (document, value) => containsAll(tokensOf(document.path), tokensOf(value)),
+  heading: (document, value) => {
+    const fields = documentFields(document, assembledText(document));
+    return containsAll(tokensOf((fields.headings ?? []).join('\n')), tokensOf(value));
+  },
+  tag: (document, value) => {
+    const fields = documentFields(document, assembledText(document));
+    return containsAll(tokensOf((fields.tags ?? []).join('\n')), tokensOf(value));
+  },
+  alias: (document, value) => {
+    const fields = documentFields(document, assembledText(document));
+    return containsAll(tokensOf((fields.aliases ?? []).join('\n')), tokensOf(value));
+  },
+};
+
+// 갱신된 청크가 있으면 원문을 청크 절대 행으로 다시 조립해 오래된 text를 넘기지 않습니다.
+function assembledText(document) {
+  if (!Array.isArray(document.chunks) || document.chunks.length === 0) {
+    return document.text ?? '';
+  }
+  const lines = [];
+  for (const chunk of document.chunks) {
+    const chunkLines = chunk.text.split('\n');
+    for (let index = 0; index < chunkLines.length; index++) {
+      lines[chunk.startLine - 1 + index] = chunkLines[index];
+    }
+  }
+  return lines.join('\n');
+}
+
+function tokensOf(text) {
+  return (text ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+function containsAll(haystack, needles) {
+  if (needles.length === 0) return true;
+  const set = new Set(haystack);
+  return needles.every((needle) => set.has(needle));
+}
+
+function uniqueTokens(module, text) {
+  const raw = module.tokenize_json(text);
+  if (!raw) return [];
+  const parsed = JSON.parse(raw);
+  if (!Array.isArray(parsed)) return [];
+  return [...new Set(parsed.filter((token) => typeof token === 'string' && token.length > 0))];
+}
+
+function extractQuotedPhrases(query) {
+  const phrases = [];
+  for (const match of query.matchAll(/"([^"\n]{2,120})"|“([^”\n]{2,120})”/gu)) {
+    const phrase = (match[1] ?? match[2] ?? '').trim();
+    if (phrase.length >= 2) phrases.push(phrase);
+  }
+  return [...new Set(phrases)];
 }
 
 // 제품 add_document_fields_json/add_documents_json 계약과 같은 문서 필드 묶음을 만든다.
@@ -259,7 +386,15 @@ function documentFields(document, text) {
     headings: Array.isArray(document.headings) ? document.headings : atxHeadings(text),
   };
   if (Array.isArray(document.tags)) fields.tags = document.tags;
+  if (Array.isArray(document.aliases)) fields.aliases = document.aliases;
   return fields;
+}
+
+function metadataJson(fields) {
+  const metadata = { title: fields.title, headings: fields.headings };
+  if (Array.isArray(fields.tags)) metadata.tags = fields.tags;
+  if (Array.isArray(fields.aliases)) metadata.aliases = fields.aliases;
+  return JSON.stringify(metadata);
 }
 
 // 제품 getBM25DocumentFields와 같은 기본값: 제목이 없으면 확장자를 뺀 파일명을 쓴다.
@@ -292,13 +427,17 @@ function atxHeadings(text) {
   return headings;
 }
 
-function chunkDocId(filePath, chunkIndex) {
-  return `${filePath}::${chunkIndex}`;
-}
-
-// 제품 buildSearchText와 같은 필드 힌트를 넣어 title/path 질의를 공정하게 평가한다.
-function buildSearchText(document, chunk) {
-  return `File: ${document.path}\nTitle: ${path.basename(document.path, '.md')}\n\n${chunk.text}`;
+// 본문 첫 줄 앞에만 메타데이터를 같은 줄로 붙여 절대 행 번호를 유지합니다.
+// 경로·제목·헤딩·태그 필드를 title/path/heading/tag 질의에서 공정하게 평가합니다.
+function buildSearchText(document, fields, content) {
+  const parts = [`File: ${document.path}`, `Title: ${fields.title}`];
+  const basename = path.basename(document.path);
+  const stem = basename.replace(/\.[^.]+$/u, '');
+  if (stem && stem !== fields.title) parts.push(`Basename: ${stem}`);
+  if (fields.headings?.length) parts.push(`Headings: ${fields.headings.join(' ')}`);
+  if (fields.tags?.length) parts.push(`Tags: ${fields.tags.join(' ')}`);
+  if (fields.aliases?.length) parts.push(`Aliases: ${fields.aliases.join(' ')}`);
+  return `${parts.join(' ')} ${content}`;
 }
 
 async function importGeneratedWasmModule() {

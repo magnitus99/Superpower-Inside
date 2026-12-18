@@ -1,9 +1,9 @@
 import { TFile, TFolder, getAllTags, type App } from 'obsidian';
-import type { QueryResult } from '../rag/query';
 import type {
   RetrievalProviderDiagnostic,
   RetrievalProviderReadiness,
-} from '../rag/retrieval-pipeline';
+} from '../rag/retrieval-diagnostics';
+import type { QueryResult } from './native-vault-query-types';
 import {
   createContextPreviewRust,
   planSourceMetadataRust,
@@ -37,7 +37,7 @@ import type {
 import { truncateUtf8Text } from '../utils/text-budget';
 import { readSourceFileSnapshot, type SourceFileSnapshot } from '../rag/source-snapshot';
 import { readSourceText } from '../rag/source-access';
-import type { SourceProcessingSummary } from '../rag/source-processing';
+import type { SourceProcessingSummary } from '../rag/source-processing-types';
 import { appLogger } from '../utils/logger';
 
 const MAX_READ_LINES = 400;

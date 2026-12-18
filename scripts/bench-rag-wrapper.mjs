@@ -8,59 +8,51 @@ import { readEmbeddedWasmBytes } from './load-embedded-wasm.mjs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '..');
-const {
-  Bm25RuntimeIndex,
-  IvfRuntimeIndex,
-  VectorRuntimeIndex,
-  chunk_markdown_json,
-  initSync,
-} = await importGeneratedWasmModule();
+const { LexicalVaultIndex, chunk_markdown_json, initSync } = await importGeneratedWasmModule();
 const wasmBytes = await readEmbeddedWasmBytes();
 
 initSync({ module: wasmBytes });
 
 const PERFORMANCE_BUDGETS_MS = {
-  vector_exact_query_bridge: 25,
-  ivf_build_bridge: 250,
-  ivf_query_bridge: 25,
-  bm25_add_search_bridge: 250,
-  bm25_persist_bridge: 75,
+  lexical_add_search_bridge: 250,
+  lexical_persist_bridge: 75,
+  lexical_snapshot_import_bridge: 75,
+  lexical_large_search_bridge: 100,
   markdown_chunk_2mb_bridge: 750,
-  vector_large_build_bridge: 1500,
-  vector_large_query_bridge: 100,
-  bm25_large_search_bridge: 100,
 };
 
-const dimensions = 64;
-const rowCount = 2048;
-const vectors = fixtureVectors(rowCount, dimensions);
-const query = fixtureQuery(dimensions);
-const vectorIndex = new VectorRuntimeIndex(vectors, dimensions);
-const ivfIndex = new IvfRuntimeIndex(vectors, dimensions, 32, 4);
 const markdown = fixtureMarkdown2Mb();
-const bm25PersistIndex = buildBm25Index(1000);
-const largeDimensions = 384;
-const largeRowCount = 10_000;
-const largeVectors = fixtureVectors(largeRowCount, largeDimensions);
-const largeQuery = fixtureQuery(largeDimensions);
-const largeVectorIndex = new VectorRuntimeIndex(largeVectors, largeDimensions);
-const largeBm25Index = buildBm25Index(20_000);
+const lexicalPersistIndex = buildLexicalIndex(1000);
+const lexicalSnapshot = lexicalPersistIndex.export_snapshot_bytes();
+const largeLexicalIndex = buildLexicalIndex(20_000);
+
+const lexicalSearchRequest = JSON.stringify({
+  facets: [{ id: 'question', weight: 1, terms: [{ term: 'alpha' }, { term: 'beta' }, { term: 'evidence' }] }],
+  limit: 10,
+});
+// large index에서는 문서 수(20k) 대비 선택적인 compound term으로 검색 비용을 측정합니다.
+const largeLexicalRequest = JSON.stringify({
+  facets: [{ id: 'question', weight: 1, terms: [{ term: 'group-7' }] }],
+  limit: 40,
+});
 
 const results = [
-  ['vector_exact_query_bridge', medianNs(60, () => vectorIndex.rank_top_k(query, 16))],
-  ['ivf_build_bridge', medianNs(16, () => new IvfRuntimeIndex(vectors, dimensions, 32, 4).free())],
-  ['ivf_query_bridge', medianNs(60, () => ivfIndex.query(query, 16, 4))],
-  ['bm25_add_search_bridge', medianNs(16, () => {
-    const index = buildBm25Index(1000);
-    const result = index.search_json('alpha graph evidence');
+  ['lexical_add_search_bridge', medianNs(16, () => {
+    const index = buildLexicalIndex(1000);
+    const result = index.search_json(lexicalSearchRequest);
     index.free();
     return result;
   })],
-  ['bm25_persist_bridge', medianNs(30, () => bm25PersistIndex.to_json())],
+  ['lexical_persist_bridge', medianNs(16, () => lexicalPersistIndex.export_snapshot_bytes().length)],
+  ['lexical_snapshot_import_bridge', medianNs(16, () => {
+    const index = new LexicalVaultIndex(2);
+    const ok = index.import_snapshot_bytes(lexicalSnapshot);
+    const result = ok ? index.search_json(lexicalSearchRequest) : '';
+    index.free();
+    return result;
+  })],
+  ['lexical_large_search_bridge', medianNs(20, () => largeLexicalIndex.search_json(largeLexicalRequest).length)],
   ['markdown_chunk_2mb_bridge', medianNs(16, () => chunk_markdown_json(markdown, 1200, 120))],
-  ['vector_large_build_bridge', medianNs(3, () => new VectorRuntimeIndex(largeVectors, largeDimensions).free())],
-  ['vector_large_query_bridge', medianNs(20, () => largeVectorIndex.rank_top_k(largeQuery, 40))],
-  ['bm25_large_search_bridge', medianNs(20, () => largeBm25Index.search_top_json('alpha graph evidence', 40))],
 ];
 
 console.log('RAG wrapper benchmark (generated WASM bridge, median ns)');
@@ -74,11 +66,8 @@ for (const [name, median] of results) {
   }
 }
 
-vectorIndex.free();
-ivfIndex.free();
-bm25PersistIndex.free();
-largeVectorIndex.free();
-largeBm25Index.free();
+lexicalPersistIndex.free();
+largeLexicalIndex.free();
 
 function medianNs(sampleCount, operation) {
   const samples = [];
@@ -112,38 +101,17 @@ function consume(value) {
   }
 }
 
-function fixtureVectors(rows, columns) {
-  const values = new Float32Array(rows * columns);
-  for (let rowIndex = 0; rowIndex < rows; rowIndex++) {
-    for (let columnIndex = 0; columnIndex < columns; columnIndex++) {
-      values[rowIndex * columns + columnIndex] = deterministicUnit(rowIndex * 131 + columnIndex * 17);
-    }
-  }
-  return values;
-}
-
-function fixtureQuery(columns) {
-  const values = new Float32Array(columns);
-  for (let columnIndex = 0; columnIndex < columns; columnIndex++) {
-    values[columnIndex] = deterministicUnit(columnIndex * 29 + 7);
-  }
-  return values;
-}
-
-function deterministicUnit(seed) {
-  return (seed % 1000) / 500 - 1;
-}
-
-function buildBm25Index(documentCount) {
-  const index = new Bm25RuntimeIndex(2);
+function buildLexicalIndex(documentCount) {
+  const index = new LexicalVaultIndex(2);
   for (let documentIndex = 0; documentIndex < documentCount; documentIndex++) {
     const group = documentIndex % 17;
-    index.add_document(
-      `doc-${documentIndex}.md::0`,
-      `alpha beta retrieval evidence group-${group} doc-${documentIndex}`,
+    const prepared = index.add_file_text_json(
       `doc-${documentIndex}.md`,
-      2,
+      `alpha beta retrieval evidence group-${group} doc-${documentIndex}`,
+      '{}',
+      2000,
     );
+    if (prepared.length === 0) throw new Error('lexical benchmark fixture add failed');
   }
   return index;
 }

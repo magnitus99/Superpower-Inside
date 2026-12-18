@@ -21,7 +21,7 @@ import { summarizeIndexedConfidence } from './confidence';
 import type { IndexedSearchPlan } from '../rag/rust-core';
 import { appLogger } from '../utils/logger';
 import type { SourceMetadata } from '../rag/source-access';
-import type { LiteralInventoryHandle } from '../rag/literal-inventory';
+import type { LiteralInventoryHandle } from '../agent/literal-inventory-contract';
 
 import type { RankFollowup } from '../agent/facet-retrieval';
 

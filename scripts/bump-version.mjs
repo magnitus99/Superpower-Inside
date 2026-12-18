@@ -72,8 +72,7 @@ npm(['install', '--package-lock-only', '--ignore-scripts'], options);
 npm(['run', 'release:check'], options);
 
 const pluginAssets = [
-  'main.js', 'tern_engine_bg.wasm', 'embeddinggemma-worker.js', 'pdf-worker.js',
-  'pdf-ocr-worker.js', 'embeddinggemma-runtime.wasm', 'embeddinggemma-runtime.mjs',
+  'main.js', 'pdf-worker.js', 'pdf-ocr-worker.js',
 ];
 run('git', [
   'add', 'manifest.json', 'package.json', 'package-lock.json', 'versions.json', 'styles.css',

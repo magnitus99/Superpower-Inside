@@ -2,7 +2,6 @@ import { requestUrl } from 'obsidian';
 import { t } from '../i18n';
 import type {
   CustomOpenAIProviderConfig,
-  EmbeddingProviderKey,
   ProviderApiFormat,
   ProviderConfig,
   ProviderStrategyKey,
@@ -19,8 +18,6 @@ import {
   normalizeProviderApiFormat,
   normalizeProviderApiRoot,
 } from './provider-api-format';
-import { TernlightEmbeddingProvider, EmbeddingGemmaProvider } from './embedding';
-import type { TernlightRuntimeOptions } from './ternlight-runtime';
 import type { ProviderKey } from './providers';
 import { planProviderModelDetailsRust } from '../rag/rust-core';
 import { googleGeminiOAuth } from './google-gemini-oauth';
@@ -47,11 +44,6 @@ export interface ProviderConnectionValidator {
   fetchModels(): Promise<ValidationResult>;
   validateConnection(): Promise<ValidationResult>;
   testGeneration(modelId: string): Promise<ValidationResult>;
-}
-
-export interface EmbeddingConnectionValidator {
-  validateConnection(modelId: string): Promise<ValidationResult>;
-  testEmbedding(modelId: string): Promise<ValidationResult>;
 }
 
 export type ProviderValidationKey =
@@ -153,11 +145,6 @@ function getResponseText(text: unknown): string {
 
 function withCustomProviderHint(error: string): string {
   return t('customProviderBaseUrlHint', { error });
-}
-
-interface OpenAIModelRecord {
-  id: string;
-  name?: string;
 }
 
 export async function fetchOllamaModelInfo(
@@ -522,170 +509,6 @@ class OllamaValidator implements ProviderConnectionValidator {
   }
 }
 
-class OpenAICompatibleEmbeddingValidator implements EmbeddingConnectionValidator {
-  constructor(
-    private readonly config: ProviderConfig | CustomOpenAIProviderConfig,
-    private readonly baseUrl: string,
-  ) {}
-
-  async validateConnection(modelId: string): Promise<ValidationResult> {
-    try {
-      const res = await requestUrl({
-        url: `${this.baseUrl}/models`,
-        method: 'GET',
-        headers: buildBearerHeaders(this.config.apiKey),
-        throw: false,
-      });
-      if (res.status >= 400) {
-        return {
-          valid: false,
-          models: [],
-          error: classifyHttpError(res.status, getResponseText(res.text)),
-        };
-      }
-      const data = (res.json as { data?: OpenAIModelRecord[] }) ?? { data: [] };
-      const modelDetails =
-        data.data
-          ?.map((model) => ({ id: model.id, name: model.name }))
-          .sort((a, b) => a.id.localeCompare(b.id)) ?? [];
-      return {
-        valid: true,
-        models: modelDetails.length > 0 ? modelDetails.map((model) => model.id) : [modelId],
-        modelDetails,
-      };
-    } catch (err) {
-      return { valid: false, models: [], error: classifyFetchError(err) };
-    }
-  }
-
-  async testEmbedding(modelId: string): Promise<ValidationResult> {
-    try {
-      const res = await requestUrl({
-        url: `${this.baseUrl}/embeddings`,
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...buildBearerHeaders(this.config.apiKey),
-        },
-        body: JSON.stringify({ input: 'test', model: modelId }),
-        throw: false,
-      });
-      if (res.status >= 400) {
-        return {
-          valid: false,
-          models: [],
-          error: classifyHttpError(res.status, getResponseText(res.text)),
-        };
-      }
-      const data = (res.json as { data?: Array<{ embedding: unknown }> }) ?? {};
-      if (data.data?.[0]?.embedding) {
-        return { valid: true, models: [modelId] };
-      }
-      return { valid: false, models: [], error: t('validationInvalidEmbeddingResponse') };
-    } catch (err) {
-      return { valid: false, models: [], error: classifyFetchError(err) };
-    }
-  }
-}
-
-class OllamaEmbeddingValidator implements EmbeddingConnectionValidator {
-  private readonly providerValidator: OllamaValidator;
-  private readonly baseUrl: string;
-
-  constructor(private readonly config: ProviderConfig) {
-    this.baseUrl = normalizeOllamaBaseUrl(config.baseUrl?.trim() || OLLAMA_LOCAL_BASE_URL);
-    this.providerValidator = new OllamaValidator(
-      config,
-      this.baseUrl,
-      !isLocalOllamaBaseUrl(this.baseUrl),
-    );
-  }
-
-  async validateConnection(): Promise<ValidationResult> {
-    return this.providerValidator.validateConnection();
-  }
-
-  async testEmbedding(modelId: string): Promise<ValidationResult> {
-    try {
-      const res = await requestUrl({
-        url: `${this.baseUrl}/api/embed`,
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(!isLocalOllamaBaseUrl(this.baseUrl)
-            ? buildBearerHeaders(this.config.apiKey)
-            : {}),
-        },
-        body: JSON.stringify({ model: modelId, input: ['test'] }),
-        throw: false,
-      });
-      if (res.status >= 400) {
-        return {
-          valid: false,
-          models: [],
-          error: classifyHttpError(res.status, getResponseText(res.text)),
-        };
-      }
-      const data = (res.json as { embeddings?: unknown[] }) ?? {};
-      if (Array.isArray(data.embeddings) && data.embeddings.length > 0) {
-        return { valid: true, models: [modelId] };
-      }
-      return { valid: false, models: [], error: t('validationInvalidEmbeddingResponse') };
-    } catch (err) {
-      return { valid: false, models: [], error: classifyFetchError(err) };
-    }
-  }
-}
-
-class TernlightEmbeddingValidator implements EmbeddingConnectionValidator {
-  constructor(private readonly runtime: TernlightRuntimeOptions | undefined) {}
-
-  async validateConnection(modelId: string): Promise<ValidationResult> {
-    if (modelId !== 'ternlight-base' && modelId !== 'embeddinggemma-300m') {
-      return {
-        valid: false,
-        models: [],
-        error: t('validationTernlightUnknownModel', { model: modelId }),
-      };
-    }
-    const result = await this.testEmbedding(modelId);
-    return result.valid
-      ? {
-          valid: true,
-          models: [modelId],
-          modelDetails: [{ id: modelId }],
-        }
-      : result;
-  }
-
-  async testEmbedding(modelId: string): Promise<ValidationResult> {
-    if (!this.runtime) {
-      return { valid: false, models: [], error: t('validationTernlightUnavailable') };
-    }
-    try {
-      const provider =
-        modelId === 'embeddinggemma-300m'
-          ? new EmbeddingGemmaProvider(this.runtime)
-          : new TernlightEmbeddingProvider(modelId, this.runtime);
-      let vector: number[];
-      try {
-        vector = await provider.embed('test');
-      } finally {
-        if (modelId === 'embeddinggemma-300m') provider.close();
-      }
-      return vector.length === (modelId === 'embeddinggemma-300m' ? 768 : 384)
-        ? { valid: true, models: [modelId] }
-        : {
-            valid: false,
-            models: [],
-            error: t('validationEmbeddingVectorInvalid', { size: vector.length }),
-          };
-    } catch (err) {
-      return { valid: false, models: [], error: err instanceof Error ? err.message : String(err) };
-    }
-  }
-}
-
 function createProviderValidator(
   key: ProviderValidationKey | ProviderStrategyKey,
   config: ProviderConfig | CustomOpenAIProviderConfig,
@@ -795,46 +618,6 @@ function createProviderValidator(
   return null;
 }
 
-function createEmbeddingValidator(
-  providerKey: EmbeddingProviderKey | ProviderStrategyKey,
-  config: ProviderConfig | CustomOpenAIProviderConfig,
-  ternlightRuntime?: TernlightRuntimeOptions,
-): EmbeddingConnectionValidator | null {
-  if (providerKey === 'ollama') {
-    return new OllamaEmbeddingValidator(config);
-  }
-  if (providerKey === 'ternlight') {
-    return new TernlightEmbeddingValidator(ternlightRuntime);
-  }
-  if (providerKey === 'openai' || providerKey === 'openRouter') {
-    const baseUrl = config.baseUrl?.trim()
-      ? normalizeProviderApiRoot(config.baseUrl)
-      : providerKey === 'openRouter'
-        ? OPENROUTER_BASE_URL
-        : OPENAI_BASE_URL;
-    return new OpenAICompatibleEmbeddingValidator(config, baseUrl);
-  }
-  if (providerKey === 'openAICompatible') {
-    if (!config.baseUrl?.trim()) {
-      return null;
-    }
-    return new OpenAICompatibleEmbeddingValidator(
-      config,
-      normalizeProviderApiRoot(config.baseUrl),
-    );
-  }
-  if (providerKey.startsWith('customOpenAI:')) {
-    if (!config.baseUrl?.trim()) {
-      return null;
-    }
-    return new OpenAICompatibleEmbeddingValidator(
-      config,
-      normalizeProviderApiRoot(config.baseUrl),
-    );
-  }
-  return null;
-}
-
 export async function fetchProviderModels(
   key: ProviderValidationKey,
   config: ProviderConfig | CustomOpenAIProviderConfig,
@@ -857,13 +640,6 @@ export async function fetchProviderModelsForStrategy(
   key: ProviderStrategyKey,
   config: ProviderConfig | CustomOpenAIProviderConfig,
 ): Promise<ValidationResult> {
-  if (key === 'ternlight') {
-    return {
-      valid: false,
-      models: [],
-      error: t('validationTernlightEmbeddingOnly'),
-    };
-  }
   return fetchProviderModels(key === 'openAICompatible' ? 'customOpenAI' : key, config);
 }
 
@@ -909,55 +685,5 @@ export async function testProviderGenerationForStrategy(
   config: ProviderConfig | CustomOpenAIProviderConfig,
   modelId: string,
 ): Promise<ValidationResult> {
-  if (key === 'ternlight') {
-    return {
-      valid: false,
-      models: [],
-      error: t('validationTernlightEmbeddingOnly'),
-    };
-  }
   return testProviderGeneration(key === 'openAICompatible' ? 'customOpenAI' : key, config, modelId);
-}
-
-export async function validateEmbeddingConnection(
-  providerKey: EmbeddingProviderKey,
-  modelId: string,
-  config: ProviderConfig | CustomOpenAIProviderConfig,
-  ternlightRuntime?: TernlightRuntimeOptions,
-): Promise<ValidationResult> {
-  const validator = createEmbeddingValidator(providerKey, config, ternlightRuntime);
-  if (!validator) {
-    return { valid: false, models: [], error: t('validationUnknownProvider') };
-  }
-  return validator.validateConnection(modelId);
-}
-
-export async function testEmbeddingGeneration(
-  providerKey: EmbeddingProviderKey,
-  modelId: string,
-  config: ProviderConfig | CustomOpenAIProviderConfig,
-  ternlightRuntime?: TernlightRuntimeOptions,
-): Promise<ValidationResult> {
-  const validator = createEmbeddingValidator(providerKey, config, ternlightRuntime);
-  if (!validator) {
-    return { valid: false, models: [], error: t('validationUnknownProvider') };
-  }
-  return validator.testEmbedding(modelId);
-}
-
-export async function testEmbeddingGenerationForStrategy(
-  providerKey: ProviderStrategyKey,
-  modelId: string,
-  config: ProviderConfig | CustomOpenAIProviderConfig,
-  ternlightRuntime?: TernlightRuntimeOptions,
-): Promise<ValidationResult> {
-  const validator = createEmbeddingValidator(providerKey, config, ternlightRuntime);
-  if (!validator) {
-    return {
-      valid: false,
-      models: [],
-      error: t('validationEmbeddingUnsupported'),
-    };
-  }
-  return validator.testEmbedding(modelId);
 }

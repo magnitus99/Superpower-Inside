@@ -1,6 +1,5 @@
 import { handleSourceWorkerRequest, type SourceWorkerRequest } from './source-worker-entry';
 import { initSync, XlsxSourceText } from '../../.local/generated/rag-wasm/rag_wasm';
-import { handleLiteralWorkerRequest, type LiteralWorkerRequest } from './literal-worker-entry';
 
 interface XlsxWorkerRequest {
   bytes: Uint8Array;
@@ -8,11 +7,7 @@ interface XlsxWorkerRequest {
 }
 
 /** 파일 하나의 처리만 소유하며 종료하면 WASM의 최대 메모리도 해제됩니다. */
-self.onmessage = (event: MessageEvent<XlsxWorkerRequest | SourceWorkerRequest | LiteralWorkerRequest>): void => {
-  if (event.data && typeof event.data === 'object' && (('protocol' in event.data && event.data.protocol === 'literal-source-v1') || ('operation' in event.data && ['init', 'append', 'seal', 'page', 'summary'].includes(event.data.operation)))) {
-    handleLiteralWorkerRequest(event.data);
-    return;
-  }
+self.onmessage = (event: MessageEvent<XlsxWorkerRequest | SourceWorkerRequest>): void => {
   if ('operation' in event.data) {
     handleSourceWorkerRequest(event.data);
     return;

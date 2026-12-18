@@ -12,7 +12,7 @@ const root = new URL('../', import.meta.url);
 const compiled = await build({
   stdin: {
     contents:
-      "export * from './src/rag/rust-core'; export { chunkSourceDocument } from './src/rag/source-document'; export { XLSX_WORKER_SOURCE } from './.local/generated/xlsx-worker-source'; export { RAG_WASM_BASE64 } from './.local/generated/rag-wasm-bytes';",
+      "export * from './src/rag/rust-core'; export { XLSX_WORKER_SOURCE } from './.local/generated/xlsx-worker-source'; export { RAG_WASM_BASE64 } from './.local/generated/rag-wasm-bytes';",
     resolveDir: fileURLToPath(root),
     loader: 'ts',
   },
@@ -78,12 +78,10 @@ for (const entry of await readdir(directory, { withFileTypes: true })) {
             : { ok: true, text: new TextDecoder().decode(bytes), segments: [] };
     assert(source?.ok, source?.reason ?? 'unavailable');
     assert(source.text.trim(), 'empty');
-    const chunks = core.chunkSourceDocument(
-      file,
-      source.text,
-      { chunkSize: 1000, overlap: 100 },
-      source.segments,
-    );
+    const chunks = source.segments.length > 0
+      ? core.planSourceSegmentChunksRust(file.path, extension, source.text, 1000, 100, source.segments)
+      : core.planSourceChunksRust(file.path, extension, source.text, 1000, 100);
+    assert(chunks !== null, 'chunks');
     assert(chunks.length > 0, 'chunks');
     assert(
       chunks.every((chunk) => chunk.metadata.filePath === file.path),

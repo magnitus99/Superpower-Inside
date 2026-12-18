@@ -38,7 +38,17 @@ describe('Obsidian 브라우저 검수 환경', () => {
     expect(assetPaths('a{src:url("public/fonts/a.woff2")}b{src:url(data:x)}')).toEqual([
       'public/fonts/a.woff2',
     ]);
-    for (const url of ['https://example.test/a', '../private', '/private', 'public/../private']) {
+    expect(assetPaths('a{src:url("./public/fonts/b.woff2")}b{src:url(data:x)}')).toEqual([
+      'public/fonts/b.woff2',
+    ]);
+    for (const url of [
+      'https://example.test/a',
+      '../private',
+      '/private',
+      'public/../private',
+      './public/../private',
+      './../private',
+    ]) {
       expect(() => assetPaths(`a{src:url("${url}")}`)).toThrow();
     }
   });

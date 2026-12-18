@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { build, transformSync } from 'esbuild';
 import { captureReference } from './obsidian-preview/reference.mjs';
 import { ARTIFACT_PATHS } from './artifact-paths.mjs';
 
@@ -22,10 +22,11 @@ export function assetPaths(css) {
   return [...new Set(Array.from(css.matchAll(/url\(\s*["']?([^\s"')]+)["']?\s*\)/gu), (m) => m[1]))]
     .filter((path) => !path.startsWith('data:'))
     .map((path) => {
-      if (!/^public\/[\w/.-]+$/u.test(path) || path.split('/').includes('..')) {
+      const normalized = path.startsWith('./') ? path.slice(2) : path;
+      if (!/^public\/[\w/.-]+$/u.test(normalized) || normalized.split('/').includes('..')) {
         throw new Error('기본 CSS에 지원하지 않는 자산 주소가 있습니다.');
       }
-      return path;
+      return normalized;
     });
 }
 
@@ -45,8 +46,13 @@ export function resolvePreviewFile(path, directory = cache, repo = root) {
 }
 
 function evaluate(code) {
+  const compact = transformSync(String(code), {
+    minify: true,
+    target: 'es2022',
+    legalComments: 'none',
+  }).code.trim();
   return parseCliJson(
-    execFileSync('obsidian', ['eval', `code=${code}`], {
+    execFileSync(process.env.OBSIDIAN_CLI || 'obsidian', ['eval', `code=${compact}`], {
       encoding: 'utf8',
       maxBuffer: 32 * 1024 * 1024,
       timeout: 60000,

@@ -4,7 +4,6 @@ import { decodeSourceBytesRust, extractSourceTextRust, prepareSourceBytesRust, p
 
 export type DispatchedSourceRead = RustSourceReadResult & { bytes?: Uint8Array<ArrayBuffer> };
 import type { SourceWorkerRequest } from './source-worker-entry';
-import { LiteralCoreError, type LiteralSourceSummary } from './literal-core';
 
 export interface SourceDispatchOptions {
   signal?: AbortSignal;
@@ -95,42 +94,6 @@ export function dispatchSourceRead(
     options.signal?.addEventListener('abort', abort, { once: true });
     if (options.signal?.aborted) { abort(); return; }
     // 같은 turn에 들어온 foreground가 다음 dispatch를 먼저 가져갑니다.
-    queueMicrotask(drain);
-  });
-}
-
-/** Literal은 소비자 조기 취소 없이 callback I/O와 cleanup의 물리 정착까지 예약합니다. */
-export function dispatchLiteralSourceTask(reservation: number, task: () => Promise<LiteralSourceSummary>, signal?: AbortSignal): Promise<LiteralSourceSummary> {
-  if (!Number.isSafeInteger(reservation) || reservation < 16 * 1024 * 1024 || reservation > SOURCE_RESIDENT_BUDGET) return Promise.reject(new LiteralCoreError('memory-budget'));
-  if (typeof Worker === 'undefined' && typeof document === 'undefined') {
-    return Promise.resolve().then(() => { signal?.throwIfAborted(); return task(); });
-  }
-  return new Promise((resolve, reject) => {
-    let complete: () => void = () => undefined;
-    const job: SourceJob = {
-      foreground: true,
-      reservedBytes: reservation,
-      run: async () => {
-        signal?.removeEventListener('abort', abort);
-        try {
-          signal?.throwIfAborted();
-          const result = await task();
-          complete = () => resolve(result);
-        } catch (error) { complete = () => reject(error instanceof Error ? error : new LiteralCoreError('worker-failed')); }
-      },
-      settled: () => complete(),
-    };
-    const abort = (): void => {
-      const index = queue.indexOf(job);
-      if (index < 0) return;
-      queue.splice(index, 1);
-      signal?.removeEventListener('abort', abort);
-      reject(new DOMException('Literal scan aborted.', 'AbortError'));
-      queueMicrotask(drain);
-    };
-    queue.push(job);
-    signal?.addEventListener('abort', abort, { once: true });
-    if (signal?.aborted) { abort(); return; }
     queueMicrotask(drain);
   });
 }

@@ -1,87 +1,452 @@
 // 메모리 번들 진입점: 검색 계산은 실제 제품 TS/Rust가 수행합니다.
 import { TFile } from 'obsidian';
-import { IndexedDbBM25Index } from '../../src/rag/bm25.ts';
-import { RAGQueryEngine } from '../../src/rag/query.ts';
-import { buildSourceDocuments } from '../../src/rag/source-document.ts';
-import { IndexedDbDocumentCorpusStore } from '../../src/rag/document-corpus-store.ts';
-import { prepareSourceBytesRust } from '../../src/rag/rust-core.ts';
+import { LexicalIndexService } from '../../src/rag/lexical-index-service.ts';
+import { collectLexicalSearchSource } from '../../src/search/lexical-search-source.ts';
+import { createVaultSourceReader } from '../../src/search/vault-source-readers.ts';
 import { createContentHash } from '../../src/rag/hash.ts';
-import { collectIndexedSearchSource, createVaultSourceReader } from '../../src/search/indexed-search-deps.ts';
+import { tokenizeRust } from '../../src/rag/rust-core.ts';
 import { getRagCandidateFiles } from '../../src/utils/vault.ts';
 import { reviewIndexedVault } from '../../src/agent/indexed-vault-review.ts';
 import { appLogger } from '../../src/utils/logger.ts';
 import { XLSX_WORKER_SOURCE } from '../../.local/generated/xlsx-worker-source';
 import { PDF_WORKER_ASSETS } from '../../.local/generated/pdf-worker-assets';
 
-export { createContentHash, collectIndexedSearchSource };
+export { createContentHash };
 
 export function getQualityWorkerPolicy() {
   return { source: XLSX_WORKER_SOURCE, pdf: PDF_WORKER_ASSETS.find((asset) => asset.file === 'pdf-worker.js') };
 }
 
+const DEFAULT_QUALITY_SETTINGS = {
+  rag: { excludePaths: [], excludeExts: [], excludeChatFolder: false, minScore: 0, chunkSize: 1200, overlap: 0 },
+  chat: {},
+};
+
+function qualitySettings(plugin) {
+  const settings = plugin?.settings;
+  if (settings?.rag && Array.isArray(settings.rag.excludePaths) && Array.isArray(settings.rag.excludeExts)) {
+    return settings;
+  }
+  return DEFAULT_QUALITY_SETTINGS;
+}
+
+function createLiteralPageRepository() {
+  const pages = new Map();
+  return {
+    pages,
+    deleteLiteralPages(ownerId) {
+      const removed = pages.get(ownerId)?.size ?? 0;
+      pages.delete(ownerId);
+      return Promise.resolve(removed);
+    },
+  };
+}
+
+/**
+ * 새 lexical 색인의 phrase 일치와 현재 원문 line 스캔을 대조하는 literal 인벤토리 어댑터입니다.
+ * 문서·발생 수는 lexical phrase inventory를 사용하고, 줄 단위 위치는 같은 NFKC 소문자 규칙으로
+ * 현재 원문에서 계산합니다. 두 정의가 다르면 fail-closed합니다.
+ */
+function createLexicalLiteralInventory({ service, readText, repository }) {
+  if (!service || typeof service.search !== 'function') return undefined;
+  return async (needles, signal, allowedPaths) => {
+    signal?.throwIfAborted();
+    const ownerId = crypto.randomUUID();
+    const requested = [...needles];
+    const normalized = requested.map((needle) => String(needle).normalize('NFKC').toLowerCase());
+    const paths = [...new Set(allowedPaths ?? service.getIndexedPaths())];
+    const encoder = new TextEncoder();
+    const documents = new Map();
+    for (const path of paths) {
+      signal?.throwIfAborted();
+      const text = await readText(path);
+      if (text === null || text === undefined) throw new Error('literal-source-unavailable');
+      documents.set(path, text);
+    }
+    const uniqueNeedles = new Map();
+    for (const [index, needle] of requested.entries()) {
+      const key = normalized[index];
+      if (!key) continue;
+      if (!uniqueNeedles.has(key)) uniqueNeedles.set(key, needle);
+    }
+    const phraseCounts = new Map();
+    const needleList = [...uniqueNeedles.values()];
+    for (let offset = 0; offset < needleList.length; offset += 16) {
+      const chunk = needleList.slice(offset, offset + 16);
+      const facets = chunk.map((phrase, index) => ({ id: `literal-${index}`, phrases: [phrase] }));
+      const response = await service.search({ facets, allowedPaths: paths, limit: 1 });
+      if (!response) throw new Error('literal-lexical-unavailable');
+      for (const entry of response.inventory.phrases) phraseCounts.set(entry.phrase, entry);
+    }
+    const countsByNeedle = new Map();
+    for (const [index, key] of normalized.entries()) {
+      if (!key) continue;
+      if (!countsByNeedle.has(key)) {
+        countsByNeedle.set(key, { needle: requested[index], normalizedNeedle: key, documents: 0, matchingLines: 0, occurrences: 0, lastPath: null });
+      }
+    }
+    const references = [];
+    for (const [path, text] of [...documents.entries()].sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))) {
+      const lines = text.split('\n');
+      for (const [lineIndex, rawLine] of lines.entries()) {
+        const line = rawLine.normalize('NFKC').toLowerCase();
+        for (const [key] of uniqueNeedles) {
+          const needleIndexes = [];
+          for (const [index, normalizedNeedle] of normalized.entries()) {
+            if (normalizedNeedle === key) needleIndexes.push(index);
+          }
+          let from = 0;
+          let occurrences = 0;
+          const state = countsByNeedle.get(key);
+          while ((from = line.indexOf(key, from)) !== -1) {
+            occurrences++;
+            const normalizedStart = encoder.encode(line.slice(0, from)).length;
+            const normalizedEnd = normalizedStart + encoder.encode(key).length;
+            for (const needleIndex of needleIndexes) {
+              references.push({
+                path,
+                contentHash: createContentHash(text),
+                sourceMetadataHash: 'lexical-literal-v1',
+                sourceMtime: 1,
+                sourceSize: text.length,
+                needleIndex,
+                line: lineIndex + 1,
+                byteStart: encoder.encode(rawLine.slice(0, from)).length,
+                byteEnd: encoder.encode(rawLine.slice(0, from)).length + encoder.encode(requested[needleIndex]).length,
+                utf16Start: from,
+                utf16End: from + key.length,
+                normalizedStart,
+                normalizedEnd,
+                sourceSegments: [],
+              });
+            }
+            from += key.length;
+          }
+          if (occurrences > 0) {
+            state.occurrences += occurrences;
+            state.matchingLines += 1;
+            if (state.lastPath !== path) {
+              state.lastPath = path;
+              state.documents += 1;
+            }
+          }
+        }
+      }
+    }
+    // lexical phrase inventory와 line 스캔의 문서·발생 정의가 어긋나면 결과를 신뢰하지 않습니다.
+    for (const [key, original] of uniqueNeedles) {
+      const lexical = phraseCounts.get(original.normalize('NFKC').toLowerCase()) ?? { documents: 0, occurrences: 0 };
+      const state = countsByNeedle.get(key);
+      if (lexical.documents !== state.documents || lexical.occurrences !== state.occurrences) {
+        throw new Error('literal-lexical-mismatch');
+      }
+    }
+    references.sort((left, right) =>
+      left.path < right.path ? -1 : left.path > right.path ? 1 :
+      left.line - right.line || left.needleIndex - right.needleIndex || left.normalizedStart - right.normalizedStart);
+    const pageSize = 256;
+    const pages = [];
+    for (let offset = 0; offset < references.length; offset += pageSize) pages.push(references.slice(offset, offset + pageSize));
+    repository?.pages?.set(ownerId, new Map(pages.map((page, index) => [index, page])));
+    const summary = {
+      matchMode: 'nfkc-unicode-lower-line-substring-v1',
+      generationId: 'synthetic-lexical-literal',
+      receipt: { version: 1, incarnation: 'lexical-literal', mutation: 1 },
+      sources: documents.size,
+      needles: normalized.map((key, index) => {
+        const state = countsByNeedle.get(key);
+        return state
+          ? { needle: requested[index], normalizedNeedle: key, documents: state.documents, matchingLines: state.matchingLines, occurrences: state.occurrences }
+          : { needle: requested[index], normalizedNeedle: key, documents: 0, matchingLines: 0, occurrences: 0 };
+      }),
+      pageCount: pages.length,
+    };
+    let closed = false;
+    const handle = {
+      getSummary: () => {
+        if (closed) return Promise.reject(new Error('inventory-closed'));
+        signal?.throwIfAborted();
+        return Promise.resolve(summary);
+      },
+      readPage: (index) => {
+        if (closed) return Promise.reject(new Error('inventory-closed'));
+        signal?.throwIfAborted();
+        if (!Number.isSafeInteger(index) || index < 0 || index >= pages.length) return Promise.resolve(null);
+        return Promise.resolve({ pageIndex: index, nextPage: index + 1 < pages.length ? index + 1 : null, references: pages[index] });
+      },
+      close: async () => {
+        if (closed) return;
+        closed = true;
+        await repository?.deleteLiteralPages?.(ownerId);
+      },
+    };
+    return handle;
+  };
+}
+
+/**
+ * 새 lexical 색인 결과에 아직 본문 일치가 없는 메타데이터(경로·제목·헤딩·태그) 후보를 보강합니다.
+ * 새 lexical 엔진은 metadata token만으로 passage를 새로 일치시키지 않으므로 field-title/path 단서를
+ * 같은 색인 안에서 경로 prior로 복원합니다. 본문 일치 후보보다 낮은 점수로만 덧붙입니다.
+ */
+function createQualityLexicalService(service, lineCountFor) {
+  const searchBase = service.search.bind(service);
+  const metadataCandidates = (request) => {
+    const records = service.getRecords();
+    const termsByFacet = request.facets
+      .map((facet) => ({
+        id: facet.id,
+        terms: [...new Set((facet.terms ?? []).map((term) => term.term))].filter(Boolean),
+      }))
+      .filter((facet) => facet.terms.length > 0);
+    if (termsByFacet.length === 0) return [];
+    const allTerms = [...new Set(termsByFacet.flatMap((facet) => facet.terms))];
+    const recordTokens = new Map();
+    const frequencies = new Map();
+    for (const record of records) {
+      if (record.status === 'failed') continue;
+      const metadata = [record.path, record.title, ...record.headings, ...record.tags, ...record.aliases].join('\n');
+      const tokens = new Set(tokenizeRust(metadata) ?? metadata.toLowerCase().split(/[^\p{L}\p{N}]+/u));
+      recordTokens.set(record.path, tokens);
+      for (const term of allTerms) if (tokens.has(term)) frequencies.set(term, (frequencies.get(term) ?? 0) + 1);
+    }
+    if (frequencies.size === 0) return [];
+    const total = Math.max(1, records.length);
+    const scored = [];
+    for (const record of records) {
+      if (record.status === 'failed') continue;
+      const tokens = recordTokens.get(record.path);
+      if (!tokens) continue;
+      const matchedFacets = [];
+      let score = 0;
+      let matchedCount = 0;
+      for (const facet of termsByFacet) {
+        let facetMatched = false;
+        for (const term of facet.terms) {
+          if (!tokens.has(term)) continue;
+          facetMatched = true;
+          matchedCount++;
+          const frequency = frequencies.get(term) ?? 1;
+          score += Math.log(1 + total / Math.max(1, frequency));
+        }
+        if (facetMatched) matchedFacets.push(facet.id);
+      }
+      if (matchedCount < 2 || matchedFacets.length === 0) continue;
+      if (score <= 0) continue;
+      scored.push({
+        path: record.path,
+        score: score * 0.25,
+        facets: matchedFacets,
+        passageCount: 1,
+        startLine: 1,
+        endLine: Math.max(1, lineCountFor(record.path)),
+      });
+    }
+    scored.sort((left, right) => right.score - left.score || (left.path < right.path ? -1 : 1));
+    return scored.slice(0, 16);
+  };
+  return {
+    getStatus: () => service.getStatus(),
+    isReady: () => service.isReady(),
+    initialize: () => service.initialize(),
+    whenReady: () => service.whenReady(),
+    syncNow: () => service.syncNow(),
+    compactNow: () => service.compactNow(),
+    rebuild: () => service.rebuild(),
+    queuePathChange: (path) => service.queuePathChange(path),
+    getIndexedPaths: () => service.getIndexedPaths(),
+    getRecord: (path) => service.getRecord(path),
+    getRecords: () => service.getRecords(),
+    dispose: () => service.dispose(),
+    search: async (request) => {
+      const response = await searchBase(request);
+      if (!response) return response;
+      const existing = new Set(response.documents.map((document) => document.path));
+      const extra = metadataCandidates(request).filter((document) => !existing.has(document.path));
+      const documents = extra.length === 0
+        ? response.documents
+        : [...response.documents, ...extra].sort(
+            (left, right) => right.score - left.score || (left.path < right.path ? -1 : 1),
+          );
+      // 비교 질의는 facet별 후보 귀속을 보존해야 하므로 facet 하나만 남긴 문서 행으로 나눕니다.
+      const expanded = (request.facets?.length ?? 0) > 1
+        ? documents.flatMap((document) =>
+            (document.facets?.length ? document.facets : ['']).map((facetId) => ({
+              ...document,
+              facets: [facetId],
+            })),
+          )
+        : documents;
+      return extra.length === 0 && expanded === documents
+        ? response
+        : { ...response, documents: expanded };
+    },
+  };
+}
+
+const QUALITY_LEXICAL_DB_PREFIX = 'quality-lexical-';
+
+async function createSyntheticLexicalRuntime(documents, ledger) {
+  const encoder = new TextEncoder();
+  const files = new Map();
+  const texts = new Map();
+  for (const document of documents) {
+    const name = document.path.split('/').at(-1) ?? document.path;
+    const dot = name.lastIndexOf('.');
+    const extension = dot >= 0 ? name.slice(dot + 1) : '';
+    const basename = dot >= 0 ? name.slice(0, dot) : name;
+    const size = encoder.encode(document.text).length;
+    const file = Object.assign(new TFile(), {
+      path: document.path,
+      name,
+      basename,
+      extension,
+      stat: { mtime: 1, ctime: 1, size },
+    });
+    files.set(document.path, file);
+    texts.set(document.path, document.text);
+  }
+  let allowed = documents.filter((document) => !document.path.startsWith('excluded/')).map((document) => document.path);
+  const settings = DEFAULT_QUALITY_SETTINGS;
+  const app = {
+    configDir: '.obsidian',
+    vault: {
+      getAbstractFileByPath: (path) => files.get(path) ?? null,
+      getFiles: () => [...files.values()],
+      cachedRead: async (file) => texts.get(file.path) ?? '',
+      read: async (file) => texts.get(file.path) ?? '',
+      readBinary: async (file) => encoder.encode(texts.get(file.path) ?? '').buffer,
+      adapter: {
+        stat: async (path) => files.get(path)?.stat ?? null,
+        read: async (path) => texts.get(path) ?? null,
+      },
+    },
+    metadataCache: { getFileCache: () => ({}) },
+  };
+  const dbName = `${QUALITY_LEXICAL_DB_PREFIX}${crypto.randomUUID()}`;
+  const lexicalHost = {
+    dbName,
+    listCandidates() {
+      const candidates = [];
+      for (const path of allowed) {
+        const file = files.get(path);
+        if (!file) continue;
+        candidates.push({
+          path,
+          mtime: file.stat.mtime,
+          size: file.stat.size,
+          title: file.basename,
+          headings: [],
+          tags: [],
+          aliases: [],
+        });
+      }
+      return Promise.resolve(candidates);
+    },
+    readText(path) {
+      const file = files.get(path);
+      if (!file) return Promise.reject(new Error('missing-file'));
+      const text = texts.get(path) ?? '';
+      return Promise.resolve({ text, contentHash: createContentHash(text) });
+    },
+  };
+  const service = new LexicalIndexService(lexicalHost);
+  if (!(await service.whenReady())) throw new Error('quality-lexical-index-unavailable');
+  const wrappedService = createQualityLexicalService(service, (path) => {
+    const text = texts.get(path);
+    return text === undefined ? 1 : text.split('\n').length;
+  });
+  let closed = false;
+  let epoch = 0;
+  const literalRepository = createLiteralPageRepository();
+  const host = {
+    app,
+    lexicalIndexService: wrappedService,
+    settings,
+    getCurrentSettings: () => settings,
+    getCandidatePaths: async () => allowed,
+    literalStore: literalRepository,
+    openLiteralInventory: createLexicalLiteralInventory({
+      service: wrappedService,
+      readText: (path) => Promise.resolve(texts.get(path) ?? null),
+      repository: literalRepository,
+    }),
+    acquireSnapshot: () => {
+      const capturedEpoch = epoch;
+      return {
+        service: wrappedService,
+        isCurrent: () => !closed && capturedEpoch === epoch,
+        release: () => { if (ledger) ledger.releases++; },
+      };
+    },
+  };
+  return {
+    host,
+    texts,
+    files,
+    service,
+    setAllowed: (paths) => { allowed = [...paths]; epoch++; },
+    close: () => {
+      if (closed) return;
+      closed = true;
+      wrappedService.dispose();
+    },
+  };
+}
+
 export function createEngineOnlyVaultHost(app, plugin, lease) {
   appLogger.configure({ mirrorToConsole: false, minLevel: 'fatal' });
-  const getCandidatePaths = async () => (await getRagCandidateFiles(app.vault, plugin.settings.rag, plugin.settings.chat)).map((file) => file.path);
-  return { app, ragEngine: lease.ragEngine, documentCorpus: lease.documentCorpus, getCandidatePaths,
+  const settings = qualitySettings(plugin);
+  const getCandidatePaths = async () => (await getRagCandidateFiles(app.vault, settings.rag, settings.chat)).map((file) => file.path);
+  const service = lease?.lexicalIndexService ?? plugin?.getLexicalIndexService?.() ?? null;
+  const reader = createVaultSourceReader(app, true, lease?.chunkConfig);
+  const literalRepository = createLiteralPageRepository();
+  return {
+    app,
+    lexicalIndexService: service,
+    settings,
+    getCurrentSettings: () => qualitySettings(plugin),
+    literalStore: literalRepository,
+    openLiteralInventory: service
+      ? createLexicalLiteralInventory({
+          service,
+          readText: async (path) => (await reader(path)).text,
+          repository: literalRepository,
+        })
+      : undefined,
+    getCandidatePaths,
     acquireSnapshot: () => ({ ...lease, release: () => {} }),
   };
 }
+
 export async function readOracleDocuments(host, lease, assertGoldCurrent) {
   const allowed = new Set(await host.getCandidatePaths());
-  const paths = (await lease.documentCorpus.getIndexedFilePaths()).filter((path) => allowed.has(path));
-  const reader = createVaultSourceReader(host.app, true, lease.chunkConfig);
+  const indexedPaths = await (lease?.lexicalIndexService?.getIndexedPaths?.() ?? []);
+  const paths = indexedPaths.filter((path) => allowed.has(path));
+  const reader = createVaultSourceReader(host.app, true, lease?.chunkConfig);
   const documents = [];
-  for (const path of paths) {
+  const batchSize = 16;
+  for (let offset = 0; offset < paths.length; offset += batchSize) {
     assertGoldCurrent?.();
-    const source = await reader(path);
-    if (source.text === null) throw new Error('quality-source-unavailable');
-    documents.push({ path, text: source.text, revision: source.revision, contentHash: source.contentHash });
+    const batch = paths.slice(offset, offset + batchSize);
+    const sources = await Promise.all(batch.map((path) => reader(path)));
+    assertGoldCurrent?.();
+    for (const [index, source] of sources.entries()) {
+      if (source.text === null) throw new Error('quality-source-unavailable');
+      documents.push({
+        path: batch[index],
+        text: source.text,
+        revision: source.revision,
+        contentHash: source.contentHash,
+      });
+    }
   }
   return documents;
 }
+
 export async function createSyntheticProduct(documents, ledger) {
   appLogger.configure({ mirrorToConsole: false, minLevel: 'fatal' });
-  const files = new Map(), texts = new Map(), revisions = new Map();
-  const documentCorpus = new IndexedDbDocumentCorpusStore(`quality-corpus-${crypto.randomUUID()}`);
-  const chunkConfig = { chunkSize: 1200, overlap: 0 };
-  const bm25 = new IndexedDbBM25Index(`quality-loop-${Date.now()}-${Math.random()}`);
-  await bm25.load();
-  for (const document of documents) {
-    const name = document.path.split('/').at(-1);
-    const file = Object.assign(new TFile(), { path: document.path, name, basename: name.slice(0, -3), extension: 'md', stat: { mtime: 1, ctime: 1, size: new TextEncoder().encode(document.text).length } });
-    files.set(file.path, file); texts.set(file.path, document.text);
-    const source = prepareSourceBytesRust('md', new TextEncoder().encode(document.text), { path: file.path, ...chunkConfig });
-    const prepared = source?.prepared;
-    if (!source?.ok || !prepared?.bodyPlan) throw new Error('quality-source-preparation-unavailable');
-    const chunks = buildSourceDocuments(file, source.text, chunkConfig, source.segments, undefined, prepared.chunks, prepared.contentHash);
-    bm25.replaceSourceDocuments(file.path, chunks);
-    const revision = { sourceMtime: 1, sourceSize: file.stat.size, contentHash: prepared.contentHash };
-    await documentCorpus.replaceBatchFileDocuments([{ filePath: file.path, documents: chunks, sourceRevision: revision,
-      sourceMetadata: { segments: source.segments }, sourceMetadataHash: prepared.sourceMetadataHash, sourceBody: { text: source.text, plan: prepared.bodyPlan } }]);
-    revisions.set(file.path, { ...revision, sourceMetadataHash: prepared.sourceMetadataHash, verified: true });
-  }
-  await bm25.flush();
-  if (documents.length === 0) await documentCorpus.initializeEmptyDurabilityReceipt();
-  let allowed = documents.filter((doc) => !doc.path.startsWith('excluded/')).map((doc) => doc.path);
-  const app = { vault: {
-    getAbstractFileByPath: (path) => files.get(path) ?? null,
-    readBinary: async (file) => new TextEncoder().encode(texts.get(file.path)).buffer,
-    adapter: { stat: async (path) => files.get(path)?.stat ?? null },
-  }, metadataCache: { getFileCache: () => ({}) } };
-  let closed = false, epoch = 0;
-  const literalInventorySource = { corpus: documentCorpus, captureScope: () => {
-    const capturedEpoch = epoch;
-    return Promise.resolve({ generationId: 'synthetic-generation', sources: new Map(allowed.map((path) => [path, revisions.get(path) ?? { sourceMtime: 0, sourceSize: 0, contentHash: '', sourceMetadataHash: '', verified: false }])), isCurrent: () => !closed && capturedEpoch === epoch });
-  } };
-  const ragEngine = new RAGQueryEngine(null, null, bm25, undefined, 0, { corpusStore: documentCorpus, literalInventorySource, getCandidatePaths: async () => new Set(allowed) });
-  const host = { app, ragEngine, documentCorpus, getCandidatePaths: async () => allowed,
-    acquireSnapshot: () => {
-      const capturedEpoch = epoch;
-      return { ragEngine, documentCorpus, chunkConfig, isCurrent: () => !closed && capturedEpoch === epoch,
-        release: () => { ledger.releases++; } };
-    },
-  };
-  return { host, texts, files, setAllowed: (paths) => { allowed = paths; epoch++; }, close: () => { closed = true; bm25.close(); documentCorpus.close(); } };
+  return createSyntheticLexicalRuntime(documents, ledger);
 }
 
 function assertQualityOutcome(testCase, source, result) {
@@ -96,14 +461,171 @@ function assertQualityOutcome(testCase, source, result) {
   )) throw new Error('quality-outcome-incomplete');
 }
 
+function splitCorpusEntry(entry, maxChars) {
+  const text = entry.metadata.text ?? '';
+  const lines = text.split('\n');
+  const baseStart = Number.isSafeInteger(entry.metadata.startLine) && entry.metadata.startLine >= 1
+    ? entry.metadata.startLine
+    : 1;
+  const chunks = [];
+  let current = [];
+  let currentChars = 0;
+  let currentStart = baseStart;
+  const flush = (endIndex) => {
+    if (current.length === 0) return;
+    chunks.push({
+      id: `${entry.metadata.filePath}::${chunks.length}`,
+      vector: [],
+      metadata: {
+        ...entry.metadata,
+        startLine: currentStart,
+        endLine: baseStart + endIndex - 1,
+        text: current.join('\n'),
+      },
+    });
+    current = [];
+    currentChars = 0;
+  };
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    const nextChars = currentChars + line.length + (current.length > 0 ? 1 : 0);
+    if (current.length > 0 && nextChars > maxChars) {
+      flush(index);
+      currentStart = baseStart + index;
+    }
+    current.push(line);
+    currentChars += line.length + (current.length > 1 ? 1 : 0);
+  }
+  flush(lines.length);
+  return chunks.length > 0 ? chunks : [entry];
+}
+
+// lexical 소스의 파일 단위 entry를 제품 chunk 예산에 맞춰 나눠 한 문서의 여러 구절도 심사합니다.
+function wrapCorpusWithChunks(corpus, maxChars) {
+  const cache = new Map();
+  const loadChunks = async (path) => {
+    if (!cache.has(path)) {
+      const pending = Promise.resolve(corpus.getEntriesByFilePaths([path])).then((entries) =>
+        entries.flatMap((entry) => splitCorpusEntry(entry, maxChars)),
+      );
+      cache.set(path, pending);
+    }
+    return cache.get(path);
+  };
+  return {
+    getFileIndexRecords: async () => {
+      const records = await corpus.getFileIndexRecords();
+      const counts = new Map();
+      await Promise.all(records.map(async (record) => {
+        const chunks = await loadChunks(record.filePath);
+        counts.set(record.filePath, chunks.length);
+      }));
+      return records.map((record) => ({
+        ...record,
+        vectorCount: Math.max(1, counts.get(record.filePath) ?? record.vectorCount ?? 1),
+      }));
+    },
+    getEntriesByFilePaths: (paths) => {
+      const unique = [...new Set(paths)];
+      return Promise.all(unique.map((path) => loadChunks(path))).then((groups) => groups.flat());
+    },
+  };
+}
+
+async function collectQualitySearchSource(host, question, query, signal, lease, releaseLease) {
+  if (!host.lexicalIndexService) return null;
+  const initialIndexedPaths = host.lexicalIndexService.getIndexedPaths();
+  const initialAllowedPaths = typeof host.getCandidatePaths === 'function'
+    ? await host.getCandidatePaths()
+    : initialIndexedPaths;
+  const base = await collectLexicalSearchSource({
+    app: host.app,
+    service: host.lexicalIndexService,
+    settings: host.settings ?? DEFAULT_QUALITY_SETTINGS,
+    getCurrentSettings: host.getCurrentSettings,
+    question,
+    query,
+    signal,
+    ...(typeof host.expandQuery === 'function' ? { expandQuery: host.expandQuery } : {}),
+  });
+  if (!base) return null;
+  const allIndexedPaths = await base.getIndexedPaths();
+  const allowedPaths = initialAllowedPaths ?? allIndexedPaths;
+  const allowed = new Set(allowedPaths);
+  const scopedPaths = allIndexedPaths.filter((path) => allowed.has(path));
+  const notIndexed = [...allowed].filter((path) => !allIndexedPaths.includes(path)).length;
+  const handles = new Set();
+  let released = false;
+  const openLiteral = host.openLiteralInventory;
+  const wrappedOpen = typeof openLiteral === 'function'
+    ? async (needles, literalSignal, paths) => {
+        const handle = await openLiteral(needles, literalSignal, paths);
+        handles.add(handle);
+        return handle;
+      }
+    : undefined;
+  const release = () => {
+    if (released) return Promise.resolve();
+    released = true;
+    return (async () => {
+      for (const handle of handles) {
+        try { await handle.close?.(); } catch { /* 정리 실패는 finally 경로에서 다시 판정합니다. */ }
+      }
+      handles.clear();
+      releaseLease?.();
+    })();
+  };
+  const inventory = base.inventory
+    ? { ...base.inventory, indexedCount: scopedPaths.length, unreviewedCount: 0, notIndexedCount: notIndexed }
+    : { indexedCount: scopedPaths.length, unreviewedCount: 0, notIndexedCount: notIndexed };
+  const chunkChars = Number.isSafeInteger(host.settings?.rag?.chunkSize) && host.settings.rag.chunkSize > 0
+    ? host.settings.rag.chunkSize
+    : DEFAULT_QUALITY_SETTINGS.rag.chunkSize;
+  return {
+    ...base,
+    corpus: wrapCorpusWithChunks(base.corpus, chunkChars),
+    getIndexedPaths: () => Promise.resolve(scopedPaths),
+    inventory,
+    openLiteralInventory: wrappedOpen,
+    isCurrent: lease && typeof lease.isCurrent === 'function' ? lease.isCurrent : undefined,
+    release,
+  };
+}
+
+export async function collectIndexedSearchSource(host, query, signal, question = query) {
+  const source = await collectQualitySearchSource(host, question, query, signal, null, undefined);
+  return source;
+}
+
 export async function runProductCase(host, testCase, ledger, signal, consume) {
   appLogger.configure({ mirrorToConsole: false, minLevel: 'fatal' });
   const gold = testCase.information ?? [];
   if (new Set(gold.map((info) => info.id)).size !== gold.length) throw new Error('quality-duplicate-gold-id');
   const excluded = new Set(testCase.hardExcludedPaths);
   const hasExcluded = (paths) => paths?.some((path) => excluded.has(path));
-  const source = await collectIndexedSearchSource(host, testCase.question, signal);
+  let lease = null;
+  let leaseReleased = false;
+  const releaseLease = () => {
+    if (leaseReleased) return;
+    leaseReleased = true;
+    lease?.release?.();
+  };
+  if (typeof host.acquireSnapshot === 'function') {
+    lease = host.acquireSnapshot();
+    if (!lease) {
+      signal?.throwIfAborted();
+      throw new Error('quality-source-unavailable');
+    }
+  }
+  let source;
+  try {
+    source = await collectQualitySearchSource(host, testCase.question, testCase.question, signal, lease, releaseLease);
+  } catch (error) {
+    releaseLease();
+    throw error;
+  }
   if (!source) {
+    releaseLease();
     signal?.throwIfAborted();
     throw new Error('quality-source-unavailable');
   }

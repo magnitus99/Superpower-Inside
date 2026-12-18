@@ -432,118 +432,6 @@ fn build_plugin_file_maintenance_plan(input: &PluginFileMaintenanceInput<'_>) ->
     .to_string()
 }
 
-/// Plans stale file-index paths from a bounded host page.
-#[must_use]
-#[wasm_bindgen]
-pub fn plan_vector_file_index_batch_json(
-    records_json: &str,
-    embedding_provider: &str,
-    embedding_model: &str,
-    max_deletions: usize,
-) -> String {
-    let Ok(values) = serde_json::from_str::<JsonValue>(records_json) else {
-        return String::new();
-    };
-    let Some(records) = values.as_array() else {
-        return String::new();
-    };
-    if embedding_provider.is_empty() || embedding_model.is_empty() {
-        return String::new();
-    }
-    let mut stale_paths = BTreeSet::new();
-    for value in records {
-        let Some(record) = value.as_object() else {
-            return String::new();
-        };
-        let Some(file_path) = record.get("filePath").and_then(JsonValue::as_str) else {
-            return String::new();
-        };
-        let is_eligible = record
-            .get("isEligible")
-            .and_then(JsonValue::as_bool)
-            .unwrap_or(false);
-        let is_complete = record
-            .get("hasCompleteMetadata")
-            .and_then(JsonValue::as_bool)
-            .unwrap_or(false);
-        let provider_matches =
-            record.get("embeddingProvider").and_then(JsonValue::as_str) == Some(embedding_provider);
-        let model_matches =
-            record.get("embeddingModel").and_then(JsonValue::as_str) == Some(embedding_model);
-        if !is_eligible || !is_complete || !provider_matches || !model_matches {
-            stale_paths.insert(file_path.to_owned());
-        }
-    }
-    let delete_file_paths = stale_paths
-        .into_iter()
-        .take(max_deletions)
-        .collect::<Vec<_>>();
-    json!({ "deleteFilePaths": delete_file_paths }).to_string()
-}
-
-/// Plans stale vector ids from a bounded metadata-only host page.
-#[must_use]
-#[wasm_bindgen]
-pub fn plan_vector_record_batch_json(
-    records_json: &str,
-    embedding_provider: &str,
-    embedding_model: &str,
-    expected_dimension: usize,
-    max_deletions: usize,
-) -> String {
-    let Ok(values) = serde_json::from_str::<JsonValue>(records_json) else {
-        return String::new();
-    };
-    let Some(records) = values.as_array() else {
-        return String::new();
-    };
-    if embedding_provider.is_empty() || embedding_model.is_empty() || expected_dimension == 0 {
-        return String::new();
-    }
-    let mut delete_ids = BTreeSet::new();
-    for value in records {
-        let Some(record) = value.as_object() else {
-            return String::new();
-        };
-        let Some(id) = record.get("id").and_then(JsonValue::as_str) else {
-            return String::new();
-        };
-        let provider_matches =
-            record.get("embeddingProvider").and_then(JsonValue::as_str) == Some(embedding_provider);
-        let model_matches =
-            record.get("embeddingModel").and_then(JsonValue::as_str) == Some(embedding_model);
-        let dimension_matches = record
-            .get("dimension")
-            .and_then(JsonValue::as_u64)
-            .and_then(|dimension| usize::try_from(dimension).ok())
-            == Some(expected_dimension);
-        let linked = record
-            .get("fileIndexExists")
-            .and_then(JsonValue::as_bool)
-            .unwrap_or(false);
-        let metadata_complete = record
-            .get("metadataComplete")
-            .and_then(JsonValue::as_bool)
-            .unwrap_or(false);
-        let generation_matches = record.get("contentHash") == record.get("fileContentHash")
-            && record.get("updated") == record.get("fileUpdated");
-        if !provider_matches
-            || !model_matches
-            || !dimension_matches
-            || !linked
-            || !metadata_complete
-            || !generation_matches
-        {
-            delete_ids.insert(id.to_owned());
-        }
-    }
-    let delete_ids = delete_ids
-        .into_iter()
-        .take(max_deletions)
-        .collect::<Vec<_>>();
-    json!({ "deleteIds": delete_ids }).to_string()
-}
-
 /// Creates a collision-resistant deterministic key for one namespaced `IndexedDB` record.
 #[must_use]
 #[wasm_bindgen]
@@ -968,19 +856,6 @@ mod tests {
                 .contains("SuperpowerInsideEmbeddingCache")
         );
         assert!(!delete_names.to_string().contains("aaaaaaaa"));
-    }
-
-    #[test]
-    fn vector_batches_reject_ineligible_or_mismatched_generations() {
-        let file_records = r#"[{"filePath":"notes/a.md","isEligible":true,"hasCompleteMetadata":true,"embeddingProvider":"current","embeddingModel":"model"},{"filePath":"notes/b.md","isEligible":false,"hasCompleteMetadata":true,"embeddingProvider":"current","embeddingModel":"model"}]"#;
-        let file_plan = plan_vector_file_index_batch_json(file_records, "current", "model", 8);
-        assert!(file_plan.contains("notes/b.md"));
-        assert!(!file_plan.contains("notes/a.md"));
-
-        let vectors = r#"[{"id":"keep","embeddingProvider":"current","embeddingModel":"model","dimension":2,"fileIndexExists":true,"metadataComplete":true,"contentHash":"generation","fileContentHash":"generation","updated":5,"fileUpdated":5},{"id":"orphan","embeddingProvider":"current","embeddingModel":"model","dimension":2,"fileIndexExists":false,"metadataComplete":true,"contentHash":"generation","fileContentHash":"generation","updated":5,"fileUpdated":5}]"#;
-        let vector_plan = plan_vector_record_batch_json(vectors, "current", "model", 2, 8);
-        assert!(vector_plan.contains("orphan"));
-        assert!(!vector_plan.contains("keep"));
     }
 
     #[test]

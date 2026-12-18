@@ -1,7 +1,7 @@
 import { setIcon } from 'obsidian';
 import { t, type I18nKeys } from '../i18n';
 import { isDomInstance } from '../utils/dom';
-import type { RetrievalProviderDiagnostic } from '../rag/retrieval-pipeline';
+import type { RetrievalProviderDiagnostic } from '../rag/retrieval-diagnostics';
 import { createCitationCardView } from './source-panel';
 import type { ChatMessageWithMeta } from './types';
 import { planResearchCitationIndicesRust } from '../rag/rust-core';

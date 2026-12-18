@@ -1,8 +1,7 @@
 import { TFile, TFolder, type App } from 'obsidian';
 import { createRequire } from 'node:module';
 import { describe, expect, it, vi } from 'vitest';
-import { RAGQueryEngine, type QueryResult } from '../rag/query';
-import { MemoryVectorStore } from '../rag/store';
+import type { QueryResult } from './native-vault-query-types';
 import { createContentHash } from '../rag/hash';
 import type { RAGConfig, ChatConfig } from '../settings';
 import { RagNativeVaultFileScope } from './rag-native-vault-file-scope';
@@ -330,25 +329,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
         excludePaths: [],
         excludeExts: [],
         excludeChatFolder: false,
-        chunkSize: 100,
-        overlap: 0,
-        embeddingProvider: 'openai',
-        embeddingModel: 'test',
-        autoUpdateEnabled: false,
-        autoUpdateIntervalMin: 5,
         minScore: 0,
-        annEnabled: false,
-        annClusterCount: 0,
-        annProbeCount: 4,
-        structuralGraphEnabled: true,
-        enableBM25: true,
-        bm25Weight: 0.3,
-        performanceTuningMode: 'auto',
-        performanceGuardEnabled: true,
-        maxEmbeddingBatchSize: 32,
-        indexingYieldMs: 25,
-        slowEventLoopThresholdMs: 150,
-        slowBatchThresholdMs: 3000,
       };
       const chat: ChatConfig = {
         saveFolder: 'Chats',
@@ -1584,119 +1565,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     ]);
     expect(result.citations.map((citation) => citation.filePath)).toHaveLength(3);
     expect(readBinary).toHaveBeenCalledTimes(3);
-  });
-
-  it('production vector file record가 stale 또는 missing이면 live lexical을 함께 탐색한다', async () => {
-    const indexedNote = createFile('Projects/Indexed.md', '현재 본문에는 검색어가 없다.');
-    const newNote = createFile('Projects/New-Live.md', '새 고객 이탈 근거');
-    const store = new MemoryVectorStore();
-    await store.add([
-      {
-        id: 'indexed-production-entry',
-        vector: [1, 0],
-        metadata: {
-          filePath: indexedNote.path,
-          startLine: 0,
-          endLine: 0,
-          text: 'semantic retention evidence',
-          sourceMtime: indexedNote.stat.mtime - 1,
-          sourceSize: indexedNote.stat.size,
-          contentHash: 'indexed-content',
-          indexedAt: 1,
-          embeddingProvider: 'test-provider',
-          embeddingModel: 'test-model',
-        },
-      },
-    ]);
-    const engine = new RAGQueryEngine(
-      store,
-      {
-        embed: () => Promise.resolve([1, 0]),
-        embedBatch: (texts) => Promise.resolve(texts.map(() => [1, 0])),
-      },
-      undefined,
-      0.3,
-      0,
-      { embeddingModel: 'test-model' },
-    );
-    const readBinary = vi.fn((file: TFile & { content: string }) =>
-      Promise.resolve(sourceBytes(file.content)),
-    );
-    const port = createNativeVaultPort(
-      createApp([indexedNote, newNote], {}, readBinary),
-      undefined,
-      () => engine,
-    );
-
-    const result = await port.search({
-      action: 'search',
-      query: '고객 이탈',
-      path: '',
-      limit: 3,
-      match: 'all',
-    });
-
-    expect(result.hits.map((hit) => hit.path)).toEqual(
-      expect.arrayContaining([indexedNote.path, newNote.path]),
-    );
-    expect(result.hits.find((hit) => hit.path === newNote.path)?.retrievalSources).toEqual([
-      'live-lexical',
-    ]);
-    expect(readBinary).toHaveBeenCalledTimes(2);
-  });
-
-  it('메타데이터가 같아도 해시가 다른 인덱스 구간은 검증된 근거로 승격하지 않는다', async () => {
-    const indexedNote = createFile('Projects/Healthy.md', '현재 본문');
-    const store = new MemoryVectorStore();
-    await store.add([
-      {
-        id: 'healthy-production-entry',
-        vector: [1, 0],
-        metadata: {
-          filePath: indexedNote.path,
-          startLine: 0,
-          endLine: 0,
-          text: 'semantic healthy evidence',
-          sourceMtime: indexedNote.stat.mtime,
-          sourceSize: indexedNote.stat.size,
-          contentHash: 'healthy-content',
-          indexedAt: 1,
-          embeddingProvider: 'test-provider',
-          embeddingModel: 'test-model',
-        },
-      },
-    ]);
-    const engine = new RAGQueryEngine(
-      store,
-      {
-        embed: () => Promise.resolve([1, 0]),
-        embedBatch: (texts) => Promise.resolve(texts.map(() => [1, 0])),
-      },
-      undefined,
-      0.3,
-      0,
-      { embeddingModel: 'test-model' },
-    );
-    const readBinary = vi.fn((file: TFile & { content: string }) =>
-      Promise.resolve(sourceBytes(file.content)),
-    );
-    const port = createNativeVaultPort(
-      createApp([indexedNote], {}, readBinary),
-      undefined,
-      () => engine,
-    );
-
-    const result = await port.search({
-      action: 'search',
-      query: 'healthy semantic',
-      path: '',
-      limit: 3,
-      match: 'all',
-    });
-
-    expect(result.hits[0]?.path).toBe(indexedNote.path);
-    expect(result.hits[0]).toMatchObject({ citationStatus: 'candidate', requiresRead: true });
-    expect(readBinary).toHaveBeenCalledOnce();
   });
 
   it('ready 인덱스 결과가 모두 숨김 대상이면 같은 검색 범위의 원문을 확인한다', async () => {

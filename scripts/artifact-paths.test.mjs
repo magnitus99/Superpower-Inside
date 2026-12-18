@@ -25,7 +25,6 @@ describe('자체 생성물 통합 경로', () => {
     expect(build).not.toContain('node_modules/.bin/wasm-opt');
     expect(source('scripts/check-rust-local.mjs')).toContain('ARTIFACT_PATHS.rust');
     expect(source('scripts/check-rust-security.mjs')).toContain('ARTIFACT_PATHS.rust');
-    expect(source('scripts/copy-ternlight-assets.mjs')).toContain('ARTIFACT_PATHS.plugin');
   });
 
   it('검증 캐시는 의존성 폴더나 루트 simulations에 생성하지 않는다', () => {
@@ -41,7 +40,7 @@ describe('자체 생성물 통합 경로', () => {
   it('캐시 전체가 아니라 명시된 생성 파일만 추적할 수 있다', async () => {
     const { spawnSync } = await import('node:child_process');
     const ignored = (file) => spawnSync('git', ['check-ignore', '--no-index', '-q', file]).status === 0;
-    for (const file of ['.local/cache/search-eval/result.json', '.local/plugin/data.json', '.local/plugin/embeddinggemma-300m/config.json', '.local/generated/private.json']) {
+    for (const file of ['.local/cache/search-eval/result.json', '.local/plugin/data.json', '.local/plugin/unused/config.json', '.local/generated/private.json']) {
       expect(ignored(file), file).toBe(true);
     }
     for (const file of ['.local/generated/rag-wasm/rag_wasm.js', '.local/generated/rag-wasm-bytes.ts', '.local/plugin/main.js', '.local/plugin/pdf-worker.js']) {

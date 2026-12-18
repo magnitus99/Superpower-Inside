@@ -1762,7 +1762,13 @@ fn build_passage(
     negated: &BTreeSet<String>,
 ) -> PassageDraft {
     let (start, end) = passage_bounds(document, anchor);
-    let quote = document.text.get(start..end).unwrap_or_default().to_owned();
+    let quote = document
+        .text
+        .get(start..end)
+        .unwrap_or_default()
+        .trim_end_matches(['\r', '\n'])
+        .to_owned();
+    let quote_end = start.saturating_add(quote.len());
     let context_before = document
         .text
         .get(
@@ -1821,7 +1827,7 @@ fn build_passage(
         end_line: line_of(
             &document.text,
             document.start_line,
-            end.saturating_sub(1).max(start),
+            quote_end.saturating_sub(1).max(start),
         ),
         quote,
         context_before,
@@ -3699,6 +3705,27 @@ mod tests {
                 Some((12, 12 + original.len()))
             );
         }
+    }
+
+    /// 파일 끝 개행을 넘어 인용 범위 밖 문자를 quote에 포함하지 않습니다.
+    #[test]
+    fn passage_quote_stops_at_end_line() {
+        let body = "First line.\nTarget signal lives here.\nLast line.\n";
+        let document =
+            json!({"path": "synthetic.md", "text": body, "startLine": 1, "revision": "current"});
+        let plan = plan_of(&json!({"question": "signal", "documents": [document]}));
+        let evidence = first_row(&plan, "evidence");
+        assert_eq!(
+            get(&evidence, "quote"),
+            &json!("First line.\nTarget signal lives here.\nLast line.")
+        );
+        assert_eq!(get(&evidence, "startLine"), &json!(1));
+        assert_eq!(get(&evidence, "endLine"), &json!(3));
+        let verified = verify_of(&json!({"evidence": [evidence], "documents": [document]}));
+        assert_eq!(
+            get(&first_row(&verified, "statuses"), "status"),
+            &json!("verified")
+        );
     }
 
     /// 길이가 변한 접두 뒤의 구문 anchor는 정규화 문자열의 byte 위치가 아닙니다.
