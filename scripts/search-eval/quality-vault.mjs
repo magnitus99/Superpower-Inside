@@ -66,7 +66,7 @@ export async function evaluateVaultRuntime(app, plugin, runtime, cases, oracle, 
 }
 
 async function evaluatePinnedVaultRuntime(app, plugin, runtime, gold, oracle, score, gate, ledger, audit) {
-  const acquire = plugin?.acquireRagEngineOnlySnapshot;
+  const acquire = plugin?.acquireSearchEngineOnlySnapshot;
   if (typeof acquire !== 'function') return { status: 'blocked', reason: 'engine-only-snapshot-required' };
   const goldBlocked = { status: 'blocked', reason: 'independent-gold-required' };
   const assertGoldCurrent = () => { if (!gold?.isCurrent()) throw new Error('independent-gold-required'); };
@@ -120,7 +120,7 @@ async function evaluatePinnedVaultRuntime(app, plugin, runtime, gold, oracle, sc
         passed: row.passed && !discoveryMissing && aggregationPass && current });
     }
     const report = ['provider', 'embedding', 'network'].every(key => ledger[key] === 0)
-      ? { schemaVersion: 1, status: gate(rows) ? 'passed' : 'failed', scope: 'vault-product-runtime', semantic: 'unverified-no-prepared-vectors', rows, ledger }
+      ? { schemaVersion: 1, status: gate(rows) ? 'passed' : 'failed', scope: 'vault-product-runtime', semantic: 'unverified-offline-lexical-only', rows, ledger }
       : { status: 'failed', reason: 'quality-attempt-blocked', ledger };
     assertGoldCurrent();
     return report;
@@ -148,7 +148,7 @@ export function buildQualityVaultCode({ root, outputPath, statusPath, vault, ato
     try {
       ${vault === undefined ? '' : `if (app.vault?.getName?.() !== ${JSON.stringify(vault)}) throw new Error('quality-host-mismatch');`}
       const plugin = app.plugins.plugins['superpower-inside'];
-      if (typeof plugin?.acquireRagEngineOnlySnapshot !== 'function') { emit({status:'blocked',reason:'engine-only-snapshot-required'}); return; }
+      if (typeof plugin?.acquireSearchEngineOnlySnapshot !== 'function') { emit({status:'blocked',reason:'engine-only-snapshot-required'}); return; }
       const hasIndependentGold = (${hasIndependentGold.toString()});
       const captureIndependentGold = (${captureIndependentGold.toString()});
       gold = captureIndependentGold(() => globalThis.superpowerQualityLoopCases);
@@ -265,7 +265,7 @@ export function validateVaultResult(raw, cases) {
     (!score.found || score.deliveredBytes > 0) &&
     (required > 0 || (score.duplication === 0 && (!score.passed || (score.deliveredBytes === 0 && score.noise === 0))));
   const {rows, ledger} = value;
-  if (value.schemaVersion !== 1 || value.reason !== undefined || value.scope !== 'vault-product-runtime' || value.semantic !== 'unverified-no-prepared-vectors' ||
+  if (value.schemaVersion !== 1 || value.reason !== undefined || value.scope !== 'vault-product-runtime' || value.semantic !== 'unverified-offline-lexical-only' ||
       !count(cases) || !cases || !Array.isArray(rows) || rows.length !== cases ||
       ledger?.releases !== 1 || !['provider', 'embedding', 'network'].every(k => ledger[k] === 0)) invalid();
   for (const r of rows) {
@@ -308,7 +308,7 @@ export async function runVaultQuality(args) {
   const selector = `vault=${vault}`;
   if (Buffer.byteLength(selector, 'utf8') > cliArgLimit) throw new Error('quality-vault-blocked');
   const root = fileURLToPath(new URL('../../', import.meta.url));
-  const parent = path.join(root, '.thinkrail/context/_work');
+  const parent = path.join(root, '.local/cache/search-eval/work');
   execFileSync('git', ['check-ignore', '--quiet', '--', parent], { cwd: root, stdio: 'ignore' });
   await mkdir(parent, { recursive: true });
   // A detached eval can finish after timeout and cleanup. Never reuse its destination.

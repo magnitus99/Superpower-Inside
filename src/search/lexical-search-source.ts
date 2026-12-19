@@ -5,9 +5,9 @@ import type {
   IndexedMatchCount,
   IndexedVaultCorpus,
 } from '../agent/indexed-vault-review';
-import { createContentHash } from '../rag/hash';
-import type { LexicalFileRecord, LexicalIndexService } from '../rag/lexical-index-service';
-import { isFastTextFile } from '../rag/obsidian-lexical-index-host';
+import { createContentHash } from '../core/hash';
+import type { LexicalFileRecord, LexicalIndexService } from '../core/lexical-index-service';
+import { isFastTextFile } from '../core/obsidian-lexical-index-host';
 import {
   planIndexedSearchQueriesRust,
   planNativeVaultFilteredIndicesRust,
@@ -17,13 +17,13 @@ import {
   type RustIndexedEvidenceFilters,
   type RustIndexedSearchFacet,
   type RustLexicalSearchResponse,
-} from '../rag/rust-core';
-import type { FileIndexRecord, VectorEntry } from '../rag/corpus-types';
+} from '../core/rust-core';
+import type { FileIndexRecord, PassageEntry } from '../core/corpus-types';
 import type { SuperpowerInsideSettings } from '../settings';
 import { appLogger } from '../utils/logger';
 import {
-  getRagPreparedContentVerdict,
-  isRagFileMetadataExcluded,
+  getSearchPreparedContentVerdict,
+  isSearchFileMetadataExcluded,
 } from '../utils/vault';
 import type { IndexedEvidenceSourceSnapshot, IndexedSearchSource } from './engine-adapter';
 import { createVaultRevisionReader, createVaultSourceReader } from './vault-source-readers';
@@ -85,13 +85,13 @@ export async function collectLexicalSearchSource(
     const file = app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return unavailable;
     const settings = liveSettings();
-    if (isRagFileMetadataExcluded(app.vault, file, settings.rag, settings.chat)) return unavailable;
+    if (isSearchFileMetadataExcluded(app.vault, file, settings.rag, settings.chat)) return unavailable;
     const source = isFastTextFile(file)
       ? await readCurrentTextSource(app, file, path, signal)
       : await baseSourceReader(path, signal);
     if (source.text === null) return source;
     if (app.vault.getAbstractFileByPath(path) !== file || file.path !== path) return unavailable;
-    const verdict = getRagPreparedContentVerdict(
+    const verdict = getSearchPreparedContentVerdict(
       app.vault,
       file,
       source.text,
@@ -482,10 +482,10 @@ function createLexicalVaultCorpus(
   records: ReadonlyMap<string, LexicalFileRecord>,
   sourceReader: NonNullable<IndexedSearchSource['sourceReader']>,
 ): IndexedVaultCorpus & { getIndexedFilePaths(): Promise<string[]> } {
-  const entryCache = new Map<string, Promise<VectorEntry[]>>();
+  const entryCache = new Map<string, Promise<PassageEntry[]>>();
   let recordCache: Promise<readonly FileIndexRecord[]> | null = null;
 
-  const loadEntries = async (path: string): Promise<VectorEntry[]> => {
+  const loadEntries = async (path: string): Promise<PassageEntry[]> => {
     const record = records.get(path);
     if (!record || record.status === 'failed') return [];
     const snapshot = await sourceReader(path);
@@ -497,7 +497,6 @@ function createLexicalVaultCorpus(
     return [
       {
         id: `${path}::${record.contentHash ?? '0'}`,
-        vector: [],
         metadata: {
           filePath: path,
           heading: record.headings[0],
@@ -528,7 +527,7 @@ function createLexicalVaultCorpus(
             sourceMtime: record.mtime,
             sourceSize: record.size,
             ...(record.contentHash ? { contentHash: record.contentHash } : {}),
-            vectorCount: 1,
+            passageCount: 1,
             updated: record.updatedAt,
             hasCompleteMetadata: true,
           })),

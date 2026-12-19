@@ -47,7 +47,7 @@ describe('Superpower Inside 네이티브 Vault 도구', () => {
       },
     });
     expect(JSON.stringify(definition)).not.toMatch(/write|create|delete|modify/iu);
-    expect(definition.function.description).toContain('current RAG indexing policy');
+    expect(definition.function.description).toContain('current search indexing policy');
     expect(definition.function.description).toContain('excluded paths and extensions');
   });
 

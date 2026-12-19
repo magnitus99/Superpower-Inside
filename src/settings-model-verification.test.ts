@@ -105,7 +105,7 @@ describe('설정창 모델 생성 테스트', () => {
     });
     expect(typeof profile.models[0]?.verification.lastCheckedAt).toBe('number');
     expect(profile.models[0]?.verification).not.toHaveProperty('lastError');
-    expect(plugin.saveSettings).toHaveBeenCalledWith({ reinitRag: true, reinitMcp: false });
+    expect(plugin.saveSettings).toHaveBeenCalledWith({ reinitSearch: true, reinitMcp: false });
     expect(plugin.refreshBus.emit).toHaveBeenCalledWith('models', { status: 'success' });
     expect(statusSetText).toHaveBeenCalled();
     expect(refresh).toHaveBeenCalledWith('profile');

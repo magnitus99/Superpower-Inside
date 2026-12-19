@@ -5,7 +5,7 @@ import {
   type NativeVaultToolRuntimeLike,
 } from '../agent/native-vault-tool';
 import { setLanguage } from '../i18n';
-import * as rustCore from '../rag/rust-core';
+import * as rustCore from '../core/rust-core';
 import {
   appendAssistantToolRound,
   boundToolTranscript,

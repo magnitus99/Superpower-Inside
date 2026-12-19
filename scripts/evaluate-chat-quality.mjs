@@ -80,7 +80,7 @@ async function compileRuntime(root, directory) {
     export { setLanguage } from './src/i18n';
     export { appLogger } from './src/utils/logger';
     export { initializeChatGPTOAuth } from './src/llm/chatgpt-oauth';
-    export { getRagCandidateFiles } from './src/utils/vault';
+    export { getSearchCandidateFiles } from './src/utils/vault';
     export { createToolEvidencePrompt, createCompatibilityToolPrompt, parseCompatibilityToolTurn } from './src/chat/tool-protocol';
     export { prepareAssistantToolCalls, executeAssistantToolCalls, appendAssistantToolRound,
       markRepeatedToolCalls, collectToolCitations, enforceNativeToolAnswerContract } from './src/chat/tool-execution';

@@ -7,8 +7,8 @@ const wire = vi.hoisted(() => ({
 }));
 
 // 정상 경로는 생성된 실제 WASM을 사용하고, 손상 wire·초기화 실패만 합성합니다.
-vi.mock('../../.local/generated/rag-wasm/rag_wasm.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../.local/generated/rag-wasm/rag_wasm.js')>();
+vi.mock('../../.local/generated/core-wasm/core_wasm.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../.local/generated/core-wasm/core_wasm.js')>();
   wire.plan.mockImplementation(actual.plan_provider_quota_json);
   return {
     ...actual,
@@ -24,7 +24,7 @@ import {
   normalizeProviderQuotaRust,
   normalizeQuotaIntervalSecondsRust,
   summarizeProviderQuotaRust,
-} from '../rag/rust-core';
+} from '../core/rust-core';
 
 beforeEach(() => {
   wire.plan.mockClear();
@@ -422,7 +422,7 @@ describe('quota wire의 엄격한 스키마와 실패 경계', () => {
   it('WASM 초기화 실패 시 정규화·선택·기본 간격의 TS fallback을 모두 금지한다', async () => {
     vi.resetModules();
     wire.failInit = true;
-    const unavailable = await import('../rag/rust-core');
+    const unavailable = await import('../core/rust-core');
     expect(unavailable.normalizeProviderQuotaRust('chatgpt', {})).toBeNull();
     expect(unavailable.summarizeProviderQuotaRust({ windows: [], credits: [] })).toBeNull();
     expect(unavailable.normalizeQuotaIntervalSecondsRust(undefined)).toBeNull();

@@ -1,7 +1,7 @@
 import { t } from '../i18n';
-import type { RagIndexingProgressSummary } from '../rag/indexing-progress';
-import { formatRagEtaDuration } from '../rag/indexing-progress';
-import { getRagIndexingProgressDisplay } from '../rag/indexing-progress-view';
+import type { SearchIndexingProgressSummary } from '../core/indexing-progress';
+import { formatSearchEtaDuration } from '../core/indexing-progress';
+import { getSearchIndexingProgressDisplay } from '../core/indexing-progress-view';
 
 export type ChatReadinessStatus = 'ready' | 'degraded' | 'blocked';
 export type ChatReadinessSeverity = 'notice' | 'blocking';
@@ -18,7 +18,7 @@ export interface ChatReadinessInput {
   selectedModel: string;
   retrieval: ChatRetrievalReadiness;
   /** 진행 중인 색인 요약입니다. 있으면 단계·문서 범위·남은 시간을 함께 보여 줍니다. */
-  indexing?: RagIndexingProgressSummary | null;
+  indexing?: SearchIndexingProgressSummary | null;
 }
 
 export type ChatReadinessTone = 'neutral' | 'warning' | 'danger';
@@ -48,8 +48,6 @@ export interface ChatRetrievalRuntimeState {
   failed: boolean;
   keywordIndex: ChatKeywordIndexState;
   indexing: boolean;
-  /** 키워드 또는 벡터 색인 중 하나라도 실제 검색에 쓸 수 있습니다. */
-  searchBackendReady?: boolean;
 }
 
 /**
@@ -61,8 +59,7 @@ export interface ChatRetrievalRuntimeState {
 export function resolveChatRetrievalReadiness(
   state: ChatRetrievalRuntimeState,
 ): ChatRetrievalReadiness {
-  // 한 검색 백엔드라도 살아 있으면 다른 백엔드의 초기화 실패만으로 검색을 막지 않습니다.
-  if (!state.searchBackendReady && (state.failed || state.keywordIndex === 'unavailable')) {
+  if (state.failed || state.keywordIndex === 'unavailable') {
     return 'degraded';
   }
   if (state.initializing || state.keywordIndex === 'loading' || state.indexing) return 'preparing';
@@ -70,7 +67,7 @@ export function resolveChatRetrievalReadiness(
 }
 
 /** 색인 단계 이름을 사용자 문구로 바꿉니다. */
-function describeIndexingPhase(phase: RagIndexingProgressSummary['phase']): string {
+function describeIndexingPhase(phase: SearchIndexingProgressSummary['phase']): string {
   switch (phase) {
     case 'preparing':
       return t('chatReadinessIndexingPhasePreparing');
@@ -88,19 +85,9 @@ function describeIndexingPhase(phase: RagIndexingProgressSummary['phase']): stri
 }
 
 /** 색인 진행 중이면 단계·문서 범위·남은 시간을 한 줄로 요약합니다. */
-export function describeIndexingProgress(indexing: RagIndexingProgressSummary | null): string {
-  if (!indexing) return t('chatReadinessRagIndexingDetail');
-  if (indexing.activity || indexing.work) return getRagIndexingProgressDisplay(indexing).detail;
-  if (indexing.keywordRestore) {
-    const { processedDocuments, expectedDocuments } = indexing.keywordRestore;
-    // 기대 문서 수를 모르거나 이미 넘었다면 읽은 수만 보여 줍니다.
-    return expectedDocuments !== null && expectedDocuments > processedDocuments
-      ? t('chatReadinessKeywordRestore', {
-          completed: String(processedDocuments),
-          total: String(expectedDocuments),
-        })
-      : t('chatReadinessKeywordRestoreCount', { completed: String(processedDocuments) });
-  }
+export function describeIndexingProgress(indexing: SearchIndexingProgressSummary | null): string {
+  if (!indexing) return t('chatReadinessSearchIndexingDetail');
+  if (indexing.activity || indexing.work) return getSearchIndexingProgressDisplay(indexing).detail;
   const parts = [describeIndexingPhase(indexing.phase)];
   if (indexing.totalFiles > 0) {
     parts.push(
@@ -110,21 +97,11 @@ export function describeIndexingProgress(indexing: RagIndexingProgressSummary | 
       }),
     );
   }
-  if (indexing.currentFileTotalChunks !== null && indexing.currentFileEmbeddedChunks !== null) {
-    parts.push(
-      t('chatReadinessIndexingChunkRange', {
-        completed: String(
-          Math.min(indexing.currentFileEmbeddedChunks, indexing.currentFileTotalChunks),
-        ),
-        total: String(indexing.currentFileTotalChunks),
-      }),
-    );
-  }
   parts.push(
     indexing.etaRemainingMs === null
       ? t('chatReadinessIndexingEtaCalculating')
       : t('chatReadinessIndexingEta', {
-          eta: formatRagEtaDuration(indexing.etaRemainingMs),
+          eta: formatSearchEtaDuration(indexing.etaRemainingMs),
         }),
   );
   return parts.join(' · ');
@@ -157,15 +134,15 @@ export function createChatReadinessSnapshot(input: ChatReadinessInput): ChatRead
   // 전송을 막는 문제가 있을 때는 검색 안내로 주의를 나누지 않습니다.
   if (!items.some((item) => item.severity === 'blocking') && (input.retrieval !== 'ready' || input.indexing)) {
     const preparing = input.retrieval === 'preparing';
-    const display = input.indexing ? getRagIndexingProgressDisplay(input.indexing) : null;
+    const display = input.indexing ? getSearchIndexingProgressDisplay(input.indexing) : null;
     items.push({
       kind: 'rag',
       severity: 'notice',
       tone: display?.tone ?? (preparing ? 'neutral' : 'warning'),
-      label: display?.headline ?? t(preparing ? 'chatReadinessRagIndexing' : 'chatReadinessRagNotReady'),
+      label: display?.headline ?? t(preparing ? 'chatReadinessSearchIndexing' : 'chatReadinessSearchNotReady'),
       detail: input.indexing || preparing
         ? describeIndexingProgress(input.indexing ?? null)
-        : t('chatReadinessRagNotReadyDetail'),
+        : t('chatReadinessSearchNotReadyDetail'),
     });
   }
 
@@ -186,17 +163,4 @@ export function createChatReadinessSnapshot(input: ChatReadinessInput): ChatRead
           : t('chatReadinessDegraded'),
     items,
   };
-}
-
-/** 준비 중에는 부분 색인으로 컨텍스트를 만들지 않고 호출부의 readiness 대기로 넘깁니다. */
-export function canUseRagContext(readiness: ChatRetrievalReadiness): boolean {
-  return readiness === 'ready';
-}
-
-/** 준비되지 않은 색인 엔진은 컨텍스트 구성에서 제외하고 대기 경로로 넘깁니다. */
-export function selectRagContextEngine<T>(
-  engine: T | null,
-  readiness: ChatRetrievalReadiness,
-): T | null {
-  return engine !== null && canUseRagContext(readiness) ? engine : null;
 }

@@ -10,7 +10,7 @@ import { PREVIEW_CASES, selectPreviewCases } from './obsidian-preview/scenarios.
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const cache = resolve(root, ARTIFACT_PATHS.preview);
-const screens = resolve(root, '.thinkrail/context/screens/obsidian-preview');
+const screens = resolve(root, ARTIFACT_PATHS.previewScreens, 'obsidian-preview');
 const execFileAsync = promisify(execFile);
 
 export { PREVIEW_CASES };

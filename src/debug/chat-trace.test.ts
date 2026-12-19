@@ -12,7 +12,6 @@ import {
 
 const config: ChatTraceConfigSnapshot = {
   rag: {
-    minScore: 0.3,
     excludePaths: ['.git', 'node_modules'],
     excludeExts: ['png'],
     excludeChatFolder: true,
@@ -96,7 +95,6 @@ describe('chat debug trace', () => {
 
     expect(trace.version).toBe(1);
     expect(trace.input.question).toBe('질의 본문');
-    expect(trace.config.rag.minScore).toBe(0.3);
     expect(trace.tools[0]?.name).toBe('search');
     expect(trace.tools[0]?.resultChars).toBe(5);
     expect(trace.llm.usage?.totalTokens).toBe(120);

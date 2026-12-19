@@ -184,7 +184,7 @@ async function createPlugin(options: AppOptions = {}) {
     refreshBus: new RefreshBus(),
     lexicalStatusUpdatedAt: 1,
     unloaded: false,
-    ragResetInProgress: false,
+    searchResetInProgress: false,
     mcpRetryTimers: new Map(),
     loadData: vi.fn(() => Promise.resolve(null)),
     saveData: vi.fn(() => Promise.resolve()),
@@ -206,7 +206,7 @@ function createSyntheticFile(path: string, content: string): TFile {
 }
 
 describe('SuperpowerInsidePlugin lexical index path', () => {
-  it('initRAG는 단일 lexical 색인을 준비하고 준비 상태와 스냅샷을 갱신한다', async () => {
+  it('initSearchIndex는 단일 lexical 색인을 준비하고 준비 상태와 스냅샷을 갱신한다', async () => {
     const content = '# Balance\n\nBalance keeps maintenance predictable.\n';
     const file = createSyntheticFile('Notes/Balance.md', content);
     const { plugin, app } = await createPlugin({
@@ -215,23 +215,23 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
     });
     try {
       expect(plugin.getRetrievalReadiness()).toBe('preparing');
-      expect(plugin.isRagIndexing()).toBe(false);
+      expect(plugin.isSearchIndexing()).toBe(false);
 
-      await plugin.initRAG();
+      await plugin.initSearchIndex();
       const service = plugin.getLexicalIndexService();
       expect(service).not.toBeNull();
       expect(await service!.whenReady()).toBe(true);
 
       expect(plugin.getRetrievalReadiness()).toBe('ready');
-      expect(plugin.isRagIndexing()).toBe(false);
-      expect(plugin.isRagSearching()).toBe(false);
+      expect(plugin.isSearchIndexing()).toBe(false);
+      expect(plugin.isIndexing()).toBe(false);
       const snapshot = plugin.getSearchStatusSnapshot();
       expect(snapshot.readiness).toBe('ready');
       expect(snapshot.keywordIndex).toBe('ready');
-      expect(snapshot.ragStatus?.totalDocuments).toBe(1);
-      expect(snapshot.ragStatus?.failedDocuments).toBe(0);
+      expect(snapshot.searchStatus?.indexedDocuments).toBe(1);
+      expect(snapshot.searchStatus?.failedDocuments).toBe(0);
       expect(snapshot.indexing).toBeNull();
-      expect(plugin.getRagRuntimeState()).toMatchObject({
+      expect(plugin.getSearchRuntimeState()).toMatchObject({
         hasIndexer: true,
         lastInitError: null,
       });
@@ -241,7 +241,7 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
       expect(app.vault.on).toHaveBeenCalledWith('rename', expect.any(Function));
       expect(app.metadataCache.on).toHaveBeenCalledWith('changed', expect.any(Function));
       expect(Object.getOwnPropertyNames(plugin)).not.toContain('vectorStore');
-      expect(Object.getOwnPropertyNames(plugin)).not.toContain('ragEngine');
+      expect(Object.getOwnPropertyNames(plugin)).not.toContain('searchEngine');
       expect(Object.getOwnPropertyNames(plugin)).not.toContain('bm25Index');
     } finally {
       plugin.getLexicalIndexService()?.dispose();
@@ -256,7 +256,7 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
       contents: new Map([[file.path, content]]),
     });
     try {
-      await plugin.initRAG();
+      await plugin.initSearchIndex();
       const service = plugin.getLexicalIndexService()!;
       expect(await service.whenReady()).toBe(true);
       const queue = vi.spyOn(service, 'queuePathChange');
@@ -278,13 +278,13 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
       },
     });
     expect(plugin.getRetrievalReadiness()).toBe('preparing');
-    expect(plugin.isRagIndexing()).toBe(true);
-    expect(plugin.isRagSearching()).toBe(true);
+    expect(plugin.isSearchIndexing()).toBe(true);
+    expect(plugin.isIndexing()).toBe(true);
 
     Object.assign(plugin, {
       lexicalIndexService: { getStatus: () => ({ state: 'building' }) as never },
     });
-    expect(plugin.isRagIndexing()).toBe(true);
+    expect(plugin.isSearchIndexing()).toBe(true);
     expect(plugin.getSearchStatusSnapshot().keywordIndex).toBe('loading');
 
     Object.assign(plugin, {
@@ -297,7 +297,7 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
       lexicalIndexService: { getStatus: () => ({ state: 'ready' }) as never },
     });
     expect(plugin.getRetrievalReadiness()).toBe('ready');
-    expect(plugin.isRagIndexing()).toBe(false);
+    expect(plugin.isSearchIndexing()).toBe(false);
     expect(plugin.getSearchStatusSnapshot().keywordIndex).toBe('ready');
   });
 
@@ -309,7 +309,7 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
       contents: new Map([[file.path, content]]),
     });
     try {
-      await plugin.initRAG();
+      await plugin.initSearchIndex();
       const service = plugin.getLexicalIndexService()!;
       expect(await service.whenReady()).toBe(true);
       const port = plugin.getSearchPort();
@@ -369,7 +369,7 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
       updateChecker: null,
       providerQuota: null,
     });
-    await plugin.initRAG();
+    await plugin.initSearchIndex();
     const service = plugin.getLexicalIndexService()!;
     expect(await service.whenReady()).toBe(true);
     const dbName = plugin.createIndexedDbName('LexicalIndex');
@@ -424,7 +424,6 @@ it('설정 로드 시 data.json의 제외 경로가 stale localStorage 값을 �
     'excludeChatFolder',
     'excludeExts',
     'excludePaths',
-    'minScore',
   ]);
 });
 
@@ -501,7 +500,7 @@ it.each(['load', 'save'] as const)(
       localSettings: { ...structuredClone(DEFAULT_SETTINGS), quotaCheckIntervalSeconds: 60 },
     });
     plugin.settings = { ...structuredClone(DEFAULT_SETTINGS), quotaCheckIntervalSeconds: 60 };
-    const rust = await import('./src/rag/rust-core');
+    const rust = await import('./src/core/rust-core');
     const normalize = vi.spyOn(rust, 'normalizeQuotaIntervalSecondsRust').mockReturnValueOnce(null);
     try {
       await expect(operation === 'load' ? plugin.loadSettings() : plugin.saveSettingsLight()).rejects.toThrow();
@@ -522,14 +521,14 @@ it('가벼운 설정 저장도 공통 조회기를 갱신하되 RAG와 MCP는 �
     onChange: () => {},
   });
   const configure = vi.spyOn(quota, 'configure');
-  const initRAG = vi.fn();
+  const initSearchIndex = vi.fn();
   const initMCP = vi.fn();
   const { plugin } = await createPlugin();
   Object.assign(plugin, {
     settings: { ...structuredClone(DEFAULT_SETTINGS), quotaCheckIntervalSeconds: 60 },
     initProvider: vi.fn(),
     providerQuota: quota,
-    initRAG,
+    initSearchIndex,
     initMCP,
   });
   await plugin.saveSettingsLight();
@@ -537,7 +536,7 @@ it('가벼운 설정 저장도 공통 조회기를 갱신하되 RAG와 MCP는 �
   expect(plugin.saveData).toHaveBeenCalledWith(
     expect.objectContaining({ quotaCheckIntervalSeconds: 60 }),
   );
-  expect(initRAG).not.toHaveBeenCalled();
+  expect(initSearchIndex).not.toHaveBeenCalled();
   expect(initMCP).not.toHaveBeenCalled();
   quota.dispose();
 });
@@ -583,7 +582,7 @@ it('설정 저장 시 localStorage와 data.json에 모두 저장해 재활성화
   plugin.settings = DEFAULT_SETTINGS;
   Object.assign(plugin, {
     initProvider: vi.fn(),
-    initRAG: vi.fn(() => Promise.resolve()),
+    initSearchIndex: vi.fn(() => Promise.resolve()),
     initMCP: vi.fn(() => Promise.resolve([])),
   });
   await plugin.saveSettings();
@@ -602,7 +601,7 @@ it('설정 저장 시 키 원문을 보안 저장소에 넣고 저장본에서�
   };
   Object.assign(plugin, {
     initProvider: vi.fn(),
-    initRAG: vi.fn(() => Promise.resolve()),
+    initSearchIndex: vi.fn(() => Promise.resolve()),
     initMCP: vi.fn(() => Promise.resolve([])),
   });
   await plugin.saveSettings();

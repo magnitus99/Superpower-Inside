@@ -34,7 +34,7 @@ it.each([
 function completedReport(noAnswer = false) {
   const found = noAnswer ? 0 : 1;
   return {
-    schemaVersion: 1, status: 'passed', scope: 'vault-product-runtime', semantic: 'unverified-no-prepared-vectors',
+    schemaVersion: 1, status: 'passed', scope: 'vault-product-runtime', semantic: 'unverified-offline-lexical-only',
     ledger: { releases: 1, provider: 0, embedding: 0, network: 0 },
     rows: [{
       required: found, found, missing: 0, noAnswerPass: noAnswer ? true : null, uniqueUsefulRecall: noAnswer ? null : 1,
@@ -129,7 +129,7 @@ async function goldVm({ at, change, restoreOnRelease = false } = {}) {
     if (restoreOnRelease) item.information[0].text = term;
     if (at === 'release') change(context, item);
   });
-  const acquireRagEngineOnlySnapshot = vi.fn(async () => {
+  const acquireSearchEngineOnlySnapshot = vi.fn(async () => {
     await checkpoint('lease');
     return { lexicalIndexService: { search() {} }, release };
   });
@@ -152,7 +152,7 @@ async function goldVm({ at, change, restoreOnRelease = false } = {}) {
     return read();
   });
   const context = {
-    app: { plugins: { plugins: { 'superpower-inside': { acquireRagEngineOnlySnapshot } } } },
+    app: { plugins: { plugins: { 'superpower-inside': { acquireSearchEngineOnlySnapshot } } } },
     TextEncoder, superpowerQualityLoopCases: original,
     __bundleInit: bundleInit,
     __qualityRuntime: { createEngineOnlyVaultHost: createHost, readOracleDocuments, runProductCase },
@@ -173,7 +173,7 @@ async function goldVm({ at, change, restoreOnRelease = false } = {}) {
   }
   expect(writes.map(([name]) => name)).toEqual(['report', 'status.pending']);
   expect(JSON.parse(writes[1][1])).toEqual({ completed: true, cases: 1 });
-  return { report: JSON.parse(writes[0][1]), original, evaluated, bundleInit, acquireRagEngineOnlySnapshot, release, createHost, readOracleDocuments, read, runProductCase };
+  return { report: JSON.parse(writes[0][1]), original, evaluated, bundleInit, acquireSearchEngineOnlySnapshot, release, createHost, readOracleDocuments, read, runProductCase };
 }
 
 it('evaluates only the deep-frozen preflight copy without freezing or publishing live gold', async () => {
@@ -202,10 +202,10 @@ it.each([
   ['evaluation', changeText, 1, 1, true],
   ['release', replaceGold, 1, 1],
 ])('blocks a changed gold at %s, case %#, and releases only if acquired', async (at, change, leases, reads, restoreOnRelease) => {
-  const { report, bundleInit, acquireRagEngineOnlySnapshot, release, createHost, readOracleDocuments, read, runProductCase } = await goldVm({ at, change, restoreOnRelease });
+  const { report, bundleInit, acquireSearchEngineOnlySnapshot, release, createHost, readOracleDocuments, read, runProductCase } = await goldVm({ at, change, restoreOnRelease });
   expect(report).toEqual({ status: 'blocked', reason: 'independent-gold-required' });
   expect(bundleInit).toHaveBeenCalledTimes(at === 'build' ? 0 : 1);
-  expect(acquireRagEngineOnlySnapshot).toHaveBeenCalledTimes(leases);
+  expect(acquireSearchEngineOnlySnapshot).toHaveBeenCalledTimes(leases);
   expect(release).toHaveBeenCalledTimes(leases);
   expect(createHost).toHaveBeenCalledTimes(at === 'lease' ? 0 : leases);
   expect(readOracleDocuments).toHaveBeenCalledTimes(at === 'source-scope' ? 1 : reads);
@@ -316,12 +316,12 @@ it('launches only a short loader and stages trusted code without vault data', as
   expect(files.size).toBe(0);
 });
 it('publishes the independent-gold block when the app has no gold, before bundle or lease', async () => {
-  const acquireRagEngineOnlySnapshot = vi.fn(() => { throw new Error('synthetic-lease-unavailable'); });
-  const { live, files, plugins, createRequire } = runner({ immediate: true, plugin: { acquireRagEngineOnlySnapshot } });
+  const acquireSearchEngineOnlySnapshot = vi.fn(() => { throw new Error('synthetic-lease-unavailable'); });
+  const { live, files, plugins, createRequire } = runner({ immediate: true, plugin: { acquireSearchEngineOnlySnapshot } });
   await expect(runVaultQuality(args)).resolves.toEqual({ status: 'blocked', reason: 'independent-gold-required' });
   expect(plugins).toHaveBeenCalledOnce();
   expect(createRequire).not.toHaveBeenCalled();
-  expect(acquireRagEngineOnlySnapshot).not.toHaveBeenCalled();
+  expect(acquireSearchEngineOnlySnapshot).not.toHaveBeenCalled();
   expect(live.size).toBe(0);
   expect(files.size).toBe(0);
 });

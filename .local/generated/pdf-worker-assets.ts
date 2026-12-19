@@ -8,8 +8,8 @@ export const PDF_WORKER_ASSETS = [
   },
   {
     "file": "pdf-ocr-worker.js",
-    "size": 13803541,
-    "sha256": "aec20190f35ec5bbeaa635be603ec47dcbf2e3e6ee20a29295274dda8db46d53",
+    "size": 9925669,
+    "sha256": "d2aa4cf76ff5ef776e1a53c49e9b2ced4ee581da81eea81c647b5c2dc1f6a520",
     "url": "https://github.com/magnitus99/Superpower-Inside/releases/download/3.4.0/pdf-ocr-worker.js"
   }
 ] as const;

@@ -14,7 +14,7 @@ import {
   type RustIndexedEvidencePlan,
   type RustIndexedEvidenceVerification,
   type RustIndexedReviewAnswerPlan,
-} from '../rag/rust-core';
+} from '../core/rust-core';
 import {
   reviewIndexedVault,
   searchIndexedVault,
@@ -23,8 +23,8 @@ import {
   type IndexedVaultReviewOptions,
 } from './indexed-vault-review';
 
-vi.mock('../rag/rust-core', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../rag/rust-core')>();
+vi.mock('../core/rust-core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../core/rust-core')>();
   return {
     ...actual,
     createContentHashRust: vi.fn(actual.createContentHashRust),
@@ -50,7 +50,7 @@ function corpusFixture(): IndexedVaultCorpus {
       contentHash: 'hash-relevant',
       sourceMtime: 1,
       sourceSize: 10,
-      vectorCount: 1,
+      passageCount: 1,
       updated: 1,
     },
     {
@@ -58,14 +58,13 @@ function corpusFixture(): IndexedVaultCorpus {
       contentHash: 'hash-other',
       sourceMtime: 1,
       sourceSize: 10,
-      vectorCount: 1,
+      passageCount: 1,
       updated: 1,
     },
   ];
   const entries = [
     {
       id: 'chunk-relevant',
-      vector: [],
       metadata: {
         filePath: RELEVANT,
         startLine: 3,
@@ -76,7 +75,6 @@ function corpusFixture(): IndexedVaultCorpus {
     },
     {
       id: 'chunk-other',
-      vector: [],
       metadata: {
         filePath: OTHER,
         startLine: 1,
@@ -100,12 +98,11 @@ function corpusWithDiscoverableDocument(): IndexedVaultCorpus {
     contentHash: 'hash-hidden',
     sourceMtime: 1,
     sourceSize: 10,
-    vectorCount: 1,
+    passageCount: 1,
     updated: 1,
   };
   const entry = {
     id: 'chunk-hidden',
-    vector: [],
     metadata: {
       filePath: HIDDEN,
       startLine: 1,
@@ -763,7 +760,7 @@ describe('엔진 근거 기반 색인 검토', () => {
   });
 
   it('검토 예산 밖 discovery 페이지의 미검토 경로를 현재 원문 검증 근거로 합류시킨다', async () => {
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
     const result = await reviewIndexedVault(reviewOptions({
@@ -788,7 +785,7 @@ describe('엔진 근거 기반 색인 검토', () => {
   });
 
   it.each(['empty', 'partial', 'partial-revoked'] as const)('후속 순위가 %s면 기존 단서로 남은 원문 심사 예산을 채운다', async mode => {
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
     const basePath = 'Synthetic/Base.md';
@@ -801,7 +798,7 @@ describe('엔진 근거 기반 색인 검토', () => {
     let allowed = [...original, outside];
     const getEntriesByFilePaths = vi.fn((paths: readonly string[]) => {
       if (mode === 'partial-revoked' && paths.includes(rankedPath)) allowed = allowed.filter(path => path !== fallback[2]);
-      return Promise.resolve(paths.map(path => ({ id: path, vector: [], metadata: {
+      return Promise.resolve(paths.map(path => ({ id: path, metadata: {
         filePath: path, startLine: 1, endLine: 1, text: textFor(path), contentHash: 'indexed',
       } })));
     });
@@ -816,7 +813,7 @@ describe('엔진 근거 기반 색인 검토', () => {
       return Promise.resolve(mode === 'empty' ? [[]] : [[revoked, outside, rankedPath, rankedPath]]);
     });
     const corpus = { getEntriesByFilePaths, getFileIndexRecords: () => Promise.resolve(original.map(filePath => ({
-      filePath, contentHash: 'indexed', sourceMtime: 1, sourceSize: 10, vectorCount: 1, updated: 1,
+      filePath, contentHash: 'indexed', sourceMtime: 1, sourceSize: 10, passageCount: 1, updated: 1,
     }))) };
     const { provider } = scriptedAnswerProvider(['["interferometer"]']);
     const candidates = [basePath, revoked, outside, ...(mode === 'empty' ? [] : [rankedPath]), ...fallback]
@@ -858,7 +855,7 @@ describe('엔진 근거 기반 색인 검토', () => {
 
   it.each(['no-ranked-chunks', 'merge-failure', 'current-read-failure', 'duplicate-evidence', 'regresses-support', 'regresses-recovered-support', 'verified-support'] as const)(
     '후속 순위 %s: 새 검증 근거가 양측 지원을 유지할 때만 비교 계획을 바꾼다', async mode => {
-      const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+      const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
       vi.mocked(planIndexedReviewAnswerPlanRust).mockImplementation(actual.planIndexedReviewAnswerPlanRust);
       vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
       const question = 'Compare Synthetic Alpha and Synthetic Beta.';
@@ -873,11 +870,11 @@ describe('엔진 근거 기반 색인 검토', () => {
       ]);
       const isRanked = (path: string) => path === HIDDEN || path === right;
       const getEntriesByFilePaths = vi.fn((requested: readonly string[]) => Promise.resolve(requested.flatMap(path =>
-        isRanked(path) && mode === 'no-ranked-chunks' ? [] : [{ id: path, vector: [], metadata: {
+        isRanked(path) && mode === 'no-ranked-chunks' ? [] : [{ id: path, metadata: {
           filePath: path, startLine: 1, endLine: 1, text: quotes.get(path)!, contentHash: 'indexed',
         } }])));
       const corpus = { getEntriesByFilePaths, getFileIndexRecords: () => Promise.resolve(paths.map(filePath => ({
-        filePath, contentHash: 'indexed', sourceMtime: 1, sourceSize: 10, vectorCount: 1, updated: 1,
+        filePath, contentHash: 'indexed', sourceMtime: 1, sourceSize: 10, passageCount: 1, updated: 1,
       }))) };
       const sourceReader = vi.fn((path: string) => {
         const text = quotes.get(path)!;
@@ -929,7 +926,7 @@ describe('엔진 근거 기반 색인 검토', () => {
   );
 
   it('앞선 discovery 페이지가 모두 검토 상태여도 다음 페이지의 미검토 경로를 조사한다', async () => {
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
     const dead = Array.from({ length: 96 }, (_, index) => `Synthetic/Dead-${index}.md`);
@@ -953,7 +950,7 @@ describe('엔진 근거 기반 색인 검토', () => {
   });
 
   it('추가 검토에도 로컬 질의 변형을 넘겨 변형으로만 일치한 discovery 경로를 검증한다', async () => {
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
     const result = await reviewIndexedVault(reviewOptions({
@@ -971,7 +968,7 @@ describe('엔진 근거 기반 색인 검토', () => {
   });
 
   it('허용 경로 재조회가 끝나지 않아도 중단하면 추가 검토를 기다리지 않는다', async () => {
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
     const controller = new AbortController();
@@ -1044,7 +1041,7 @@ describe('엔진 근거 기반 색인 검토', () => {
   });
 
   it('discovery 추가 검토가 넓힌 범위를 total·완료 진행·안내에 반영한다', async () => {
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
     const progress: { phase: string; totalFiles: number }[] = [];
@@ -1153,7 +1150,7 @@ describe('엔진 근거 기반 색인 검토', () => {
   });
 
   it('원문 변경 복구가 기존 검증 근거를 고정 상한으로 자르지 않는다', async () => {
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
     const basePaths = Array.from({ length: 24 }, (_, index) => `Synthetic/Base-${index}.md`);
@@ -1167,12 +1164,11 @@ describe('엔진 근거 기반 색인 검토', () => {
       contentHash: `hash-${path}`,
       sourceMtime: 1,
       sourceSize: 10,
-      vectorCount: 1,
+      passageCount: 1,
       updated: 1,
     }));
     const entries = allPaths.map((path) => ({
       id: `chunk-${path}`,
-      vector: [],
       metadata: {
         filePath: path,
         startLine: 1,
@@ -1230,7 +1226,7 @@ describe('엔진 근거 기반 색인 검토', () => {
   });
 
   it('discovery 허용 범위 밖 경로는 추가 검토로 승격하지 않는다', async () => {
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
     const result = await reviewIndexedVault(reviewOptions({
@@ -1275,7 +1271,7 @@ describe('엔진 근거 기반 색인 검토', () => {
   });
 
   it('독립 후속 질의의 대표 근거와 귀속을 WASM 계획·병합까지 보존한다', async () => {
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
     const result = await searchIndexedVault({
@@ -1290,7 +1286,7 @@ describe('엔진 근거 기반 색인 검토', () => {
   });
 
   it('후보 수집의 번역 구문을 원문 구절 평가에도 전달한다', async () => {
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
     const result = await reviewIndexedVault(reviewOptions({
@@ -1339,7 +1335,7 @@ describe('엔진 근거 기반 색인 검토', () => {
     expect(streamChat).not.toHaveBeenCalled();
   });
 
-  it.each(['initializing', 'unavailable'] as const)(
+  it.each(['unavailable'] as const)(
     '%s 후보 상태에서도 all 색인 lexical 검토를 계속한다',
     async (candidatesState) => {
       const corpus = corpusFixture();
@@ -1410,7 +1406,7 @@ describe('엔진 근거 기반 색인 검토', () => {
   });
 
   it('후보 호환 모드에서 후보가 없으면 저장소와 모델을 읽지 않고 빈 dossier를 반환한다', async () => {
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
     const corpus = corpusFixture();
@@ -2022,7 +2018,7 @@ describe('엔진 근거 기반 색인 검토', () => {
   });
 
   it.each(['일반', '주소 교정', '재선택 복구'])('hash 없는 현재 원문의 %s 근거에는 현재 전체 본문 hash만 남긴다', async (mode) => {
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
     const initial = planFixture();
     const original = { ...initial.evidence[0], endLine: 3, sourceId: `${RELEVANT}#L3-L3` };
@@ -2056,7 +2052,7 @@ describe('엔진 근거 기반 색인 검토', () => {
   });
 
   it('청크에만 있는 구절은 재선택 뒤에도 현재 원문 증거가 아니다', async () => {
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
     const plan = planFixture();
     vi.mocked(planIndexedEvidenceRust).mockReturnValue({ ...plan, evidence: plan.evidence.map(item => ({ ...item, endLine: 3 })) });
@@ -2618,7 +2614,7 @@ describe('엔진 근거 기반 색인 검토', () => {
   });
 
   it('색인에 청크 해시가 없으면 엔진 입력에서 제외한다', async () => {
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
     const corpus = corpusFixture();
@@ -2704,15 +2700,15 @@ it('현재 큰 셀 원장은 dossier에 보존하지만 어떤 모델 요청에�
 });
 
 it('현재 청크가 verifier 입력 한도를 넘어도 선택 인용을 검증하며 실패한 형제 구절만 제외한다', async () => {
-  const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+  const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
   vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
   const plan = planFixture();
   const first = { ...plan.evidence[0], endLine: 3 };
   const rejected = { ...first, sourceId: `${RELEVANT}#L10-L10`, startLine: 10, endLine: 10, quote: 'Removed synthetic condition.' };
   const base = corpusFixture();
   const corpus: IndexedVaultCorpus = {
-    getFileIndexRecords: () => Promise.resolve([{ filePath: RELEVANT, contentHash: 'hash-relevant', sourceMtime: 1, sourceSize: 10, vectorCount: 2, updated: 1 }]),
-    getEntriesByFilePaths: async (paths) => [...await base.getEntriesByFilePaths(paths), { id: 'synthetic-removed', vector: [], metadata: { filePath: RELEVANT, startLine: 10, endLine: 10, text: rejected.quote, contentHash: 'hash-relevant' } }],
+    getFileIndexRecords: () => Promise.resolve([{ filePath: RELEVANT, contentHash: 'hash-relevant', sourceMtime: 1, sourceSize: 10, passageCount: 2, updated: 1 }]),
+    getEntriesByFilePaths: async (paths) => [...await base.getEntriesByFilePaths(paths), { id: 'synthetic-removed', metadata: { filePath: RELEVANT, startLine: 10, endLine: 10, text: rejected.quote, contentHash: 'hash-relevant' } }],
   };
   vi.mocked(planIndexedEvidenceRust).mockReset().mockReturnValueOnce({ ...plan, evidence: [first, rejected], order: [first.sourceId, rejected.sourceId] }).mockReturnValue(null);
   const chunks = [{ text: first.quote, startLine: 3, endLine: 3 }, ...Array.from({ length: 9 }, (_, index) => ({ text: 'x'.repeat(1024 * 1024), startLine: 100 + index, endLine: 100 + index }))];
@@ -2769,7 +2765,7 @@ it('literal receipt가 최종 전달 전에 바뀌면 모델 요청과 이전 do
 });
 
 it('legacy overlap 청크의 행이 틀려도 재색인 없이 현재 원문의 주소로 최종 인용한다', async () => {
-  const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+  const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
   vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
   vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
   const quote = 'Quartz restarts only after two cooling cycles.';
@@ -2783,7 +2779,7 @@ it('legacy overlap 청크의 행이 틀려도 재색인 없이 현재 원문의 
 
 
 it('현재 검증에서 탈락한 비교 facet의 미검토 단서를 순위가 높은 이미 지원된 쪽보다 먼저 조사한다', async () => {
-  const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+  const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
   vi.mocked(verifyIndexedEvidenceRust).mockReset().mockImplementation(actual.verifyIndexedEvidenceRust);
   vi.mocked(planIndexedEvidenceRust).mockReset().mockImplementation(input => input.documents.some(d => d.path === HIDDEN) ? hiddenPlan() : { ...comparisonEvidencePlan(), evidence: comparisonEvidencePlan().evidence.map(item => ({ ...item, endLine: item.startLine })) });
   vi.mocked(planIndexedReviewAnswerPlanRust).mockReset().mockImplementation(actual.planIndexedReviewAnswerPlanRust);
@@ -2809,7 +2805,7 @@ ${planFixture().evidence[0].quote}` : path === HIDDEN ? hiddenPlan().evidence[0]
 });
 
 it.each(['shared-chunk', 'next-chunk', 'different-segment', 'wrong-chunk'] as const)('인접 조건은 현재 원문의 확인된 행만 별도 인용한다 (%s)', async (mode) => {
-  const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+  const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
   vi.mocked(verifyIndexedEvidenceRust).mockReset().mockImplementation(actual.verifyIndexedEvidenceRust);
   const plan = planFixture();
   const anchor = { ...plan.evidence[0], startLine: 3, endLine: 3, sourceId: `${RELEVANT}#L3-L3`, contextAfter: 'private stale context' };
@@ -2835,7 +2831,7 @@ Except during frost.`;
 });
 
 it('선택 인접 행으로 전송 예산을 넘으면 필수 근거와 한 번의 생성 예산을 보존한다', async () => {
-  const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+  const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
   vi.mocked(verifyIndexedEvidenceRust).mockReset().mockImplementation(actual.verifyIndexedEvidenceRust);
   const plan = planFixture();
   const anchor = { ...plan.evidence[0], endLine: 3, sourceId: `${RELEVANT}#L3-L3` };

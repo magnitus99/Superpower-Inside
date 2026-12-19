@@ -2,7 +2,7 @@
 
 // 실볼트 제품 검색 포트 집계 평가.
 // Obsidian 앱 안에서 제품 검색 경로를 실제 호출하고 지연·RSS·자기 문서 발견률만 집계한다.
-// 우선순위: plugin.getSearchPort()(searchIndexedVault SearchPort) → plugin.ragEngine.query(기준선).
+// 제품 검색 포트(plugin.getSearchPort())로 searchIndexedVault 경로를 호출합니다.
 // 질의·경로·본문·오류 메시지는 어디에도 기록하지 않는다.
 // 사용: node scripts/search-eval/run-vault.mjs --vault .test-vault --queries 24 [--json out.json]
 
@@ -37,7 +37,7 @@ async function main() {
   const statusPath = path.join(directory, 'status.json');
   const outputPath = path.join(directory, 'report.json');
   const scriptPath = path.join(directory, 'evaluate.js');
-  const code = buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs: timeoutMinutes * 60_000, requirePort: !args.includes('--allow-baseline') });
+  const code = buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs: timeoutMinutes * 60_000 });
   const cli = option('--obsidian-cli') ?? '/Applications/Obsidian.app/Contents/MacOS/obsidian-cli';
   try {
     // Obsidian.com은 4KB를 넘는 eval 인자를 조용히 무시하므로 짧은 로더로 파일을 실행합니다.
@@ -78,8 +78,7 @@ async function main() {
     const output = option('--json');
     if (output) await writeFile(path.resolve(output), serialized);
     process.stdout.write(serialized);
-    if (report.searchPath === 'search-port' &&
-      (report.contractFailures > 0 || report.uncoveredContracts.length > 0 || report.coverage.errors > 0 || report.coverage.nullResponses > 0))
+    if (report.contractFailures > 0 || report.uncoveredContracts.length > 0 || report.coverage.errors > 0 || report.coverage.nullResponses > 0)
       process.exitCode = 1;
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -96,7 +95,7 @@ function isAlive(pid) {
 }
 
 // 평가 코드는 앱 안에서 실행되며 집계만 status/output 파일로 내보낸다.
-export function buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs = 30 * 60_000, requirePort = true }) {
+export function buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs = 30 * 60_000 }) {
   return [
     'void (async () => {',
     '  let stage = "plugin";',
@@ -109,10 +108,8 @@ export function buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs
     '    const plugin = app.plugins.plugins["superpower-inside"];',
     '    const port = plugin && typeof plugin.getSearchPort === "function" ? plugin.getSearchPort() : null;',
     '    const lexicalService = plugin && typeof plugin.getLexicalIndexService === "function" ? plugin.getLexicalIndexService() : null;',
-    '    const engine = plugin && plugin.ragEngine ? plugin.ragEngine : null;',
-    '    const searchPath = port ? "search-port" : engine ? "rag-engine" : null;',
-    '    if (!searchPath) { writeStatus({ completed: false, stage: "search-unavailable" }); return; }',
-    `    if (${requirePort} && !port) { writeStatus({ completed: false, stage: "new-search-port-required" }); return; }`,
+    '    const searchPath = port ? "search-port" : null;',
+    '    if (!searchPath) { writeStatus({ completed: false, stage: "search-port-required" }); return; }',
     '    if (lexicalService && typeof lexicalService.getStatus === "function") {',
     `      const deadline = Date.now() + ${timeoutMs};`,
     '      let state = lexicalService.getStatus()?.state ?? "ready";',
@@ -124,22 +121,11 @@ export function buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs
     '        state = lexicalService.getStatus()?.state ?? "ready";',
     '      }',
     '      if (state === "failed") { writeStatus({ completed: false, stage: "engine-unavailable", readiness: state }); return; }',
-    '    } else if (engine) {',
-    `      const deadline = Date.now() + ${timeoutMs};`,
-    '      let readiness = engine.getCandidateReadiness?.() ?? "ready";',
-    '      while (readiness === "initializing" || readiness === "indexing") {',
-    '        stage = "indexing";',
-    '        writeStatus({ running: true, hostPid: process.pid, stage, readiness });',
-    '        if (Date.now() >= deadline) { writeStatus({ completed: false, stage, readiness }); return; }',
-    '        await new Promise((resolve) => setTimeout(resolve, 1000));',
-    '        readiness = engine.getCandidateReadiness?.() ?? "ready";',
-    '      }',
-    '      if (readiness === "unavailable") { writeStatus({ completed: false, stage: "engine-unavailable", readiness }); return; }',
     '    }',
     '    const pluginVersion = plugin && plugin.manifest ? plugin.manifest.version : null;',
     '    const indexedPaths = lexicalService && typeof lexicalService.getIndexedPaths === "function" ? lexicalService.getIndexedPaths() : [];',
     '    if (searchPath === "search-port" && indexedPaths.length === 0) { writeStatus({ completed: false, stage: "no-indexed-paths" }); return; }',
-    '    const files = (indexedPaths.length > 0 ? indexedPaths.map((path) => app.vault.getAbstractFileByPath(path)).filter(Boolean) : searchPath === "search-port" ? [] : app.vault.getMarkdownFiles()).slice().sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));',
+    '    const files = indexedPaths.map((path) => app.vault.getAbstractFileByPath(path)).filter(Boolean).slice().sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));',
     `    const target = Math.min(${queries}, files.length);`,
     '    const stride = Math.max(1, Math.floor(files.length / Math.max(1, target)));',
     '    const probes = [];',
@@ -173,11 +159,7 @@ export function buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs
     '            unreviewed += coverage.unreviewedDocuments || 0;',
     '            notIndexed += coverage.notIndexedDocuments || 0;',
     '          }',
-    '        } else {',
-    '          const results = await engine.query(query, 8, 0, undefined, {});',
-    '          hits = (results || []).map((item) => ({ path: item.sourcePath, startLine: item.chunkRange ? item.chunkRange.startLine : null, endLine: item.chunkRange && item.chunkRange.endLine !== undefined ? item.chunkRange.endLine : (item.chunkRange ? item.chunkRange.startLine : null) }));',
-    '        }',
-    '      } catch (error) { errors += 1; hits = null; }',
+    '        }',    '      } catch (error) { errors += 1; hits = null; }',
     '      latencies.push(performance.now() - startedAt);',
     '      if (hits !== null) {',
     '        evidenceTotal += hits.length;',
@@ -235,8 +217,8 @@ export function buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs
     '      kind: "product-search-live-aggregate",',
     '      searchPath,',
     '      pluginVersion,',
-    '      candidateReadiness: lexicalService && typeof lexicalService.getStatus === "function" ? (lexicalService.getStatus()?.state ?? null) : engine && typeof engine.getCandidateReadiness === "function" ? engine.getCandidateReadiness() : null,',
-    '      probeCorpus: indexedPaths.length > 0 ? "indexed-paths" : "unfiltered-markdown",',
+    '      candidateReadiness: lexicalService && typeof lexicalService.getStatus === "function" ? (lexicalService.getStatus()?.state ?? null) : null,',
+    '      probeCorpus: "indexed-paths",',
     '      searchPortFnAvailable: typeof plugin?.getSearchPort === "function",',
     '      vaultMarkdownFiles: files.length,',
     '      probes: probes.length,',
@@ -244,7 +226,7 @@ export function buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs
     '      accuracyValidation: "self-document probes and contract checks only; not full relevance accuracy",',
     '      contracts,',
     '      contractFailures: Object.values(contracts).reduce((total, row) => total + row.checked - row.passed, 0),',
-    '      uncoveredContracts: searchPath === "search-port" ? ["selectedRevisionCurrent", "selectedQuoteAtAbsoluteLines", "preCancelled", "noAnswer", "pathFilter", "extensionFilter", "modifiedFilter", "quotedPhrase", "typoResponseContract"].filter((name) => !contracts[name]?.checked) : [],',
+    '      uncoveredContracts: ["selectedRevisionCurrent", "selectedQuoteAtAbsoluteLines", "preCancelled", "noAnswer", "pathFilter", "extensionFilter", "modifiedFilter", "quotedPhrase", "typoResponseContract"].filter((name) => !contracts[name]?.checked),',
     '      metadataTagProbeAvailable: Boolean(contracts.tagFilter?.checked),',
     '      latency: { meanMs: sorted.length ? sorted.reduce((total, value) => total + value, 0) / sorted.length : null, p50Ms: quantile(0.5), p95Ms: quantile(0.95), maxMs: sorted.length ? sorted[sorted.length - 1] : null },',
     '      coverage: { zeroHit, top1SelfHit: top1Self, topkSelfHit: topkSelf, nullResponses, errors, evidenceTotal, reviewedDocumentsSum: reviewed, unreviewedDocumentsSum: unreviewed, notIndexedDocumentsSum: notIndexed },',

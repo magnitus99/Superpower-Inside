@@ -5,7 +5,7 @@ import {
 import { t } from '../i18n';
 import type { ChatMessage, LLMProvider, ToolDefinition } from '../llm/providers';
 import { prepareProviderRequest } from '../llm/request-budget';
-import { planEvidenceCollectionRust, type RustEvidenceCollectionPlan } from '../rag/rust-core';
+import { planEvidenceCollectionRust, type RustEvidenceCollectionPlan } from '../core/rust-core';
 import { appLogger } from '../utils/logger';
 import { executeAssistantToolCalls } from './tool-execution';
 import { planAgenticToolTurn } from './tool-orchestration';

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fetchModelContext, withModelContext } from './model-context';
-import { planModelContextRust } from '../rag/rust-core';
+import { planModelContextRust } from '../core/rust-core';
 import {
   fetchProviderModelsForStrategy,
   fetchAnthropicModelInfo,

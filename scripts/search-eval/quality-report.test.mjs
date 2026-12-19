@@ -18,7 +18,7 @@ describe('보고서 쓰기 이전의 허용 목록', () => {
       },
     };
     runInNewContext(buildQualityVaultCode({ root: 'synthetic-root', outputPath: 'report', statusPath: 'status' }), {
-      app: { plugins: { plugins: { 'superpower-inside': { acquireRagEngineOnlySnapshot: async () => ({ lexicalIndexService: { search() {} }, release() {} }) } } } },
+      app: { plugins: { plugins: { 'superpower-inside': { acquireSearchEngineOnlySnapshot: async () => ({ lexicalIndexService: { search() {} }, release() {} }) } } } },
       superpowerQualityLoopCases: [{ question: 'absent', terms: ['absent'], information: [], expectNoAnswer: true }],
       __qualityRuntime: runtime, TextEncoder,
       require: (name) => name === 'node:fs' ? { writeFileSync: (target, value) => { outputs.push(JSON.parse(value)); if (target === 'status') finish(); } }

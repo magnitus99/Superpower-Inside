@@ -1,15 +1,9 @@
 import { TFile, type App } from 'obsidian';
-import { createContentHash } from '../rag/hash';
-import { isFastTextFile } from '../rag/obsidian-lexical-index-host';
-import { readSourceText } from '../rag/source-access';
+import { createContentHash } from '../core/hash';
+import { isFastTextFile } from '../core/obsidian-lexical-index-host';
+import { readSourceText } from '../core/source-access';
 import { appLogger } from '../utils/logger';
-import { beginRagPreparedSourceProbe } from '../utils/vault';
 import type { IndexedEvidenceSourceSnapshot } from './engine-adapter';
-
-export interface SourceReadChunkConfig {
-  chunkSize: number;
-  overlap: number;
-}
 
 /** 색인 사본과 현재 원문 리비전(mtime:size)을 대조하는 reader. */
 export function createVaultRevisionReader(app: App): (path: string) => Promise<string | null> {
@@ -25,7 +19,6 @@ export function createVaultRevisionReader(app: App): (path: string) => Promise<s
 export function createVaultSourceReader(
   app: App,
   forceRefresh = true,
-  chunkConfig?: SourceReadChunkConfig,
 ): (path: string, signal?: AbortSignal) => Promise<IndexedEvidenceSourceSnapshot> {
   return async (path, signal) => {
     try {
@@ -34,7 +27,7 @@ export function createVaultSourceReader(
       if (!(file instanceof TFile)) return { revision: null, text: null };
       const before = await app.vault.adapter.stat(path);
       if (!before) return { revision: null, text: null };
-      if (!chunkConfig && isFastTextFile(file)) {
+      if (isFastTextFile(file)) {
         const text = await app.vault.cachedRead(file);
         signal?.throwIfAborted();
         const after = await app.vault.adapter.stat(path);
@@ -57,13 +50,10 @@ export function createVaultSourceReader(
           sourceMetadata: { segments: [] },
         };
       }
-      const publish =
-        chunkConfig && forceRefresh ? beginRagPreparedSourceProbe(app.vault, file) : undefined;
       const source = await readSourceText(app.vault, file, {
         signal,
         forceRefresh,
         priority: 'foreground',
-        ...(chunkConfig ? { preparation: { path, ...chunkConfig } } : {}),
       });
       signal?.throwIfAborted();
       const after = await app.vault.adapter.stat(path);
@@ -80,26 +70,10 @@ export function createVaultSourceReader(
         return { revision: null, text: null, failure: 'changed-during-read' };
       }
       const { prepared } = source;
-      if (prepared)
-        publish?.({
-          text: source.text,
-          contentHash: prepared.contentHash,
-          sourceMetadataHash: prepared.sourceMetadataHash,
-        });
       return {
         revision: `${after.mtime}:${after.size}`,
         text: source.text,
         contentHash: prepared?.contentHash ?? createContentHash(source.text),
-        ...(chunkConfig
-          ? {
-              chunks:
-                prepared?.chunks?.map(({ text, metadata }) => ({
-                  text,
-                  startLine: metadata.startLine,
-                  endLine: metadata.endLine,
-                })) ?? [],
-            }
-          : {}),
         sourceMetadata: {
           segments: source.segments,
           ...(source.metadataParts ? { metadataParts: source.metadataParts } : {}),

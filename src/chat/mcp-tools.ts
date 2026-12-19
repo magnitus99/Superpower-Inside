@@ -4,7 +4,7 @@ import {
   normalizeMcpToolResultRust,
   parseMcpToolArgumentsRust,
   type RustMcpToolNormalizedResult,
-} from '../rag/rust-core';
+} from '../core/rust-core';
 import type { ToolCallRecord, ToolExecutionPolicy } from './types';
 import { t } from '../i18n';
 import { truncateUtf8Text } from '../utils/text-budget';

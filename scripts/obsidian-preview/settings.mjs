@@ -1,15 +1,11 @@
 import { SuperpowerInsideSettingTab } from '../../src/settings';
 
-const defaultRagStatus = () => ({
-  totalDocuments: 12,
-  healthyDocuments: 12,
-  missingDocuments: 0,
-  staleDocuments: 0,
-  unknownDocuments: 0,
+const defaultSearchStatus = () => ({
+  totalCandidates: 12,
+  indexedDocuments: 12,
   failedDocuments: 0,
   excludedDocuments: 0,
   lastCalculatedAt: Date.now(),
-  updateRequiredDocuments: [],
 });
 
 /** 설정 화면 display()가 필요로 하는 최소 호스트 경계를 채웁니다. */
@@ -18,9 +14,9 @@ export function prepareSettingsPlugin(plugin) {
   plugin.saveSettingsLight ??= async () => {};
   plugin.resetPluginData ??= async () => {};
   plugin.reconnectMCP ??= async () => [];
-  plugin.isRagIndexing ??= () => false;
-  plugin.getRagRuntimeState ??= () => ({
-    ragStatus: defaultRagStatus(),
+  plugin.isSearchIndexing ??= () => false;
+  plugin.getSearchRuntimeState ??= () => ({
+    searchStatus: defaultSearchStatus(),
     hasIndexer: true,
     lastInitError: null,
     lastInitSkippedReason: null,

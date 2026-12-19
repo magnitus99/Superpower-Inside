@@ -16,7 +16,7 @@ import {
   type ToolDefinition,
 } from '../llm/providers';
 import type { ProviderStrategyKey } from '../settings';
-import { planNativeToolCompatibilityFallbackRust } from '../rag/rust-core';
+import { planNativeToolCompatibilityFallbackRust } from '../core/rust-core';
 import { createToolEvidencePrompt, parseCompatibilityToolTurn } from './tool-protocol';
 import { appendAssistantToolRound } from './tool-execution';
 import { executeMcpToolCalls, prepareToolCallsForExecution } from './mcp-tool-execution';

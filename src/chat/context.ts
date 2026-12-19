@@ -1,7 +1,7 @@
 import { TFile, TFolder, type App } from 'obsidian';
 import { t } from '../i18n';
 import type { MCPRegistry } from '../mcp/registry';
-import { readSourceText } from '../rag/source-access';
+import { readSourceText } from '../core/source-access';
 import {
   planChatContextMentionsRust,
   planTagMentionsRust,
@@ -10,9 +10,9 @@ import {
   planFolderMentionFilesRust,
   planImplicitFolderQueryPathsRust,
   planModelContextRust,
-  type RustAutoRagReason,
+  type RustAutoSearchReason,
   type RustContextSourceInput,
-} from '../rag/rust-core';
+} from '../core/rust-core';
 import type { ContextAttachment, FolderLimitReason, SourceCitation } from './types';
 import { createContextBudget, type ContextBlock } from './context-budget';
 import { createContextBudgetSnapshot } from './context-composer';
@@ -20,12 +20,12 @@ import { expandReferencedVaultFiles } from './context-expansion';
 import { parseMentions, type MentionResolver } from './mention-parser';
 import { appLogger } from '../utils/logger';
 import { selectByRustIndices } from '../utils/rust-index-plan';
-import { isRagIndexableFile } from '../utils/vault';
+import { isSearchIndexableFile } from '../utils/vault';
 import { captureWorkspaceMentionFiles, type WorkspaceMentionFiles } from './workspace-mentions';
 import { collectTagMentionFiles, resolveTagMentionFiles } from './tag-mentions';
 export {
   parseMentions,
-  shouldUseAutoRagForMentions,
+  shouldUseAutoSearchForMentions,
   type MentionResolver,
   type ParsedMention,
 } from './mention-parser';
@@ -66,7 +66,7 @@ interface BuildContextOptions {
   explicitContextOnly?: boolean;
   enableVaultSearch?: boolean;
   /** 후속 엔진 검토에서 같은 질의 계획을 한 번만 실행합니다. */
-  deferAutoRagToReview?: boolean;
+  deferAutoSearchToReview?: boolean;
 }
 
 const DEFAULT_MAX_FOLDER_FILES = 12;
@@ -116,15 +116,15 @@ export async function buildChatContext(
     folderIndices: [],
     tagIndices: [],
     serverIndices: [],
-    useAutoRag: false,
-    autoRagReason: 'disabled',
+    useAutoSearch: false,
+    autoSearchReason: 'disabled',
   };
   // 명시 태그는 해당 문서의 원문을 첨부하며 전체 볼트 RAG로 범위를 넓히지 않는다.
-  const shouldUseAutoRag = mentionPlan.useAutoRag && options.explicitContextOnly !== true;
+  const shouldUseAutoSearch = mentionPlan.useAutoSearch && options.explicitContextOnly !== true;
   const expansion =
     options.queryExpander &&
     options.explicitContextOnly !== true &&
-    (shouldUseAutoRag || mentionPlan.folderIndices.length > 0)
+    (shouldUseAutoSearch || mentionPlan.folderIndices.length > 0)
       ? await Promise.resolve(options.queryExpander(question)).catch((error: unknown) => {
           if (error instanceof DOMException && error.name === 'AbortError') throw error;
           return question;
@@ -239,7 +239,7 @@ export async function buildChatContext(
     ),
   );
   const implicitFolderPaths =
-    shouldUseAutoRag && options.deferImplicitFolderEvidenceToTools !== true
+    shouldUseAutoSearch && options.deferImplicitFolderEvidenceToTools !== true
       ? (
           planImplicitFolderQueryPathsRust(question, collectTopLevelFolderPaths(options.app)) ?? []
         ).filter((path) => !explicitFolderPaths.has(path))
@@ -264,8 +264,8 @@ export async function buildChatContext(
 
   const deferredFolder = attachments.some((attachment) => attachment.scopeOnly);
   if (
-    shouldUseAutoRag &&
-    options.deferAutoRagToReview &&
+    shouldUseAutoSearch &&
+    options.deferAutoSearchToReview &&
     !hasImplicitFolderEvidence &&
     !deferredFolder &&
     mentionPlan.tagIndices.length === 0
@@ -274,28 +274,28 @@ export async function buildChatContext(
       id: 'rag:auto',
       type: 'rag',
       name: 'auto',
-      label: t('contextAutoRagTitle'),
+      label: t('contextAutoSearchTitle'),
       status: 'missing',
-      detail: formatAutoRagReason(mentionPlan.autoRagReason),
-      reason: t('contextAutoRagTitle'),
-      autoRagReason: mentionPlan.autoRagReason,
+      detail: formatAutoSearchReason(mentionPlan.autoSearchReason),
+      reason: t('contextAutoSearchTitle'),
+      autoSearchReason: mentionPlan.autoSearchReason,
     });
   }
 
   if (
-    !shouldUseAutoRag &&
-    mentionPlan.autoRagReason === 'server-only' &&
+    !shouldUseAutoSearch &&
+    mentionPlan.autoSearchReason === 'server-only' &&
     mentionPlan.tagIndices.length === 0
   ) {
     attachments.push({
       id: 'rag:auto',
       type: 'rag',
       name: 'auto',
-      label: t('contextAutoRagTitle'),
+      label: t('contextAutoSearchTitle'),
       status: 'missing',
-      detail: formatAutoRagReason(mentionPlan.autoRagReason),
-      reason: t('contextAutoRagTitle'),
-      autoRagReason: mentionPlan.autoRagReason,
+      detail: formatAutoSearchReason(mentionPlan.autoSearchReason),
+      reason: t('contextAutoSearchTitle'),
+      autoSearchReason: mentionPlan.autoSearchReason,
     });
   }
 
@@ -320,7 +320,7 @@ export async function buildChatContext(
     ? t('contextTagScopePrompt', { tags: JSON.stringify(explicitTags.map((tag) => tag.name)) })
     : '';
   return {
-    vaultSearchEnabled: shouldUseAutoRag && options.enableVaultSearch !== false,
+    vaultSearchEnabled: shouldUseAutoSearch && options.enableVaultSearch !== false,
     searchQueries: queries,
     scoringQuestion: expandedQuery,
     systemPrompt:
@@ -361,7 +361,7 @@ async function appendImplicitFolderEvidence(
       (file) => file.path.startsWith(prefix) && (!candidatePaths || candidatePaths.has(file.path)),
     );
   const indexableFlags = await Promise.all(
-    folderFiles.map((file) => isRagIndexableFile(app.vault, file)),
+    folderFiles.map((file) => isSearchIndexableFile(app.vault, file)),
   );
   const indexableFiles = folderFiles.filter((_file, index) => indexableFlags[index] === true);
   const readable = (
@@ -411,7 +411,7 @@ async function appendImplicitFolderEvidence(
       sourceIds.length === 0
         ? t('contextImplicitFolderNoMatch', { name: folderPath })
         : t('contextImplicitFolderReason', { name: folderPath }),
-    reason: t('contextAutoRagTitle'),
+    reason: t('contextAutoSearchTitle'),
     estimatedChars: selected.reduce((total, item) => total + item.content.length, 0),
     actualChars: attachedChars,
     excluded: partial && sourceIds.length === 0,
@@ -456,20 +456,20 @@ export function createAppMentionResolver(
   };
 }
 
-function formatAutoRagReason(reason: RustAutoRagReason): string {
+function formatAutoSearchReason(reason: RustAutoSearchReason): string {
   switch (reason) {
     case 'server-only':
-      return t('contextAutoRagReasonServerOnly');
+      return t('contextAutoSearchReasonServerOnly');
     case 'server-and-vault':
-      return t('contextAutoRagReasonServerAndVault');
+      return t('contextAutoSearchReasonServerAndVault');
     case 'vault-mention':
-      return t('contextAutoRagReasonVaultMention');
+      return t('contextAutoSearchReasonVaultMention');
     case 'no-mentions':
-      return t('contextAutoRagReasonNoMentions');
+      return t('contextAutoSearchReasonNoMentions');
     case 'implicit':
-      return t('contextAutoRagReasonImplicit');
+      return t('contextAutoSearchReasonImplicit');
     case 'disabled':
-      return t('contextAutoRagReasonDisabled');
+      return t('contextAutoSearchReasonDisabled');
   }
 }
 
@@ -589,7 +589,7 @@ async function appendTagMention(
     matches.map(
       async ({ file }) =>
         (!options.candidatePaths || options.candidatePaths.has(file.path)) &&
-        (await isRagIndexableFile(options.app.vault, file)),
+        (await isSearchIndexableFile(options.app.vault, file)),
     ),
   );
   const files = matches.filter((_file, index) => eligible[index]);
@@ -679,7 +679,7 @@ async function appendFolderMention(
         file.path.startsWith(folderPrefix) && (!candidatePaths || candidatePaths.has(file.path)),
     );
   const indexableFlags = await Promise.all(
-    folderFiles.map((file) => isRagIndexableFile(app.vault, file)),
+    folderFiles.map((file) => isSearchIndexableFile(app.vault, file)),
   );
   const indexableFiles = folderFiles.filter((_file, index) => indexableFlags[index] === true);
   const filePlan = planFolderMentionFilesRust(

@@ -36,7 +36,7 @@ https://github.com/user-attachments/assets/b737eff2-d3e1-40a3-8c54-eaf0e714751c
 
 ### Let the conversation connect the material
 
-Keyword and meaning-based search help find relevant passages. Built-in vault tools can read surrounding text and follow note links, so you can ask a follow-up without copying each passage into chat yourself. These tools read your vault; saving or inserting a result is an action you choose.
+Local lexical search helps find relevant passages. Built-in vault tools can read surrounding text and follow note links, so you can ask a follow-up without copying each passage into chat yourself. These tools read your vault; saving or inserting a result is an action you choose.
 
 When vault search is active, indexed documents in the allowed scope are reviewed before an answer is generated. Search ranks determine the reading order; they do not remove the remaining indexed documents. Each passage receives an acceptance or rejection decision, and accepted quotations are checked against the original text. The answer cites those sources. If review cannot finish, the plugin reports the failure instead of filling the answer with general knowledge.
 

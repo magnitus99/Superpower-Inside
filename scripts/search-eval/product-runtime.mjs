@@ -1,11 +1,11 @@
 // 메모리 번들 진입점: 검색 계산은 실제 제품 TS/Rust가 수행합니다.
 import { TFile } from 'obsidian';
-import { LexicalIndexService } from '../../src/rag/lexical-index-service.ts';
+import { LexicalIndexService } from '../../src/core/lexical-index-service.ts';
 import { collectLexicalSearchSource } from '../../src/search/lexical-search-source.ts';
 import { createVaultSourceReader } from '../../src/search/vault-source-readers.ts';
-import { createContentHash } from '../../src/rag/hash.ts';
-import { tokenizeRust } from '../../src/rag/rust-core.ts';
-import { getRagCandidateFiles } from '../../src/utils/vault.ts';
+import { createContentHash } from '../../src/core/hash.ts';
+import { tokenizeRust } from '../../src/core/rust-core.ts';
+import { getSearchCandidateFiles } from '../../src/utils/vault.ts';
 import { reviewIndexedVault } from '../../src/agent/indexed-vault-review.ts';
 import { appLogger } from '../../src/utils/logger.ts';
 import { XLSX_WORKER_SOURCE } from '../../.local/generated/xlsx-worker-source';
@@ -18,7 +18,7 @@ export function getQualityWorkerPolicy() {
 }
 
 const DEFAULT_QUALITY_SETTINGS = {
-  rag: { excludePaths: [], excludeExts: [], excludeChatFolder: false, minScore: 0, chunkSize: 1200, overlap: 0 },
+  rag: { excludePaths: [], excludeExts: [], excludeChatFolder: false },
   chat: {},
 };
 
@@ -191,6 +191,7 @@ function createLexicalLiteralInventory({ service, readText, repository }) {
  */
 function createQualityLexicalService(service, lineCountFor) {
   const searchBase = service.search.bind(service);
+  let lastPassages = [];
   const metadataCandidates = (request) => {
     const records = service.getRecords();
     const termsByFacet = request.facets
@@ -258,8 +259,10 @@ function createQualityLexicalService(service, lineCountFor) {
     getRecord: (path) => service.getRecord(path),
     getRecords: () => service.getRecords(),
     dispose: () => service.dispose(),
+    getLastSearchPassages: () => lastPassages,
     search: async (request) => {
       const response = await searchBase(request);
+      lastPassages = response?.passages ?? [];
       if (!response) return response;
       const existing = new Set(response.documents.map((document) => document.path));
       const extra = metadataCandidates(request).filter((document) => !existing.has(document.path));
@@ -397,9 +400,9 @@ async function createSyntheticLexicalRuntime(documents, ledger) {
 export function createEngineOnlyVaultHost(app, plugin, lease) {
   appLogger.configure({ mirrorToConsole: false, minLevel: 'fatal' });
   const settings = qualitySettings(plugin);
-  const getCandidatePaths = async () => (await getRagCandidateFiles(app.vault, settings.rag, settings.chat)).map((file) => file.path);
+  const getCandidatePaths = async () => (await getSearchCandidateFiles(app.vault, settings.rag, settings.chat)).map((file) => file.path);
   const service = lease?.lexicalIndexService ?? plugin?.getLexicalIndexService?.() ?? null;
-  const reader = createVaultSourceReader(app, true, lease?.chunkConfig);
+  const reader = createVaultSourceReader(app, true);
   const literalRepository = createLiteralPageRepository();
   return {
     app,
@@ -423,7 +426,7 @@ export async function readOracleDocuments(host, lease, assertGoldCurrent) {
   const allowed = new Set(await host.getCandidatePaths());
   const indexedPaths = await (lease?.lexicalIndexService?.getIndexedPaths?.() ?? []);
   const paths = indexedPaths.filter((path) => allowed.has(path));
-  const reader = createVaultSourceReader(host.app, true, lease?.chunkConfig);
+  const reader = createVaultSourceReader(host.app, true);
   const documents = [];
   const batchSize = 16;
   for (let offset = 0; offset < paths.length; offset += batchSize) {
@@ -461,53 +464,54 @@ function assertQualityOutcome(testCase, source, result) {
   )) throw new Error('quality-outcome-incomplete');
 }
 
-function splitCorpusEntry(entry, maxChars) {
+function splitEntryByPassages(entry, passages) {
   const text = entry.metadata.text ?? '';
   const lines = text.split('\n');
   const baseStart = Number.isSafeInteger(entry.metadata.startLine) && entry.metadata.startLine >= 1
     ? entry.metadata.startLine
     : 1;
-  const chunks = [];
-  let current = [];
-  let currentChars = 0;
-  let currentStart = baseStart;
-  const flush = (endIndex) => {
-    if (current.length === 0) return;
-    chunks.push({
-      id: `${entry.metadata.filePath}::${chunks.length}`,
-      vector: [],
-      metadata: {
-        ...entry.metadata,
-        startLine: currentStart,
-        endLine: baseStart + endIndex - 1,
-        text: current.join('\n'),
-      },
-    });
-    current = [];
-    currentChars = 0;
-  };
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index];
-    const nextChars = currentChars + line.length + (current.length > 0 ? 1 : 0);
-    if (current.length > 0 && nextChars > maxChars) {
-      flush(index);
-      currentStart = baseStart + index;
-    }
-    current.push(line);
-    currentChars += line.length + (current.length > 1 ? 1 : 0);
+  const lastLine = baseStart + lines.length - 1;
+  const ranges = [];
+  const seen = new Set();
+  for (const passage of passages) {
+    const start = passage?.startLine;
+    const end = passage?.endLine;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < baseStart || end < start || end > lastLine) continue;
+    const key = `${start}:${end}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    ranges.push([start, end]);
   }
-  flush(lines.length);
-  return chunks.length > 0 ? chunks : [entry];
+  ranges.sort((left, right) => left[0] - right[0] || left[1] - right[1]);
+  if (ranges.length === 0) return [entry];
+  return ranges.map(([start, end]) => ({
+    id: `${entry.metadata.filePath}::${start}-${end}`,
+    metadata: {
+      ...entry.metadata,
+      startLine: start,
+      endLine: end,
+      text: lines.slice(start - baseStart, end - baseStart + 1).join('\n'),
+    },
+  }));
 }
 
-// lexical 소스의 파일 단위 entry를 제품 chunk 예산에 맞춰 나눠 한 문서의 여러 구절도 심사합니다.
-function wrapCorpusWithChunks(corpus, maxChars) {
+// lexical 검색 응답의 실제 passage 경계로 같은 문서의 여러 구절을 심사합니다.
+function wrapCorpusWithPassages(corpus, passages) {
+  const grouped = new Map();
+  for (const passage of passages ?? []) {
+    if (!passage?.path) continue;
+    const list = grouped.get(passage.path) ?? [];
+    list.push(passage);
+    grouped.set(passage.path, list);
+  }
+  if (grouped.size === 0) return corpus;
   const cache = new Map();
   const loadChunks = async (path) => {
     if (!cache.has(path)) {
-      const pending = Promise.resolve(corpus.getEntriesByFilePaths([path])).then((entries) =>
-        entries.flatMap((entry) => splitCorpusEntry(entry, maxChars)),
-      );
+      const pending = Promise.resolve(corpus.getEntriesByFilePaths([path])).then((entries) => {
+        const pathPassages = grouped.get(path);
+        return pathPassages ? entries.flatMap((entry) => splitEntryByPassages(entry, pathPassages)) : entries;
+      });
       cache.set(path, pending);
     }
     return cache.get(path);
@@ -522,7 +526,7 @@ function wrapCorpusWithChunks(corpus, maxChars) {
       }));
       return records.map((record) => ({
         ...record,
-        vectorCount: Math.max(1, counts.get(record.filePath) ?? record.vectorCount ?? 1),
+        passageCount: Math.max(1, counts.get(record.filePath) ?? record.passageCount ?? 1),
       }));
     },
     getEntriesByFilePaths: (paths) => {
@@ -549,6 +553,7 @@ async function collectQualitySearchSource(host, question, query, signal, lease, 
     ...(typeof host.expandQuery === 'function' ? { expandQuery: host.expandQuery } : {}),
   });
   if (!base) return null;
+  const passages = host.lexicalIndexService.getLastSearchPassages?.() ?? [];
   const allIndexedPaths = await base.getIndexedPaths();
   const allowedPaths = initialAllowedPaths ?? allIndexedPaths;
   const allowed = new Set(allowedPaths);
@@ -578,12 +583,9 @@ async function collectQualitySearchSource(host, question, query, signal, lease, 
   const inventory = base.inventory
     ? { ...base.inventory, indexedCount: scopedPaths.length, unreviewedCount: 0, notIndexedCount: notIndexed }
     : { indexedCount: scopedPaths.length, unreviewedCount: 0, notIndexedCount: notIndexed };
-  const chunkChars = Number.isSafeInteger(host.settings?.rag?.chunkSize) && host.settings.rag.chunkSize > 0
-    ? host.settings.rag.chunkSize
-    : DEFAULT_QUALITY_SETTINGS.rag.chunkSize;
   return {
     ...base,
-    corpus: wrapCorpusWithChunks(base.corpus, chunkChars),
+    corpus: wrapCorpusWithPassages(base.corpus, passages),
     getIndexedPaths: () => Promise.resolve(scopedPaths),
     inventory,
     openLiteralInventory: wrappedOpen,

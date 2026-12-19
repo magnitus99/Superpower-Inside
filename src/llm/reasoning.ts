@@ -3,7 +3,7 @@ import {
   normalizeReasoningChunkRust,
   normalizeReasoningStreamRust,
   splitReasoningTagsRust,
-} from '../rag/rust-core';
+} from '../core/rust-core';
 import type { StreamChunk } from './providers';
 
 /** Rust 상태를 다음 네트워크 델타로 전달한다. 전체 답변은 재파싱하지 않는다. */

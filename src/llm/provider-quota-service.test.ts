@@ -229,7 +229,7 @@ describe('공통 한도 조회 수명과 갱신', () => {
     expect(vi.getTimerCount()).toBe(1);
   });
   it('WASM 실패 시 기존 60초 타이머를 30초로 바꾸지 않는다', async () => {
-    const rust = await import('../rag/rust-core');
+    const rust = await import('../core/rust-core');
     const { service, fetchQuota, setInterval } = setup();
     setInterval(60);
     service.start();

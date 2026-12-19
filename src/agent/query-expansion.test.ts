@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LLMProvider } from '../llm/providers';
-import type { RustIndexedSearchFacet } from '../rag/rust-core';
+import type { RustIndexedSearchFacet } from '../core/rust-core';
 import {
   clearQueryExpansionCache,
   expandVaultSearchQuery,

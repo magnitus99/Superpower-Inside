@@ -101,10 +101,10 @@ process.exitCode=stage===process.env.QUALITY_FAIL ? 1 : 0;
       rust: false,
       security: false,
     });
-    expect(qualityPlan(['scripts/reset-generated.ps1']).tests).toBe(true);
     expect(qualityPlan(['scripts/check-copy.mjs'])).toMatchObject({
       typescript: false,
-      tests: true,
+      tests: false,
+      scriptsTest: true,
       rust: false,
     });
     expect(qualityPlan(['styles.css'])).toMatchObject({
@@ -134,7 +134,8 @@ process.exitCode=stage===process.env.QUALITY_FAIL ? 1 : 0;
     });
     expect(qualityPlan(['scripts/obsidian-preview/scenarios.mjs'])).toMatchObject({
       typescript: false,
-      tests: true,
+      tests: false,
+      scriptsTest: true,
       ui: true,
     });
     expect(qualityPlan(['.github/workflows/quality.yml'])).toMatchObject({
@@ -145,28 +146,30 @@ process.exitCode=stage===process.env.QUALITY_FAIL ? 1 : 0;
     });
   });
   it('Rust와 공용 빌드 경계는 Rust 검사와 TS 계약 검사를 함께 선택한다', () => {
-    expect(qualityPlan(['crates/rag-wasm/src/lib.rs'])).toMatchObject({
+    expect(qualityPlan(['crates/core-wasm/src/lib.rs'])).toMatchObject({
       typescript: true,
       tests: true,
       rust: true,
     });
     for (const script of [
-      'bench-rag-core',
-      'build-rag-wasm',
+      'build-core-wasm',
       'check-rust-local',
       'check-rust-security',
+      'embed-core-wasm',
       'install-rust-security-tools',
+      'patch-core-wasm-dts',
+      'patch-core-wasm-glue',
       'rust-tool-versions',
     ]) {
       expect(qualityPlan([`scripts/${script}.mjs`])).toMatchObject({ tests: true, rust: true });
     }
   });
   it('통합 생성 코드도 TS와 회귀 검사를 선택한다', () => {
-    expect(qualityPlan(['.local/generated/rag-wasm-bytes.ts'])).toMatchObject({
+    expect(qualityPlan(['.local/generated/core-wasm-bytes.ts'])).toMatchObject({
       typescript: true,
       tests: true,
     });
-    expect(qualityPlan(['.local/generated/rag-wasm/rag_wasm.js']).typescript).toBe(true);
+    expect(qualityPlan(['.local/generated/core-wasm/core_wasm.js']).typescript).toBe(true);
   });
   it('의존성·보안 정책 변경은 CI 전체 보안 검사 대상으로 선택한다', () => {
     expect(qualityPlan(['Cargo.lock']).security).toBe(true);

@@ -1,7 +1,7 @@
 import { t } from '../i18n';
 import type { MCPServerConnectionStatus } from '../mcp/connection-state';
 import { getContext7McpServerName } from '../mcp/context7';
-import { planPluginAwareIndicesRust, selectPluginContext7LibraryIdRust } from '../rag/rust-core';
+import { planPluginAwareIndicesRust, selectPluginContext7LibraryIdRust } from '../core/rust-core';
 import type { MCPServerConfig } from '../settings';
 import type { ActivePluginInfo } from '../utils/obsidian-compat';
 import { selectByRustIndices } from '../utils/rust-index-plan';

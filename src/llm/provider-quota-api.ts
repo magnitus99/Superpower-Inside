@@ -1,6 +1,6 @@
 import { requestUrl, type RequestUrlParam } from 'obsidian';
 import type { ProviderProfileConfig } from '../settings';
-import { normalizeProviderQuotaRust } from '../rag/rust-core';
+import { normalizeProviderQuotaRust } from '../core/rust-core';
 import { chatGPTOAuth } from './chatgpt-oauth';
 import { googleGeminiOAuth } from './google-gemini-oauth';
 import {

@@ -26,7 +26,7 @@ import {
   type ProviderKey,
   type StreamChunk,
 } from './providers';
-import { planProviderModelDetailsRust } from '../rag/rust-core';
+import { planProviderModelDetailsRust } from '../core/rust-core';
 import { googleGeminiOAuth } from './google-gemini-oauth';
 
 export interface ProviderModelInfo {

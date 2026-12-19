@@ -18,9 +18,9 @@ import type {
   SearchResponse,
 } from './engine-port';
 import { summarizeIndexedConfidence } from './confidence';
-import type { IndexedSearchPlan } from '../rag/rust-core';
+import type { IndexedSearchPlan } from '../core/rust-core';
 import { appLogger } from '../utils/logger';
-import type { SourceMetadata } from '../rag/source-access';
+import type { SourceMetadata } from '../core/source-access';
 import type { LiteralInventoryHandle } from '../agent/literal-inventory-contract';
 
 import type { RankFollowup } from '../agent/facet-retrieval';

@@ -17,7 +17,7 @@ import {
   type RustNativeVaultToolRequest,
   type RustNativeVaultFilters,
   type RustNativeVaultLexicalState,
-} from '../rag/rust-core';
+} from '../core/rust-core';
 import type { SourceCitation } from '../chat/types';
 import { t } from '../i18n';
 import type {
@@ -31,8 +31,8 @@ import type {
   NativeVaultToolPort,
 } from './native-vault-tool';
 import { truncateUtf8Text } from '../utils/text-budget';
-import { readSourceFileSnapshot, type SourceFileSnapshot } from '../rag/source-snapshot';
-import { readSourceText } from '../rag/source-access';
+import { readSourceFileSnapshot, type SourceFileSnapshot } from '../core/source-snapshot';
+import { readSourceText } from '../core/source-access';
 
 const MAX_READ_LINES = 400;
 const LEXICAL_READ_BATCH_SIZE = 8;

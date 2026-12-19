@@ -3,7 +3,7 @@ import { t } from '../i18n';
 import { isDomInstance } from '../utils/dom';
 import { createCitationCardView } from './source-panel';
 import type { ChatMessageWithMeta } from './types';
-import { planResearchCitationIndicesRust } from '../rag/rust-core';
+import { planResearchCitationIndicesRust } from '../core/rust-core';
 
 let diagnosticsSequence = 0;
 

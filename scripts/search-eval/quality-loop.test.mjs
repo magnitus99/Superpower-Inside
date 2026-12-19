@@ -51,7 +51,7 @@ describe('제품 runtime 경계와 비노출', () => {
         noAnswerPass: item.expectNoAnswer ? true : null,
       });
     });
-    expect(report.semantic).toBe('unverified-no-prepared-vectors');
+    expect(report.semantic).toBe('unverified-offline-lexical-only');
     expect(report.ledger).toMatchObject({ provider: 0, embedding: 0, network: 0, releases: qualityFixture.cases.length });
     expect(publicReport(report)).toEqual(report);
   });
@@ -95,22 +95,22 @@ describe('제품 runtime 경계와 비노출', () => {
 
 describe('vault 전용 API 합성 검사(실제 앱 미실행)', () => {
   const evaluate = (plugin, runtime = {}, cases = []) => evaluateVaultRuntime({}, plugin, runtime, cases, lexicalOracle, scoreInformation, mandatoryGate);
-  it('전용 API 없음/null은 getSearchPort나 initRAG로 fallback하지 않는다', async () => {
+  it('전용 API 없음/null은 getSearchPort나 initSearchIndex로 fallback하지 않는다', async () => {
     const forbidden = () => { throw new Error('synthetic-sensitive-fallback'); };
-    expect(await evaluate({ getSearchPort: forbidden, initRAG: forbidden })).toEqual({ status: 'blocked', reason: 'engine-only-snapshot-required' });
-    expect(await evaluate({ acquireRagEngineOnlySnapshot: async () => null, getSearchPort: forbidden }, {}, [testCase])).toEqual({ status: 'blocked', reason: 'engine-only-snapshot-unavailable' });
+    expect(await evaluate({ getSearchPort: forbidden, initSearchIndex: forbidden })).toEqual({ status: 'blocked', reason: 'engine-only-snapshot-required' });
+    expect(await evaluate({ acquireSearchEngineOnlySnapshot: async () => null, getSearchPort: forbidden }, {}, [testCase])).toEqual({ status: 'blocked', reason: 'engine-only-snapshot-unavailable' });
   });
   it('독립 gold 없이는 lease를 얻지 않고, 유효한 gold의 실행 실패는 lease를 해제한다', async () => {
     const release = vi.fn();
-    const acquireRagEngineOnlySnapshot = vi.fn(async () => ({ lexicalIndexService: { search() {} }, release }));
-    const plugin = { acquireRagEngineOnlySnapshot };
+    const acquireSearchEngineOnlySnapshot = vi.fn(async () => ({ lexicalIndexService: { search() {} }, release }));
+    const plugin = { acquireSearchEngineOnlySnapshot };
     expect(await evaluate(plugin)).toEqual({ status: 'blocked', reason: 'independent-gold-required' });
-    expect(acquireRagEngineOnlySnapshot).not.toHaveBeenCalled();
+    expect(acquireSearchEngineOnlySnapshot).not.toHaveBeenCalled();
     expect(release).not.toHaveBeenCalled();
     const runtime = { createEngineOnlyVaultHost: () => { throw new Error('synthetic-sensitive-provider-error'); } };
     const result = await evaluate(plugin, runtime, [testCase]);
     expect(result.status).toBe('failed');
-    expect(acquireRagEngineOnlySnapshot).toHaveBeenCalledOnce();
+    expect(acquireSearchEngineOnlySnapshot).toHaveBeenCalledOnce();
     expect(release).toHaveBeenCalledOnce();
     expect(JSON.stringify(result)).not.toContain('synthetic-sensitive');
   });
@@ -118,7 +118,7 @@ describe('vault 전용 API 합성 검사(실제 앱 미실행)', () => {
     const cases = [testCase];
     const release = vi.fn();
     const createEngineOnlyVaultHost = vi.fn();
-    const plugin = { acquireRagEngineOnlySnapshot: async () => {
+    const plugin = { acquireSearchEngineOnlySnapshot: async () => {
       cases.length = 0;
       return { lexicalIndexService: { search() {} }, release };
     } };
@@ -136,7 +136,7 @@ describe('vault 전용 API 합성 검사(실제 앱 미실행)', () => {
   it('CLI bootstrap의 예외 문자열을 파일/진행으로 복제하지 않는다', async () => {
     const outputs = [];
     runInNewContext(buildQualityVaultCode({ root: 'synthetic-root', outputPath: 'report', statusPath: 'status' }), {
-      app: { plugins: { plugins: { 'superpower-inside': { acquireRagEngineOnlySnapshot: () => null } } } },
+      app: { plugins: { plugins: { 'superpower-inside': { acquireSearchEngineOnlySnapshot: () => null } } } },
       superpowerQualityLoopCases: [testCase],
       require: (name) => name === 'node:fs' ? { writeFileSync: (_name, value) => outputs.push(JSON.parse(value)) } : { createRequire: () => { throw new Error('synthetic-sensitive-credential'); } },
     });
@@ -165,7 +165,7 @@ it('vault CLI VM 성공 경로도 원문·질의·경로·인용 대신 고정 �
     },
   };
   runInNewContext(buildQualityVaultCode({ root: 'synthetic-root', outputPath: 'report', statusPath: 'status', vault: 'synthetic' }), {
-    app: { vault: { getName: () => 'synthetic' }, plugins: { plugins: { 'superpower-inside': { acquireRagEngineOnlySnapshot: async () => ({ lexicalIndexService: { search() {} }, release: () => releases++ }) } } } },
+    app: { vault: { getName: () => 'synthetic' }, plugins: { plugins: { 'superpower-inside': { acquireSearchEngineOnlySnapshot: async () => ({ lexicalIndexService: { search() {} }, release: () => releases++ }) } } } },
     superpowerQualityLoopCases: [testCase], __qualityRuntime: runtime, TextEncoder,
     require: (name) => name === 'node:fs' ? {
       writeFileSync: (_target, value) => outputs.push(JSON.parse(value)),
@@ -254,13 +254,13 @@ async function runVaultVm(text, cases = [testCase], runtime = emptyVaultRuntime,
   let finish, releases = 0, hostCalls = 0;
   const completed = new Promise((resolve) => { finish = resolve; });
   function sentinel() { hostCalls++; throw new Error('synthetic-host-network-called'); }
-  const acquireRagEngineOnlySnapshot = vi.fn(async () => ({ lexicalIndexService: { search() {} }, release: () => releases++ }));
+  const acquireSearchEngineOnlySnapshot = vi.fn(async () => ({ lexicalIndexService: { search() {} }, release: () => releases++ }));
   const createRequire = vi.fn(() => (dependency) => {
     if (dependency === 'esbuild') return { build: async () => ({ outputFiles: [{ text }] }) };
     throw new Error('synthetic-unexpected-dependency');
   });
   const context = {
-    app: { plugins: { plugins: { 'superpower-inside': { acquireRagEngineOnlySnapshot } } } },
+    app: { plugins: { plugins: { 'superpower-inside': { acquireSearchEngineOnlySnapshot } } } },
     superpowerQualityLoopCases: cases, __qualityRuntime: runtime, TextEncoder,
     fetch: sentinel, XMLHttpRequest: sentinel, WebSocket: sentinel,
     EventSource: sentinel, Worker: sentinel, SharedWorker: sentinel, importScripts: sentinel,
@@ -292,7 +292,7 @@ async function runVaultVm(text, cases = [testCase], runtime = emptyVaultRuntime,
   for (const key of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Worker', 'SharedWorker', 'importScripts']) expect(context[key]).toBe(absentApis.includes(key) ? undefined : sentinel);
   expect(context.navigator.sendBeacon).toBe(sentinel);
   expect(context.window).toBe(context);
-  return { outputs, releases, hostCalls, timerCalls: context.__timerCalls, createRequire, acquireRagEngineOnlySnapshot };
+  return { outputs, releases, hostCalls, timerCalls: context.__timerCalls, createRequire, acquireSearchEngineOnlySnapshot };
 }
 
 const networkExpressions = ['fetch()', 'new XMLHttpRequest()', 'new WebSocket()', 'new EventSource()', 'new Worker()', 'new SharedWorker()', 'importScripts()', 'navigator.sendBeacon()'];
@@ -395,10 +395,10 @@ describe('vault 독립 no-answer와 gold shape', () => {
     { ...testCase, information: [testCase.information[0], { ...testCase.information[1], id: testCase.information[0].id }] },
   ].map((item) => [item])];
   it.each(invalidGold.map((cases) => ({ cases })))('잘못된 gold/사례 shape는 bundle과 lease 전에 blocked: %#', async ({ cases }) => {
-    const { outputs, releases, createRequire, acquireRagEngineOnlySnapshot } = await runVaultVm('throw new Error("unexpected-bundle-eval")', cases);
+    const { outputs, releases, createRequire, acquireSearchEngineOnlySnapshot } = await runVaultVm('throw new Error("unexpected-bundle-eval")', cases);
     expect(outputs).toEqual([{ status: 'blocked', reason: 'independent-gold-required' }, { completed: true }]);
     expect(createRequire).not.toHaveBeenCalled();
-    expect(acquireRagEngineOnlySnapshot).not.toHaveBeenCalled();
+    expect(acquireSearchEngineOnlySnapshot).not.toHaveBeenCalled();
     expect(releases).toBe(0);
   });
   it('no-answer 예상에 실제 근거가 있으면 mandatory 실패하며 lease를 해제한다', async () => {
@@ -417,7 +417,7 @@ describe('vault 독립 no-answer와 gold shape', () => {
   it('취소 오류·provider guard도 원래 lease를 해제한다', async () => {
     let releases = 0;
     const lease = { lexicalIndexService: { search() {}, embeddingProvider: {} }, release: () => releases++ };
-    const plugin = { acquireRagEngineOnlySnapshot: async () => lease };
+    const plugin = { acquireSearchEngineOnlySnapshot: async () => lease };
     const evaluate = (runtime) => evaluateVaultRuntime({}, plugin, runtime, [noAnswerCase], lexicalOracle, scoreInformation, mandatoryGate);
     expect((await evaluate(emptyVaultRuntime)).reason).toBe('engine-only-snapshot-unavailable');
     delete lease.lexicalIndexService.embeddingProvider;

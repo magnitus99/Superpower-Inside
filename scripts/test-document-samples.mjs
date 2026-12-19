@@ -12,7 +12,7 @@ const root = new URL('../', import.meta.url);
 const compiled = await build({
   stdin: {
     contents:
-      "export * from './src/rag/rust-core'; export { XLSX_WORKER_SOURCE } from './.local/generated/xlsx-worker-source'; export { RAG_WASM_BASE64 } from './.local/generated/rag-wasm-bytes';",
+      "export * from './src/core/rust-core'; export { XLSX_WORKER_SOURCE } from './.local/generated/xlsx-worker-source'; export { CORE_WASM_BASE64 } from './.local/generated/core-wasm-bytes';",
     resolveDir: fileURLToPath(root),
     loader: 'ts',
   },
@@ -61,7 +61,7 @@ for (const entry of await readdir(directory, { withFileTypes: true })) {
   const row = summary.get(extension) ?? { checked: 0, passed: 0, reasons: {} };
   row.checked++;
   try {
-    const plan = core.planRagFileIndexabilityRust(
+    const plan = core.planSearchFileIndexabilityRust(
       [{ filePath: file.path, fileName: file.name, extension, size: bytes.length }],
       [],
       [],
@@ -78,15 +78,14 @@ for (const entry of await readdir(directory, { withFileTypes: true })) {
             : { ok: true, text: new TextDecoder().decode(bytes), segments: [] };
     assert(source?.ok, source?.reason ?? 'unavailable');
     assert(source.text.trim(), 'empty');
-    const chunks = source.segments.length > 0
-      ? core.planSourceSegmentChunksRust(file.path, extension, source.text, 1000, 100, source.segments)
-      : core.planSourceChunksRust(file.path, extension, source.text, 1000, 100);
-    assert(chunks !== null, 'chunks');
-    assert(chunks.length > 0, 'chunks');
-    assert(
-      chunks.every((chunk) => chunk.metadata.filePath === file.path),
-      'source-path',
+    const prepared = core.prepareSourceTextRust(
+      extension,
+      { ok: true, format: extension, text: source.text, segments: source.segments ?? [], reason: null },
+      { path: file.path },
     );
+    assert(prepared?.ok, 'chunks');
+    assert(prepared.prepared?.bodyPlan, 'chunks');
+    assert(prepared.prepared.contentHash?.length === 8, 'source-path');
     row.passed++;
   } catch (error) {
     // 원문이나 파일 경로를 포함할 수 있는 오류 메시지는 공개하지 않습니다.
@@ -142,7 +141,7 @@ async function extractXlsx(bytes) {
         clearTimeout(timer);
         reject(new Error('worker-failed'));
       });
-      worker.postMessage({ bytes, wasmBase64: core.RAG_WASM_BASE64 }, [bytes.buffer]);
+      worker.postMessage({ bytes, wasmBase64: core.CORE_WASM_BASE64 }, [bytes.buffer]);
     });
     if (!result.ok) return result;
     return {

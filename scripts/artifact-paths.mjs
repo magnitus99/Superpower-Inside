@@ -5,5 +5,6 @@ export const ARTIFACT_PATHS = Object.freeze({
   rust: '.local/cache/rust',
   bindgen: '.local/cache/bindgen',
   preview: '.local/cache/preview',
+  previewScreens: '.local/cache/preview/screens',
   searchEval: '.local/cache/search-eval',
 });

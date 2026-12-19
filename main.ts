@@ -1,4 +1,4 @@
-import { migrateStoredMcpServersRust, normalizeQuotaIntervalSecondsRust } from './src/rag/rust-core';
+import { migrateStoredMcpServersRust, normalizeQuotaIntervalSecondsRust } from './src/core/rust-core';
 import { ProviderQuotaService } from './src/llm/provider-quota-service';
 import {
   getLanguage as getObsidianLanguage,
@@ -8,11 +8,11 @@ import {
   TFile,
   type TAbstractFile,
 } from 'obsidian';
-import { disposeRagFileEligibilityCache } from './src/utils/vault';
+import { disposeSearchFileEligibilityCache } from './src/utils/vault';
 import {
   configureSourceAssets,
   disposeSourceAssets,
-} from './src/rag/source-access';
+} from './src/core/source-access';
 import {
   TOGGLE_DOCUMENT_EXCLUSION_COMMAND_ID,
   toggleDocumentExclusion,
@@ -23,7 +23,7 @@ import {
   migrateLegacyProviderProfiles,
   normalizeChatDebugTraceSettings,
   normalizeChatSaveFolder,
-  normalizeRagConfig,
+  normalizeSearchConfig,
   resolveChatModelPlan,
   SuperpowerInsideSettingTab,
 } from './src/settings';
@@ -49,8 +49,8 @@ import {
 } from './src/secrets/provider-secrets';
 import { CHAT_VIEW_TYPE, ChatView } from './src/chat/view';
 import { SEARCH_VIEW_TYPE, SearchView } from './src/search/view';
-import { LexicalIndexService } from './src/rag/lexical-index-service';
-import { ObsidianLexicalIndexHost } from './src/rag/obsidian-lexical-index-host';
+import { LexicalIndexService } from './src/core/lexical-index-service';
+import { ObsidianLexicalIndexHost } from './src/core/obsidian-lexical-index-host';
 import { collectLexicalSearchSource } from './src/search/lexical-search-source';
 import { createIndexedSearchPort } from './src/search/engine-adapter';
 import type { SearchPort } from './src/search/engine-port';
@@ -59,9 +59,9 @@ import type {
   ChatKeywordIndexState,
   ChatRetrievalReadiness,
 } from './src/chat/chat-readiness';
-import type { RagIndexingProgressSummary } from './src/rag/indexing-progress';
-import type { SearchStatusSnapshot } from './src/rag/search-status';
-import type { RagStatusSummary } from './src/rag/status-summary';
+import type { SearchIndexingProgressSummary } from './src/core/indexing-progress';
+import type { SearchStatusSnapshot } from './src/core/search-status';
+import type { SearchStatusSummary } from './src/core/status-summary';
 import { MCPRegistry } from './src/mcp/registry';
 import {
   MCP_STATUS_CHANGE_EVENT,
@@ -79,7 +79,7 @@ import {
   saveLocalSettings,
 } from './src/settings-storage';
 import { appLogger, normalizeLoggerConfig, type AppLogger } from './src/utils/logger';
-import { createRagStorageLayout } from './src/rag/storage-lifecycle';
+import { createSearchStorageLayout } from './src/core/storage-lifecycle';
 import {
   RETIRED_PLUGIN_FILE_NAMES,
   RetiredArtifactService,
@@ -95,7 +95,7 @@ import { maintainPluginOwnedFiles } from './src/utils/plugin-file-maintenance';
 const MCP_AUTO_RETRY_DELAYS_MS = [2000, 5000] as const;
 
 export default class SuperpowerInsidePlugin extends Plugin {
-  private ragResetInProgress = false;
+  private searchResetInProgress = false;
   private lexicalIndexService: LexicalIndexService | null = null;
   private lexicalIndexEventCleanup: (() => void) | null = null;
   private lexicalStatusUpdatedAt = Date.now();
@@ -196,19 +196,19 @@ export default class SuperpowerInsidePlugin extends Plugin {
       name: t('cmdReindexVault'),
       callback: async () => {
         const service = this.getOrCreateLexicalIndex();
-        if (this.isRagIndexing()) return;
+        if (this.isSearchIndexing()) return;
         new Notice(t('vaultIndexingStarted'));
         try {
           await service.rebuild();
           const count = service.getStatus().indexedDocuments;
           this.getLogger().notice('Manual lexical reindex completed.', {
-            source: 'rag.lexical',
+            source: 'search.lexical',
             data: { indexed: count },
           });
           new Notice(t('vaultIndexingDone', { count }));
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
-          this.getLogger().error('Manual lexical reindex failed.', { source: 'rag.lexical', error: err });
+          this.getLogger().error('Manual lexical reindex failed.', { source: 'search.lexical', error: err });
           new Notice(t('indexingFailedWithMessage', { message }));
         }
       },
@@ -231,7 +231,7 @@ export default class SuperpowerInsidePlugin extends Plugin {
     this.lexicalIndexService = null;
     this.getLogger().info('Plugin unloading.', { source: 'lifecycle' });
     disposeSourceAssets();
-    disposeRagFileEligibilityCache(this.app.vault);
+    disposeSearchFileEligibilityCache(this.app.vault);
     if (this.mcpRegistry) {
       const disconnectPromise = this.mcpRegistry.disconnectAll();
       const timeoutPromise = new Promise<void>((_, reject) =>
@@ -317,24 +317,19 @@ export default class SuperpowerInsidePlugin extends Plugin {
     return this.logger;
   }
 
-  isRagIndexing(): boolean {
+  isSearchIndexing(): boolean {
     const state = this.lexicalIndexService?.getStatus().state;
     return state === 'loading' || state === 'building';
   }
 
-  /** 검색에 사용할 lexical 색인이 준비됐는지 확인합니다. */
-  isRagSearching(): boolean {
+  /** 검색 포트와 공유하는 동기 readiness 판정입니다. */
+  isIndexing(): boolean {
     const service = this.lexicalIndexService;
     return service ? service.getStatus().state !== 'ready' : false;
   }
 
-  /** 검색 포트와 공유하는 동기 readiness 별칭입니다. */
-  isIndexing(): boolean {
-    return this.isRagSearching();
-  }
-
   /** 진행 중인 lexical 색인 요약입니다. */
-  getRagIndexingProgressSummary(): RagIndexingProgressSummary | null {
+  getSearchIndexingProgressSummary(): SearchIndexingProgressSummary | null {
     const status = this.lexicalIndexService?.getStatus();
     if (!status || status.state === 'ready') return null;
     const activity =
@@ -343,8 +338,6 @@ export default class SuperpowerInsidePlugin extends Plugin {
       phase: status.state === 'loading' ? 'preparing' : 'all',
       completedFiles: status.indexedDocuments,
       totalFiles: status.totalCandidates,
-      currentFileEmbeddedChunks: null,
-      currentFileTotalChunks: null,
       etaRemainingMs: null,
       activity,
       servingAvailable: false,
@@ -370,12 +363,12 @@ export default class SuperpowerInsidePlugin extends Plugin {
         const service = this.getOrCreateLexicalIndex();
         void service.initialize().catch((error: unknown) => {
           this.getLogger().warn('Lexical index initialization failed.', {
-            source: 'rag.lexical',
+            source: 'search.lexical',
             error,
           });
         });
       } catch (error) {
-        this.getLogger().warn('Lexical index startup failed.', { source: 'rag.lexical', error });
+        this.getLogger().warn('Lexical index startup failed.', { source: 'search.lexical', error });
       }
     };
     const workspace = this.app?.workspace;
@@ -433,7 +426,7 @@ export default class SuperpowerInsidePlugin extends Plugin {
 
   /** 채팅 입력부에 보여 줄 검색 준비 상태입니다. 준비되지 않아도 질문은 보낼 수 있습니다. */
   getRetrievalReadiness(): ChatRetrievalReadiness {
-    if (this.ragResetInProgress) return 'preparing';
+    if (this.searchResetInProgress) return 'preparing';
     const state = this.lexicalIndexService?.getStatus().state;
     if (state === 'ready') return 'ready';
     if (state === 'failed') return 'degraded';
@@ -445,8 +438,8 @@ export default class SuperpowerInsidePlugin extends Plugin {
     return {
       readiness: this.getRetrievalReadiness(),
       keywordIndex: this.getKeywordIndexState(),
-      ragStatus: this.getRagRuntimeState().ragStatus,
-      indexing: this.getRagIndexingProgressSummary(),
+      searchStatus: this.getSearchRuntimeState().searchStatus,
+      indexing: this.getSearchIndexingProgressSummary(),
     };
   }
 
@@ -457,32 +450,28 @@ export default class SuperpowerInsidePlugin extends Plugin {
     return 'loading';
   }
 
-  getRagRuntimeState(): {
-    ragStatus: RagStatusSummary | null;
+  getSearchRuntimeState(): {
+    searchStatus: SearchStatusSummary | null;
     hasIndexer: boolean;
     lastInitError: string | null;
     lastInitSkippedReason: string | null;
     initRunning: boolean;
   } {
     const lexicalStatus = this.lexicalIndexService?.getStatus();
-    const ragStatus: RagStatusSummary | null = lexicalStatus
+    const searchStatus: SearchStatusSummary | null = lexicalStatus
       ? {
-          totalDocuments: lexicalStatus.indexedDocuments,
-          healthyDocuments: lexicalStatus.indexedDocuments,
-          missingDocuments: 0,
-          staleDocuments: 0,
-          unknownDocuments: lexicalStatus.failedDocuments,
+          totalCandidates: lexicalStatus.totalCandidates,
+          indexedDocuments: lexicalStatus.indexedDocuments,
           failedDocuments: lexicalStatus.failedDocuments,
           excludedDocuments: Math.max(
             0,
             lexicalStatus.totalCandidates - lexicalStatus.indexedDocuments - lexicalStatus.failedDocuments,
           ),
           lastCalculatedAt: this.lexicalStatusUpdatedAt,
-          updateRequiredDocuments: [],
         }
       : null;
     return {
-      ragStatus,
+      searchStatus,
       hasIndexer: Boolean(this.lexicalIndexService),
       lastInitError: lexicalStatus?.lastError ?? null,
       lastInitSkippedReason: null,
@@ -509,7 +498,7 @@ export default class SuperpowerInsidePlugin extends Plugin {
     return (this.retiredArtifactService ??= new RetiredArtifactService(
       createRetiredArtifactHost(this.app.vault.adapter, () => {
         const pluginId = this.manifest?.id ?? 'superpower-inside';
-        const layout = createRagStorageLayout({
+        const layout = createSearchStorageLayout({
           pluginId,
           vaultIdentity: this.getVaultStorageIdentity(),
           legacyVaultName: this.getVaultName(),
@@ -585,8 +574,8 @@ export default class SuperpowerInsidePlugin extends Plugin {
   }
 
   async resetPluginData(): Promise<void> {
-    if (this.ragResetInProgress) throw new Error('rag-reset-in-progress');
-    this.ragResetInProgress = true;
+    if (this.searchResetInProgress) throw new Error('rag-reset-in-progress');
+    this.searchResetInProgress = true;
     try {
       this.getLogger().info('Plugin data reset started.', { source: 'settings.reset' });
       this.lexicalIndexEventCleanup?.();
@@ -639,7 +628,7 @@ export default class SuperpowerInsidePlugin extends Plugin {
       this.lexicalIndexService = null;
       throw error;
     } finally {
-      this.ragResetInProgress = false;
+      this.searchResetInProgress = false;
     }
   }
 
@@ -778,7 +767,7 @@ export default class SuperpowerInsidePlugin extends Plugin {
     const quotaInterval = normalizeQuotaIntervalSecondsRust(data.quotaCheckIntervalSeconds);
     if (quotaInterval === null) throw new Error(t('settingsApplyFailed'));
     this.settings.quotaCheckIntervalSeconds = quotaInterval;
-    this.settings.rag = normalizeRagConfig(data.rag);
+    this.settings.rag = normalizeSearchConfig(data.rag);
     this.settings.chat = {
       ...DEFAULT_SETTINGS.chat,
       ...(data.chat as Partial<SuperpowerInsideSettings['chat']> | undefined),
@@ -832,10 +821,10 @@ export default class SuperpowerInsidePlugin extends Plugin {
   }
 
   async saveSettings(options?: {
-    reinitRag?: boolean;
+    reinitSearch?: boolean;
     reinitMcp?: boolean;
   }): Promise<{ success: boolean; mcpErrors?: string[] }> {
-    const reinitRag = options?.reinitRag ?? true;
+    const reinitSearch = options?.reinitSearch ?? true;
     const reinitMcp = options?.reinitMcp ?? true;
     this.settings.logging = normalizeLoggerConfig(this.settings.logging);
     this.settings.chatDebugTrace = normalizeChatDebugTraceSettings(this.settings.chatDebugTrace);
@@ -843,11 +832,11 @@ export default class SuperpowerInsidePlugin extends Plugin {
     await this.persistSettings();
     this.getLogger().debug('Settings saved.', {
       source: 'settings',
-      data: { reinitRag, reinitMcp },
+      data: { reinitSearch, reinitMcp },
     });
     this.initProvider();
-    if (reinitRag) {
-      await this.initRAG();
+    if (reinitSearch) {
+      await this.initSearchIndex();
       void this.lexicalIndexService?.syncNow().catch(() => undefined);
     }
     const mcpErrors: string[] = [];
@@ -918,24 +907,24 @@ export default class SuperpowerInsidePlugin extends Plugin {
     }
   }
 
-  async initRAG(): Promise<void> {
-    if (this.ragResetInProgress || this.unloaded) return;
+  async initSearchIndex(): Promise<void> {
+    if (this.searchResetInProgress || this.unloaded) return;
     const service = this.getOrCreateLexicalIndex();
     await service.initialize();
   }
 
-  async ensureRagRuntimeInitialized(): Promise<boolean> {
-    if (this.ragResetInProgress || this.unloaded) return false;
+  async ensureSearchRuntimeInitialized(): Promise<boolean> {
+    if (this.searchResetInProgress || this.unloaded) return false;
     const service = this.getOrCreateLexicalIndex();
     await service.initialize();
     return !this.unloaded && service.getStatus().state !== 'failed';
   }
 
-  async prepareRagForChat(): Promise<boolean> {
-    if (this.ragResetInProgress || this.unloaded) return false;
+  async prepareSearchForChat(): Promise<boolean> {
+    if (this.searchResetInProgress || this.unloaded) return false;
     const service = this.getOrCreateLexicalIndex();
     await service.initialize();
-    if (this.unloaded || this.ragResetInProgress) return false;
+    if (this.unloaded || this.searchResetInProgress) return false;
     return service.getStatus().state !== 'failed';
   }
 
@@ -1170,12 +1159,12 @@ export default class SuperpowerInsidePlugin extends Plugin {
   /**
    * 품질 검사는 이미 준비된 lexical 색인만 빌려 주고 새 구축이나 모델 호출을 시작하지 않습니다.
    */
-  async acquireRagEngineOnlySnapshot(): Promise<{
+  async acquireSearchEngineOnlySnapshot(): Promise<{
     lexicalIndexService: LexicalIndexService;
     isCurrent: () => boolean;
     release: () => void;
   } | null> {
-    if (this.unloaded || this.ragResetInProgress) return null;
+    if (this.unloaded || this.searchResetInProgress) return null;
     const service = this.lexicalIndexService;
     if (!service) return null;
     if (service.getStatus().state === 'loading') {
@@ -1185,7 +1174,7 @@ export default class SuperpowerInsidePlugin extends Plugin {
         return null;
       }
     }
-    if (this.unloaded || this.ragResetInProgress || this.lexicalIndexService !== service) {
+    if (this.unloaded || this.searchResetInProgress || this.lexicalIndexService !== service) {
       return null;
     }
     if (!service.isReady()) return null;
@@ -1195,7 +1184,7 @@ export default class SuperpowerInsidePlugin extends Plugin {
       isCurrent: () =>
         !released &&
         !this.unloaded &&
-        !this.ragResetInProgress &&
+        !this.searchResetInProgress &&
         this.lexicalIndexService === service &&
         service.isReady(),
       release: () => {
@@ -1210,7 +1199,7 @@ export default class SuperpowerInsidePlugin extends Plugin {
   getSearchPort(): SearchPort | null {
     const service = this.getOrCreateLexicalIndex();
     return async (request) => {
-      await this.prepareRagForChat();
+      await this.prepareSearchForChat();
       if (this.unloaded || !service.isReady()) return null;
       const source = await collectLexicalSearchSource({
         app: this.app,

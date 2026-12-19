@@ -229,14 +229,14 @@ export interface I18nKeys {
   turnStageCancelled: string;
   turnStageError: string;
 
-  // RAG 탭
+  // Search 탭
   save: string;
   cancel: string;
   confirmLabel: string;
   testConnection: string;
   testing: string;
 
-  // RAG 통계
+  // Search 통계
   totalFiles: string;
   targetFileTypes: string;
   targetFileTypesDesc: string;
@@ -248,10 +248,10 @@ export interface I18nKeys {
   refresh: string;
   validationUnknownProvider: string;
 
-  // RAG 제어
+  // Search 제어
   reindexingStarted: string;
 
-  // RAG 옵션
+  // Search 옵션
   excludePaths: string;
   frontmatterExclusions: string;
   cmdToggleDocumentExclusion: string;
@@ -300,26 +300,22 @@ export interface I18nKeys {
   excludeExtLeadingDot: string;
   excludeExtInvalid: string;
   excludeExtProtectedDocument: string;
-  minScore: string;
-  minScoreDesc: string;
-  searchQualityDefault: string;
-  searchQualityResetDesc: string;
 
-  // RAG 상태 대시보드
-  ragStatusTotalDocs: string;
+  // Search 상태 대시보드
+  searchStatusTotalDocs: string;
 
-  // RAG 배너
-  ragStatusSectionDescription: string;
-  ragFoundationTitle: string;
-  ragFoundationDescription: string;
-  ragOverviewReady: string;
-  ragOverviewCheckProvider: string;
+  // Search 배너
+  searchStatusSectionDescription: string;
+  searchFoundationTitle: string;
+  searchFoundationDescription: string;
+  searchOverviewReady: string;
+  searchOverviewCheckProvider: string;
 
-  // RAG 버튼
+  // Search 버튼
 
-  // RAG 필터
+  // Search 필터
 
-  // RAG 배치
+  // Search 배치
 
   // 연결 배지
 
@@ -413,8 +409,8 @@ export interface I18nKeys {
   chatReadinessProviderMissingDetail: string;
   chatReadinessModelMissing: string;
   chatReadinessModelMissingDetail: string;
-  chatReadinessRagIndexing: string;
-  chatReadinessRagIndexingDetail: string;
+  chatReadinessSearchIndexing: string;
+  chatReadinessSearchIndexingDetail: string;
   chatReadinessIndexingPhasePreparing: string;
   chatReadinessIndexingPhaseFile: string;
   chatReadinessIndexingPhasePending: string;
@@ -422,15 +418,12 @@ export interface I18nKeys {
   chatReadinessIndexingPhasePaused: string;
   chatReadinessIndexingPhaseIdle: string;
   chatReadinessIndexingDocumentRange: string;
-  chatReadinessIndexingChunkRange: string;
   chatReadinessIndexingEta: string;
   chatReadinessIndexingEtaCalculating: string;
-  chatReadinessKeywordRestore: string;
-  chatReadinessKeywordRestoreCount: string;
   searchIndexEmpty: string;
   searchStatusReadinessLabel: string;
-  chatReadinessRagNotReady: string;
-  chatReadinessRagNotReadyDetail: string;
+  chatReadinessSearchNotReady: string;
+  chatReadinessSearchNotReadyDetail: string;
   chatReadinessSelectModelAction: string;
   chatReadinessConfigureProviderAction: string;
   chatEmptyStateTitle: string;
@@ -696,7 +689,6 @@ export interface I18nKeys {
   settingsAuto171: string;
   settingsAuto172: string;
   settingsAuto181: string;
-  settingsAuto198: string;
   settingsAuto219: string;
   settingsAuto220: string;
   settingsAuto224: string;
@@ -925,97 +917,96 @@ export interface I18nKeys {
   providerImportContext: string;
   providerImportAdded: string;
   providerImportFound: string;
-  tabRag: string;
+  tabSearch: string;
   tabChat: string;
   tabMcp: string;
 
   // 명령어
   mcpAutoConnectFailedCount: string;
   mcpAutoConnectFailedMessage: string;
-  ragIndexerNotInitializedBase: string;
-  ragIndexerEnableProvider: string;
+  searchIndexerNotInitializedBase: string;
+  searchIndexerEnableProvider: string;
   vaultIndexingStarted: string;
   vaultIndexingDone: string;
   indexingFailedWithMessage: string;
-  ragPerformancePaused: string;
-  ragIndexingInProgress: string;
-  ragIndexingPhaseWithChunks: string;
-  ragIndexingProgressFilesValue: string;
-  ragIndexingProgressEtaApprox: string;
-  ragIndexingProgressEtaCalculating: string;
-  ragSharedServing: string;
-  ragSharedFirstIndex: string;
-  ragSharedSettling: string;
-  ragSharedFailureReason: string;
-  ragSharedFailureStage: string;
-  ragSharedFailureStageMissing: string;
-  ragSharedNotApplicable: string;
-  ragSharedRestoreFailed: string;
-  ragSharedRestoreFailedDetail: string;
-  ragSharedHistoricalFailed: string;
-  ragSharedHistoricalDetail: string;
-  ragSharedHistoricalFailedValue: string;
-  ragSharedUpdateRequired: string;
-  ragSharedUpdateRequiredDetail: string;
-  ragSharedRestoring: string;
-  ragSharedNoActiveWork: string;
-  ragSharedFailureMissing: string;
-  ragSharedFailed: string;
-  ragSharedPartial: string;
-  ragSharedStopped: string;
-  ragSharedStoppedDetail: string;
-  ragSharedServingDetail: string;
-  ragSharedUnavailableDetail: string;
-  ragSharedPartialDetail: string;
-  ragSharedDetailsShow: string;
-  ragSharedDetailsHide: string;
-  ragWorkOpenStorage: string;
-  ragWorkRestoreCorpus: string;
-  ragWorkRestoreSnapshot: string;
-  ragWorkRestoreDocuments: string;
-  ragWorkLoadModel: string;
-  ragWorkPlanning: string;
-  ragWorkPrepareSource: string;
-  ragWorkLexical: string;
-  ragWorkVerify: string;
-  ragWorkPublish: string;
-  ragWorkWaiting: string;
-  ragWorkCleanup: string;
-  ragWorkCountLabel: string;
-  ragWorkTimeLabel: string;
-  ragWorkStageLabel: string;
-  ragWorkEarlyEstimate: string;
-  ragWorkElapsed: string;
-  ragWorkRemaining: string;
-  ragWorkRecent: string;
-  ragWorkUnknownTotal: string;
-  ragWorkKnownTotal: string;
-  ragWorkFiles: string;
-  ragWorkDocuments: string;
-  ragWorkBytes: string;
-  ragWorkSteps: string;
-  ragWorkReasonStalled: string;
-  ragWorkReasonTotal: string;
-  ragWorkReasonAtomic: string;
-  ragWorkReasonSamples: string;
-  ragSharedStageLabel: string;
-  ragSharedStagePreparing: string;
-  ragSharedStageLexical: string;
-  ragSharedStageCommitting: string;
-  ragSharedStageSettled: string;
-  ragSharedCompletedLabel: string;
-  ragSharedProcessedLabel: string;
-  ragSharedFailedLabel: string;
-  ragSharedPartialLabel: string;
-  ragSharedSkippedLabel: string;
-  ragSharedPipelineEtaLabel: string;
-  ragSharedOverallEtaLabel: string;
-  ragSharedPipelineScope: string;
-  ragSharedUnknown: string;
-  ragSharedStoppedValue: string;
-  ragSharedFailedValue: string;
-  ragSharedPartialValue: string;
-  ragAutoUpdateAlreadyRunning: string;
+  searchPerformancePaused: string;
+  searchIndexingInProgress: string;
+  searchIndexingProgressFilesValue: string;
+  searchIndexingProgressEtaApprox: string;
+  searchIndexingProgressEtaCalculating: string;
+  searchSharedServing: string;
+  searchSharedFirstIndex: string;
+  searchSharedSettling: string;
+  searchSharedFailureReason: string;
+  searchSharedFailureStage: string;
+  searchSharedFailureStageMissing: string;
+  searchSharedNotApplicable: string;
+  searchSharedRestoreFailed: string;
+  searchSharedRestoreFailedDetail: string;
+  searchSharedHistoricalFailed: string;
+  searchSharedHistoricalDetail: string;
+  searchSharedHistoricalFailedValue: string;
+  searchSharedUpdateRequired: string;
+  searchSharedUpdateRequiredDetail: string;
+  searchSharedRestoring: string;
+  searchSharedNoActiveWork: string;
+  searchSharedFailureMissing: string;
+  searchSharedFailed: string;
+  searchSharedPartial: string;
+  searchSharedStopped: string;
+  searchSharedStoppedDetail: string;
+  searchSharedServingDetail: string;
+  searchSharedUnavailableDetail: string;
+  searchSharedPartialDetail: string;
+  searchSharedDetailsShow: string;
+  searchSharedDetailsHide: string;
+  searchWorkOpenStorage: string;
+  searchWorkRestoreCorpus: string;
+  searchWorkRestoreSnapshot: string;
+  searchWorkRestoreDocuments: string;
+  searchWorkLoadModel: string;
+  searchWorkPlanning: string;
+  searchWorkPrepareSource: string;
+  searchWorkLexical: string;
+  searchWorkVerify: string;
+  searchWorkPublish: string;
+  searchWorkWaiting: string;
+  searchWorkCleanup: string;
+  searchWorkCountLabel: string;
+  searchWorkTimeLabel: string;
+  searchWorkStageLabel: string;
+  searchWorkEarlyEstimate: string;
+  searchWorkElapsed: string;
+  searchWorkRemaining: string;
+  searchWorkRecent: string;
+  searchWorkUnknownTotal: string;
+  searchWorkKnownTotal: string;
+  searchWorkFiles: string;
+  searchWorkDocuments: string;
+  searchWorkBytes: string;
+  searchWorkSteps: string;
+  searchWorkReasonStalled: string;
+  searchWorkReasonTotal: string;
+  searchWorkReasonAtomic: string;
+  searchWorkReasonSamples: string;
+  searchSharedStageLabel: string;
+  searchSharedStagePreparing: string;
+  searchSharedStageLexical: string;
+  searchSharedStageCommitting: string;
+  searchSharedStageSettled: string;
+  searchSharedCompletedLabel: string;
+  searchSharedProcessedLabel: string;
+  searchSharedFailedLabel: string;
+  searchSharedPartialLabel: string;
+  searchSharedSkippedLabel: string;
+  searchSharedPipelineEtaLabel: string;
+  searchSharedOverallEtaLabel: string;
+  searchSharedPipelineScope: string;
+  searchSharedUnknown: string;
+  searchSharedStoppedValue: string;
+  searchSharedFailedValue: string;
+  searchSharedPartialValue: string;
+  searchAutoUpdateAlreadyRunning: string;
   unsetLabel: string;
   chatFolderExcludeCurrentDesc: string;
   overviewProviderOff: string;
@@ -1033,13 +1024,13 @@ export interface I18nKeys {
   overviewProviderNoneActive: string;
   overviewRunning: string;
   overviewBeforeCalculation: string;
-  overviewRagNotCalculatedDetail: string;
+  overviewSearchNotCalculatedDetail: string;
   overviewNoTargets: string;
   overviewNeedsCount: string;
   overviewLatest: string;
   overviewNoIndexingTargetFiles: string;
-  overviewRagNeedsDetail: string;
-  overviewRagHealthyDetail: string;
+  overviewSearchNeedsDetail: string;
+  overviewSearchHealthyDetail: string;
   overviewSyncRequired: string;
   overviewToolCallReady: string;
   overviewConnectionCheck: string;
@@ -1058,7 +1049,7 @@ export interface I18nKeys {
   overviewChatDefaultUnavailable: string;
   overviewProviderApiKeyNeeded: string;
   overviewChatModelAttention: string;
-  overviewRagSyncAttention: string;
+  overviewSearchSyncAttention: string;
   overviewMcpErrorAttention: string;
   overviewOpenProviders: string;
   overviewOpenGeneral: string;
@@ -1094,8 +1085,8 @@ export interface I18nKeys {
   connectionFailedNoServer: string;
   customProviderBaseUrlHint: string;
   customProviderBaseUrlRequired: string;
-  ragExcludeUnreadableReason: string;
-  ragExcludeTooLargeReason: string;
+  searchExcludeUnreadableReason: string;
+  searchExcludeTooLargeReason: string;
   noExtensionLabel: string;
   assistantQuestionPrefix: string;
   assistantQuestionSelectedItems: string;
@@ -1166,14 +1157,14 @@ export interface I18nKeys {
   contextImplicitFolderDetail: string;
   contextImplicitFolderNoMatch: string;
   contextImplicitFolderReason: string;
-  contextRagLoadFailed: string;
-  contextAutoRagTitle: string;
-  contextAutoRagReasonNoMentions: string;
-  contextAutoRagReasonServerOnly: string;
-  contextAutoRagReasonServerAndVault: string;
-  contextAutoRagReasonVaultMention: string;
-  contextAutoRagReasonImplicit: string;
-  contextAutoRagReasonDisabled: string;
+  contextSearchLoadFailed: string;
+  contextAutoSearchTitle: string;
+  contextAutoSearchReasonNoMentions: string;
+  contextAutoSearchReasonServerOnly: string;
+  contextAutoSearchReasonServerAndVault: string;
+  contextAutoSearchReasonVaultMention: string;
+  contextAutoSearchReasonImplicit: string;
+  contextAutoSearchReasonDisabled: string;
   contextPartialBudget: string;
   contextFolderNotFound: string;
   contextFolderAttachedLimited: string;
@@ -1529,7 +1520,7 @@ const ko: I18nKeys = {
   chatRecoveryRetrySameContext: '같은 맥락으로 다시 시도',
   chatRecoverySwitchProvider: '다른 연결로 계속',
   chatRecoveryReconnectMcp: 'MCP 다시 연결',
-  chatRecoverySendWithoutRag: 'RAG 없이 전송',
+  chatRecoverySendWithoutRag: '검색 없이 전송',
   chatRecoveryCopyDebug: '디버그 복사',
   chatRecoveryNoAlternativeProvider: '계속 사용할 다른 연결이 없습니다. 모델 선택을 확인해 주세요.',
   chatRecoveryContinuingWithProvider: '{provider}(으)로 이어서 확인합니다.',
@@ -1551,19 +1542,19 @@ const ko: I18nKeys = {
   turnStageCancelled: '취소됨',
   turnStageError: '오류',
 
-  // RAG
+  // Search
   save: '저장',
   cancel: '취소',
   confirmLabel: '확인',
   testConnection: '연결 테스트',
   testing: '🔄 테스트 중...',
 
-  // RAG Stats
+  // Search Stats
   totalFiles: '전체 파일',
   targetFileTypes: '대상 파일 형식',
   targetFileTypesDesc:
     '제외 정책을 적용한 뒤 남은 후보 수이며, 추출 성공 수는 아닙니다. 확장자가 없거나 낯설어도 실제 바이트를 평문으로 읽을 수 있으면 포함합니다. 구조 문서 13종은 PDF(페이지 텍스트·OCR), EPUB(책 본문), DOCX·DOTX·ODT·HWPX(문서 본문), PPTX·POTX·PPSX·ODP(슬라이드), XLSX·XLTX·ODS(시트·셀)를 읽습니다. 일부 페이지만 읽거나 메타데이터만 얻은 경우 전체 본문을 검색할 수 없습니다.',
-  targetFileTypesEmpty: '현재 설정 기준으로 RAG 대상 파일이 없습니다.',
+  targetFileTypesEmpty: '현재 설정 기준으로 검색 대상 파일이 없습니다.',
   excludeRecommendations: '제외 추천',
   excludeRecommendationEmpty: '추가로 제외할 파일 형식 추천이 없습니다.',
   addExcludeExtension: '제외 확장자에 추가',
@@ -1571,10 +1562,10 @@ const ko: I18nKeys = {
   refresh: '새로고침',
   validationUnknownProvider: '지원하지 않는 프로바이더입니다.',
 
-  // RAG Controls
+  // Search Controls
   reindexingStarted: '전체 재인덱싱 시작...',
 
-  // RAG Options
+  // Search Options
   excludePaths: '제외할 경로',
   frontmatterExclusions: 'YAML로 제외한 문서',
   cmdToggleDocumentExclusion: '현재 문서의 검색 제외 전환',
@@ -1626,27 +1617,23 @@ const ko: I18nKeys = {
   excludeExtInvalid: '확장자는 영문/숫자/하이픈/밑줄만 입력하세요.',
   excludeExtProtectedDocument:
     'Markdown 문서 확장자는 제외할 수 없습니다. 문제가 있는 파일은 경로나 폴더로 제외하세요.',
-  excludeChatFolder: '채팅 저장 폴더 RAG 제외',
-  minScore: '최소 관련도 점수',
-  searchQualityDefault: '기본값: {value}',
-  searchQualityResetDesc: '최소 관련도 점수를 기본값으로 되돌립니다.',
-  minScoreDesc: '0~1',
+  excludeChatFolder: '채팅 저장 폴더 검색 제외',
 
-  // RAG 상태 대시보드
-  ragStatusTotalDocs: '전체 문서',
+  // Search 상태 대시보드
+  searchStatusTotalDocs: '전체 문서',
 
-  // RAG 배너
-  ragStatusSectionDescription: '검색 준비 상태와 지금 필요한 행동을 확인합니다.',
-  ragFoundationTitle: '검색 설정',
-  ragFoundationDescription: '검색 대상 파일 형식과 제외할 폴더·확장자 범위를 정합니다.',
-  ragOverviewReady: '최신',
-  ragOverviewCheckProvider: '프로바이더 확인',
+  // Search 배너
+  searchStatusSectionDescription: '검색 준비 상태와 지금 필요한 행동을 확인합니다.',
+  searchFoundationTitle: '검색 설정',
+  searchFoundationDescription: '검색 대상 파일 형식과 제외할 폴더·확장자 범위를 정합니다.',
+  searchOverviewReady: '최신',
+  searchOverviewCheckProvider: '프로바이더 확인',
 
-  // RAG 버튼
+  // Search 버튼
 
-  // RAG 필터
+  // Search 필터
 
-  // RAG 배치
+  // Search 배치
 
   // 연결 배지
 
@@ -1747,8 +1734,8 @@ const ko: I18nKeys = {
     '작성한 질문은 남겨 둡니다. AI 연결을 설정한 뒤 이어서 보낼 수 있습니다.',
   chatReadinessModelMissing: '모델 선택 필요',
   chatReadinessModelMissingDetail: 'AI 연결에서 모델을 선택하세요.',
-  chatReadinessRagIndexing: '검색 준비 중',
-  chatReadinessRagIndexingDetail: '새 색인을 준비 중입니다. 기존 검색은 계속 사용할 수 있습니다.',
+  chatReadinessSearchIndexing: '검색 준비 중',
+  chatReadinessSearchIndexingDetail: '새 색인을 준비 중입니다. 기존 검색은 계속 사용할 수 있습니다.',
   chatReadinessIndexingPhasePreparing: '준비',
   chatReadinessIndexingPhaseFile: '파일 색인',
   chatReadinessIndexingPhasePending: '문서 갱신',
@@ -1756,13 +1743,10 @@ const ko: I18nKeys = {
   chatReadinessIndexingPhasePaused: '일시 중지',
   chatReadinessIndexingPhaseIdle: '대기',
   chatReadinessIndexingDocumentRange: '문서 {completed}/{total}개',
-  chatReadinessIndexingChunkRange: '현재 문서 {completed}/{total} 청크',
   chatReadinessIndexingEta: '남은 시간 {eta}',
   chatReadinessIndexingEtaCalculating: '남은 시간 계산 중',
-  chatReadinessKeywordRestore: '키워드 색인을 다시 읽는 중 · 문서 {completed}/{total}',
-  chatReadinessKeywordRestoreCount: '키워드 색인을 다시 읽는 중 · 문서 {completed}개',
-  chatReadinessRagNotReady: '검색 준비 안 됨',
-  chatReadinessRagNotReadyDetail: '일부 문서를 검색하지 못할 수 있습니다.',
+  chatReadinessSearchNotReady: '검색 준비 안 됨',
+  chatReadinessSearchNotReadyDetail: '일부 문서를 검색하지 못할 수 있습니다.',
   chatReadinessSelectModelAction: '모델 선택',
   chatReadinessConfigureProviderAction: 'AI 연결 설정',
   chatEmptyStateTitle: '노트에서 찾고, 이해한 내용을 이어 가세요.',
@@ -1854,14 +1838,14 @@ const ko: I18nKeys = {
   chatRetrievalWaitFailed:
     '검색 준비에 실패해 답변을 시작하지 못했습니다. 원래 질문은 보존했습니다. 검색 설정과 색인 상태를 확인한 뒤 다시 전송하세요.',
   chatRetrievalWaitTimedOut:
-    '검색 준비가 10분 안에 끝나지 않아 이번 질문의 대기를 멈췄습니다. 색인 작업은 계속될 수 있습니다. 원래 질문은 보존했습니다. 준비 상태를 확인한 뒤 다시 전송하세요.',
+    '검색 준비가 65초 안에 끝나지 않아 이번 질문의 대기를 멈췄습니다. 색인 작업은 계속될 수 있습니다. 원래 질문은 보존했습니다. 준비 상태를 확인한 뒤 다시 전송하세요.',
   chatRetrievalWaitChanged:
     '대기 중 모델 또는 설정이 바뀌어 이전 질문을 자동으로 실행하지 않았습니다. 원래 질문은 보존했습니다. 현재 설정을 확인한 뒤 다시 전송하세요.',
   nativeVaultActionSearch: '검색',
   nativeVaultSearchOptionsDescription:
     '인용문은 먼저 mode=word, match=phrase, field=content로 대소문자를 구분하지 않고 찾으세요. mode=exact는 대소문자와 내부 공백까지 보존해야 할 때 사용합니다. 부정 표현을 포함한 queries 변형은 별도로 검색하세요. passages의 원문과 verified 출처 ID가 충분하면 같은 긴 본문을 다시 읽지 않아도 됩니다. metadata는 제목·저자·날짜의 원문 행을 보존하며 날짜 미상과 충돌을 구분합니다. 파일명은 field=path를 사용하세요. 제한된 결과를 볼트 전체의 근거로 삼지 마세요.',
   nativeVaultSearchModeDescription:
-    'auto는 혼합 검색, exact는 대소문자·공백을 보존하는 리터럴 검색, word는 대소문자 구분 없이 단어 경계를 지키는 검색입니다. straw를 strawberries와 구별하려면 word를 사용하세요. 기본값은 auto입니다.',
+    'auto는 로컬 lexical 검색, exact는 대소문자·공백을 보존하는 리터럴 검색, word는 대소문자 구분 없이 단어 경계를 지키는 검색입니다. straw를 strawberries와 구별하려면 word를 사용하세요. 기본값은 auto입니다.',
   nativeVaultSearchFieldDescription:
     'both는 경로와 본문을 검색합니다. content와 path는 현재 본문만 또는 경로만 어휘 검색하며 인덱스를 건너뜁니다. path는 본문을 읽지 않습니다. 기본값은 both입니다.',
   nativeVaultPathScopeDescription:
@@ -1928,7 +1912,7 @@ const ko: I18nKeys = {
   sourceVerifiedCount: '출처 {count}개 확인됨',
   sourceDiscoveryTitle: '검색 일치와 발견 경로',
   sourceDiscoveryLimit:
-    '검색 당시 색인의 검색어 일치 집계입니다. 색인 내 일치는 중첩 청크와 제목·헤딩 필드의 반복 일치를 포함하므로 원문 고유 발생 횟수가 아닙니다. 의미상 관련성이나 직접 인용 판정이 아니며, 아래 경로는 현재 원문 검증을 마친 출처가 아닙니다.',
+    '검색 당시 색인의 검색어 일치 집계입니다. 색인 내 일치는 색인 구간과 제목·헤딩 필드의 반복 일치를 포함하므로 원문 고유 발생 횟수가 아닙니다. 의미상 관련성이나 직접 인용 판정이 아니며, 아래 경로는 현재 원문 검증을 마친 출처가 아닙니다.',
   sourceDiscoverySummary:
     '일치 문서 {documents}개 · 색인 구간 {chunks}개 · 색인 내 일치 {occurrences}회',
   sourceDiscoveryPathCount:
@@ -2050,13 +2034,12 @@ const ko: I18nKeys = {
   settingsAuto098: '❌ 오류: {v0}',
   settingsAuto114: '{v0} · {v1}개',
   settingsAuto115: '현재 상태: {v0}',
-  settingsAuto164: 'RAG 인덱서가 초기화되지 않았습니다. ',
+  settingsAuto164: '검색 인덱서가 초기화되지 않았습니다. ',
   settingsAuto169: '재인덱싱',
   settingsAuto170: '전체 재인덱싱 시작...',
   settingsAuto171: '{v0}개 파일 재인덱싱 완료',
   settingsAuto172: '재인덱싱 실패: {v0}',
   settingsAuto181: '핵심 인덱싱 제외 대상',
-  settingsAuto198: '검색 품질',
   settingsAuto219: '{v0} 프리셋이 보관함에 저장되고 전역 기본값으로 적용되었습니다.',
   settingsAuto220: '시스템 프롬프트가 초기화되었습니다.',
   settingsAuto224: 'MCP PATH 자동 조회는 Obsidian 데스크톱 앱에서만 사용할 수 있습니다.',
@@ -2324,100 +2307,99 @@ const ko: I18nKeys = {
   providerImportContext: '컨텍스트 창: {v0} 토큰',
   providerImportAdded: '{v0}개 모델을 추가했습니다.',
   providerImportFound: '사용 가능한 모델 {count}개를 찾았습니다.',
-  tabRag: '노트 검색',
+  tabSearch: '노트 검색',
   tabChat: '채팅',
   tabMcp: '외부 도구',
 
   // Commands
   mcpAutoConnectFailedCount: 'MCP 자동 연결 실패: {count}개 서버를 확인하세요.',
   mcpAutoConnectFailedMessage: 'MCP 자동 연결 실패: {message}',
-  ragIndexerNotInitializedBase: 'RAG 인덱서가 초기화되지 않았습니다.',
-  ragIndexerEnableProvider: 'Providers 탭에서 "{provider}"의 Enabled 토글을 켜주세요.',
+  searchIndexerNotInitializedBase: '검색 인덱서가 초기화되지 않았습니다.',
+  searchIndexerEnableProvider: 'Providers 탭에서 "{provider}"의 Enabled 토글을 켜주세요.',
   vaultIndexingStarted: '볼트 인덱싱 시작...',
   vaultIndexingDone: '{count}개 파일 인덱싱 완료',
   indexingFailedWithMessage: '인덱싱 실패: {message}',
-  ragPerformancePaused: '성능 보호 대기',
-  ragIndexingInProgress: '인덱싱 중',
-  ragIndexingPhaseWithChunks: '{phase} · 현재 파일 {completed}/{total} 청크',
-  ragIndexingProgressFilesValue: '{completed} / {total}',
-  ragIndexingProgressEtaApprox: '약 {eta}',
-  ragIndexingProgressEtaCalculating: '계산 중',
-  ragSharedServing: '기존 색인으로 검색 중',
-  ragSharedFirstIndex: '첫 색인을 만드는 중',
-  ragSharedSettling: '새 색인으로 전환 중',
-  ragSharedFailureReason: '실패 이유',
-  ragSharedFailureStage: '실패 단계',
-  ragSharedFailureStageMissing: '기록되지 않음',
-  ragSharedNotApplicable: '해당 없음',
-  ragSharedRestoreFailed: '키워드 검색을 복원하지 못했습니다',
-  ragSharedRestoreFailedDetail: '저장된 원문은 보존됩니다. 키워드 검색 복원은 완료되지 않았습니다.',
-  ragSharedHistoricalFailed: '이전 색인 구축 실패',
-  ragSharedHistoricalDetail: '이전 구축의 기록이며 현재 실행 중인 작업의 실패가 아닙니다.',
-  ragSharedHistoricalFailedValue: '이전 구축 실패',
-  ragSharedUpdateRequired: '색인 업데이트가 필요합니다',
-  ragSharedUpdateRequiredDetail:
+  searchPerformancePaused: '성능 보호 대기',
+  searchIndexingInProgress: '인덱싱 중',
+  searchIndexingProgressFilesValue: '{completed} / {total}',
+  searchIndexingProgressEtaApprox: '약 {eta}',
+  searchIndexingProgressEtaCalculating: '계산 중',
+  searchSharedServing: '기존 색인으로 검색 중',
+  searchSharedFirstIndex: '첫 색인을 만드는 중',
+  searchSharedSettling: '새 색인으로 전환 중',
+  searchSharedFailureReason: '실패 이유',
+  searchSharedFailureStage: '실패 단계',
+  searchSharedFailureStageMissing: '기록되지 않음',
+  searchSharedNotApplicable: '해당 없음',
+  searchSharedRestoreFailed: '키워드 검색을 복원하지 못했습니다',
+  searchSharedRestoreFailedDetail: '저장된 원문은 보존됩니다. 키워드 검색 복원은 완료되지 않았습니다.',
+  searchSharedHistoricalFailed: '이전 색인 구축 실패',
+  searchSharedHistoricalDetail: '이전 구축의 기록이며 현재 실행 중인 작업의 실패가 아닙니다.',
+  searchSharedHistoricalFailedValue: '이전 구축 실패',
+  searchSharedUpdateRequired: '색인 업데이트가 필요합니다',
+  searchSharedUpdateRequiredDetail:
     '기존 모델 연결을 확인할 수 없어 자동으로 다시 구축하지 않았습니다. 연결 확인 후 설정의 업데이트 시작을 사용하세요.',
-  ragSharedRestoring: '기존 검색을 복원하는 중',
-  ragSharedNoActiveWork: '진행 중인 작업 없음',
-  ragSharedFailureMissing: '상세 원인이 기록되지 않았습니다',
-  ragSharedFailed: '업데이트하지 못했습니다',
-  ragSharedPartial: '일부 자료만 반영되었습니다',
-  ragSharedStopped: '업데이트를 중단했습니다',
-  ragSharedStoppedDetail:
+  searchSharedRestoring: '기존 검색을 복원하는 중',
+  searchSharedNoActiveWork: '진행 중인 작업 없음',
+  searchSharedFailureMissing: '상세 원인이 기록되지 않았습니다',
+  searchSharedFailed: '업데이트하지 못했습니다',
+  searchSharedPartial: '일부 자료만 반영되었습니다',
+  searchSharedStopped: '업데이트를 중단했습니다',
+  searchSharedStoppedDetail:
     '자동으로 다시 시작하지 않습니다. 설정의 기존 시작 제어로 재개할 수 있습니다.',
-  ragSharedServingDetail:
+  searchSharedServingDetail:
     '업데이트가 끝나지 않아 일부 새 자료나 변경 내용이 반영되지 않을 수 있습니다.',
-  ragSharedUnavailableDetail: '아직 볼트 검색을 사용할 수 없습니다. 일반 대화는 가능합니다.',
-  ragSharedPartialDetail: '일부 자료는 누락되었거나 불완전합니다.',
-  ragSharedDetailsShow: '상세 펼치기',
-  ragSharedDetailsHide: '상세 접기',
-  ragWorkOpenStorage: '저장소 확인·열기',
-  ragWorkRestoreCorpus: '원문 코퍼스 복원',
-  ragWorkRestoreSnapshot: '키워드 색인 복원 · 저장 스냅샷 읽기',
-  ragWorkRestoreDocuments: '키워드 색인 복원 · 저장 문서 재적재',
-  ragWorkLoadModel: '모델·자산 준비',
-  ragWorkPlanning: '검색 대상 조사',
-  ragWorkPrepareSource: '원문 준비',
-  ragWorkLexical: '키워드 색인 저장',
-  ragWorkVerify: '전체 원문 검증',
-  ragWorkPublish: '검색 세대 게시·전환',
-  ragWorkWaiting: '작업 정착 대기',
-  ragWorkCleanup: '검색 준비 정리',
-  ragWorkCountLabel: '현재 작업량',
-  ragWorkTimeLabel: '시간',
-  ragWorkStageLabel: '현재 작업',
-  ragWorkEarlyEstimate: '초기 추정',
-  ragWorkElapsed: '경과 {elapsed}',
-  ragWorkRemaining: '이 단계 {eta}',
-  ragWorkRecent: '최근 진행 {age} 전',
-  ragWorkUnknownTotal: '{processed} {unit} 처리 · 전체 확인 중',
-  ragWorkKnownTotal: '{processed} / {total} {unit}',
-  ragWorkFiles: '파일',
-  ragWorkDocuments: '구간',
-  ragWorkBytes: 'bytes',
-  ragWorkSteps: '단계',
-  ragWorkReasonStalled: '계산 중 · 최근 진행 대기',
-  ragWorkReasonTotal: '계산 중 · 전체량 확인 중',
-  ragWorkReasonAtomic: '계산 중 · 단일 작업 완료 대기',
-  ragWorkReasonSamples: '계산 중 · 관측 표본 수집 중',
-  ragSharedStageLabel: '업데이트 단계',
-  ragSharedStagePreparing: '원문 준비',
-  ragSharedStageLexical: '단어 색인 저장',
-  ragSharedStageCommitting: '저장·확인',
-  ragSharedStageSettled: '최종 확인',
-  ragSharedCompletedLabel: '저장 확인 문서',
-  ragSharedProcessedLabel: '처리 종료',
-  ragSharedFailedLabel: '실패',
-  ragSharedPartialLabel: '일부 저장',
-  ragSharedSkippedLabel: '건너뜀',
-  ragSharedPipelineEtaLabel: '색인 작업 예상',
-  ragSharedOverallEtaLabel: '전체 남은 시간',
-  ragSharedPipelineScope: '색인 작업만 예상합니다. 최종 검증·전환 시간은 포함하지 않습니다.',
-  ragSharedUnknown: '확인 중',
-  ragSharedStoppedValue: '중단됨',
-  ragSharedFailedValue: '작업 실패',
-  ragSharedPartialValue: '일부 완료',
-  ragAutoUpdateAlreadyRunning: '인덱싱이 이미 실행 중입니다.',
+  searchSharedUnavailableDetail: '아직 볼트 검색을 사용할 수 없습니다. 일반 대화는 가능합니다.',
+  searchSharedPartialDetail: '일부 자료는 누락되었거나 불완전합니다.',
+  searchSharedDetailsShow: '상세 펼치기',
+  searchSharedDetailsHide: '상세 접기',
+  searchWorkOpenStorage: '저장소 확인·열기',
+  searchWorkRestoreCorpus: '원문 코퍼스 복원',
+  searchWorkRestoreSnapshot: '키워드 색인 복원 · 저장 스냅샷 읽기',
+  searchWorkRestoreDocuments: '키워드 색인 복원 · 저장 문서 재적재',
+  searchWorkLoadModel: '모델·자산 준비',
+  searchWorkPlanning: '검색 대상 조사',
+  searchWorkPrepareSource: '원문 준비',
+  searchWorkLexical: '키워드 색인 저장',
+  searchWorkVerify: '전체 원문 검증',
+  searchWorkPublish: '검색 세대 게시·전환',
+  searchWorkWaiting: '작업 정착 대기',
+  searchWorkCleanup: '검색 준비 정리',
+  searchWorkCountLabel: '현재 작업량',
+  searchWorkTimeLabel: '시간',
+  searchWorkStageLabel: '현재 작업',
+  searchWorkEarlyEstimate: '초기 추정',
+  searchWorkElapsed: '경과 {elapsed}',
+  searchWorkRemaining: '이 단계 {eta}',
+  searchWorkRecent: '최근 진행 {age} 전',
+  searchWorkUnknownTotal: '{processed} {unit} 처리 · 전체 확인 중',
+  searchWorkKnownTotal: '{processed} / {total} {unit}',
+  searchWorkFiles: '파일',
+  searchWorkDocuments: '구간',
+  searchWorkBytes: 'bytes',
+  searchWorkSteps: '단계',
+  searchWorkReasonStalled: '계산 중 · 최근 진행 대기',
+  searchWorkReasonTotal: '계산 중 · 전체량 확인 중',
+  searchWorkReasonAtomic: '계산 중 · 단일 작업 완료 대기',
+  searchWorkReasonSamples: '계산 중 · 관측 표본 수집 중',
+  searchSharedStageLabel: '업데이트 단계',
+  searchSharedStagePreparing: '원문 준비',
+  searchSharedStageLexical: '단어 색인 저장',
+  searchSharedStageCommitting: '저장·확인',
+  searchSharedStageSettled: '최종 확인',
+  searchSharedCompletedLabel: '저장 확인 문서',
+  searchSharedProcessedLabel: '처리 종료',
+  searchSharedFailedLabel: '실패',
+  searchSharedPartialLabel: '일부 저장',
+  searchSharedSkippedLabel: '건너뜀',
+  searchSharedPipelineEtaLabel: '색인 작업 예상',
+  searchSharedOverallEtaLabel: '전체 남은 시간',
+  searchSharedPipelineScope: '색인 작업만 예상합니다. 최종 검증·전환 시간은 포함하지 않습니다.',
+  searchSharedUnknown: '확인 중',
+  searchSharedStoppedValue: '중단됨',
+  searchSharedFailedValue: '작업 실패',
+  searchSharedPartialValue: '일부 완료',
+  searchAutoUpdateAlreadyRunning: '인덱싱이 이미 실행 중입니다.',
   unsetLabel: '미설정',
   chatFolderExcludeCurrentDesc:
     '채팅 저장 폴더를 검색 색인과 내장 볼트 도구의 공통 파일 범위에서 제외합니다. 현재 제외 대상: {folder}',
@@ -2436,13 +2418,13 @@ const ko: I18nKeys = {
   overviewProviderNoneActive: '활성 Provider가 없습니다.',
   overviewRunning: '실행 중',
   overviewBeforeCalculation: '계산 전',
-  overviewRagNotCalculatedDetail: '색인 상태를 아직 계산하지 않았습니다.',
+  overviewSearchNotCalculatedDetail: '색인 상태를 아직 계산하지 않았습니다.',
   overviewNoTargets: '대상 없음',
   overviewNeedsCount: '{count}개 필요',
   overviewLatest: '최신',
   overviewNoIndexingTargetFiles: '인덱싱 대상 파일이 없습니다.',
-  overviewRagNeedsDetail: '{count}개 문서가 missing/stale/unknown 상태입니다.',
-  overviewRagHealthyDetail: '{healthy}/{total}개 문서가 최신입니다.',
+  overviewSearchNeedsDetail: '{count}개 문서가 missing/stale/unknown 상태입니다.',
+  overviewSearchHealthyDetail: '{healthy}/{total}개 문서가 최신입니다.',
   overviewSyncRequired: '동기화 필요',
   overviewToolCallReady: '도구 호출 준비됨',
   overviewConnectionCheck: '연결 상태를 확인하세요.',
@@ -2461,7 +2443,7 @@ const ko: I18nKeys = {
   overviewChatDefaultUnavailable: '기본 모델이 활성 Provider 모델 목록에 없습니다.',
   overviewProviderApiKeyNeeded: '{provider} API Key 필요',
   overviewChatModelAttention: '기본 모델 확인 필요',
-  overviewRagSyncAttention: 'RAG 동기화 필요',
+  overviewSearchSyncAttention: '검색 색인 동기화 필요',
   overviewMcpErrorAttention: 'MCP 연결 오류',
   overviewOpenProviders: 'AI 연결',
   overviewOpenGeneral: '기본 모델 선택',
@@ -2502,8 +2484,8 @@ const ko: I18nKeys = {
   customProviderBaseUrlHint:
     '{error}. Custom provider base URL 또는 /models 지원 여부를 확인하세요.',
   customProviderBaseUrlRequired: 'Custom provider base URL을 입력하세요.',
-  ragExcludeUnreadableReason: '텍스트로 안전하게 읽을 수 없어 RAG 대상에서 제외됩니다.',
-  ragExcludeTooLargeReason:
+  searchExcludeUnreadableReason: '텍스트로 안전하게 읽을 수 없어 검색 대상에서 제외됩니다.',
+  searchExcludeTooLargeReason:
     '일부 파일이 안전한 읽기 크기를 초과합니다. 필요하지 않은 형식이라면 제외할 수 있습니다.',
   noExtensionLabel: '확장자 없음',
   assistantQuestionPrefix: '질문: {question}',
@@ -2588,7 +2570,7 @@ const ko: I18nKeys = {
     '문단에는 같은 출처가 뒷받침하는 주장만 묶고, 필요한 출처가 달라지면 문단을 나누세요. evidence[].facetIds는 answerPlan이 부여한 출처 귀속입니다. covers에 넣은 facet마다 그 facet의 근거를 sources에 포함하되, 귀속만으로 주장이 증명되지는 않습니다. facetIds가 비어 있는 구절은 실제로 지지하는 보충 내용에만 쓰고 facet 필수 근거를 대신하지 마세요.',
     '질문의 결론이나 비교를 달라지게 하는 근거의 조건·예외·적용 범위를 해당 주장과 함께 설명하세요. 근거가 구분하는 개념을 하나로 합치거나 조건부 주장을 일반화하지 마세요. 관계·비교는 확인된 공통점·차이·긴장을 중심으로 설명하고, 근거에 없는 대립을 억지로 만들지 마세요.',
     'answerPlan.missingFacetIds와 searchPlan.failedFacetIds는 검토 범위에서 확인하지 못한 항목입니다. 해당 facet을 검증된 사실처럼 서술하거나 볼트 전체의 부재로 단정하지 마세요.',
-    'matchInventory는 엔진이 색인 전체에서 정확 term·구문을 센 값입니다. totalDocuments는 중복을 제거한 일치 경로 수, totalChunks는 일치 색인 청크 수입니다. totalOccurrences와 documents[].occurrences는 중첩 청크와 제목·헤딩 필드의 반복 일치를 포함한 색인 내 일치 횟수입니다. 이를 원문 고유 발생 횟수로 제시하거나 추정하지 마세요. documents는 현재 접근·필터 범위의 전달된 일치 경로입니다. 전체 여부는 documents.length와 totalDocuments를 대조하세요. 수치를 물으면 단위를 밝혀 이 값을 그대로 인용하고, matchInventory에 없는 문서·수치·비율·순위를 만들지 마세요. 집계는 검토한 문서 수나 인용한 근거 수와도 다릅니다.',
+    'matchInventory는 엔진이 색인 전체에서 정확 term·구문을 센 값입니다. totalDocuments는 중복을 제거한 일치 경로 수, totalChunks는 일치 색인 청크 수입니다. totalOccurrences와 documents[].occurrences는 색인 구간과 제목·헤딩 필드의 반복 일치를 포함한 색인 내 일치 횟수입니다. 이를 원문 고유 발생 횟수로 제시하거나 추정하지 마세요. documents는 현재 접근·필터 범위의 전달된 일치 경로입니다. 전체 여부는 documents.length와 totalDocuments를 대조하세요. 수치를 물으면 단위를 밝혀 이 값을 그대로 인용하고, matchInventory에 없는 문서·수치·비율·순위를 만들지 마세요. 집계는 검토한 문서 수나 인용한 근거 수와도 다릅니다.',
     '직접 인용 여부는 evidence의 원문 구절과 정확히 일치할 때만 인정하고, 어형 변화·번역·바꿔쓴 표현은 직접 인용이 아니라고 구분하세요. 열거를 요청하면 matchInventory.documents와 evidence의 항목을 빠짐없이 나열하고, 밝히는 개수는 실제로 나열한 항목 수와 일치시키세요.',
     '검토 예산이나 상위 k 컷 때문에 집계·열거를 축소하지 마세요. enumeration이 있으면 제품이 현재 원문을 확인한 전체 목록을 답변 뒤에 직접 붙이므로 목록을 중복 작성하지 마세요. enumeration.incomplete가 true이거나 전달 경로가 총계보다 적으면 전체 열거 완료라고 말하지 마세요. 남은 개수 고지는 완전한 열거를 대신하지 않습니다.',
     '근거가 지지하지 않는 인과·시간 순서·동일성을 추가하지 마세요. 각 문단의 covers에는 answerPlan facet ID만 넣고, 모든 requiredFacetIds를 다루세요. synthesisRequired이면 requiredFacetIds 전체를 covers에 넣고 각 facet의 source를 하나 이상 포함한 종합 문단을 반드시 작성하세요.',
@@ -2653,17 +2635,17 @@ const ko: I18nKeys = {
   contextImplicitFolderDetail: '{name}에서 자동 참조 {count}개',
   contextImplicitFolderNoMatch: '{name}에서 질문과 직접 맞닿는 문서를 찾지 못했습니다.',
   contextImplicitFolderReason: '질문에 언급된 {name} 폴더에서 관련 원문을 직접 확인했습니다.',
-  contextRagLoadFailed: 'RAG 컨텍스트를 불러오지 못했습니다: {error}',
-  contextAutoRagTitle: '관련 노트',
-  contextAutoRagReasonNoMentions: '질문과 가까운 vault 문서를 자동으로 검색했습니다.',
-  contextAutoRagReasonServerOnly:
+  contextSearchLoadFailed: '검색 컨텍스트를 불러오지 못했습니다: {error}',
+  contextAutoSearchTitle: '관련 노트',
+  contextAutoSearchReasonNoMentions: '질문과 가까운 vault 문서를 자동으로 검색했습니다.',
+  contextAutoSearchReasonServerOnly:
     '@server만 명시되어 vault 자동 검색은 건너뛰었습니다. vault 문서도 필요하면 파일이나 폴더를 함께 멘션하세요.',
-  contextAutoRagReasonServerAndVault:
+  contextAutoSearchReasonServerAndVault:
     '@server와 vault 멘션이 함께 있어 외부 도구 정보와 vault 문서를 같이 준비했습니다.',
-  contextAutoRagReasonVaultMention:
+  contextAutoSearchReasonVaultMention:
     '명시한 vault 파일/폴더를 기준으로 관련 문서를 함께 검색했습니다.',
-  contextAutoRagReasonImplicit: '질문 흐름상 vault 문서를 자동으로 검색했습니다.',
-  contextAutoRagReasonDisabled: '자동 RAG가 이 턴에서 비활성화되었습니다.',
+  contextAutoSearchReasonImplicit: '질문 흐름상 vault 문서를 자동으로 검색했습니다.',
+  contextAutoSearchReasonDisabled: '자동 검색이 이 턴에서 비활성화되었습니다.',
   contextPartialBudget: '컨텍스트 예산 때문에 일부만 첨부했습니다.',
   contextFolderNotFound: '폴더를 찾을 수 없습니다.',
   contextFolderAttachedLimited: '최대 {count}개 파일 및 컨텍스트 예산 안에서 첨부했습니다.',
@@ -2712,7 +2694,7 @@ const ko: I18nKeys = {
   promptSourceGenerated: '볼트 생성',
   promptSourceUser: '사용자',
   cmdOpenAiChat: 'AI 채팅 열기',
-  cmdReindexVault: '볼트 RAG 재인덱싱',
+  cmdReindexVault: '볼트 검색 색인 재구축',
 
   promptPresetSourceGroundedLabel: '볼트에서 답 찾기',
   promptPresetSourceGroundedDescription: '흩어진 기록에서 질문의 답과 확인한 근거를 찾습니다.',
@@ -3042,7 +3024,7 @@ const en: I18nKeys = {
   chatRecoveryRetrySameContext: 'Retry with same context',
   chatRecoverySwitchProvider: 'Continue with another connection',
   chatRecoveryReconnectMcp: 'Reconnect MCP',
-  chatRecoverySendWithoutRag: 'Send without RAG',
+  chatRecoverySendWithoutRag: 'Send without search',
   chatRecoveryCopyDebug: 'Copy debug',
   chatRecoveryNoAlternativeProvider: 'No other connection is available. Check the model selector.',
   chatRecoveryContinuingWithProvider: 'Continuing with {provider}.',
@@ -3065,19 +3047,19 @@ const en: I18nKeys = {
   turnStageCancelled: 'Cancelled',
   turnStageError: 'Error',
 
-  // RAG
+  // Search
   save: 'Save',
   cancel: 'Cancel',
   confirmLabel: 'Confirm',
   testConnection: 'Test Connection',
   testing: '🔄 Testing...',
 
-  // RAG Stats
+  // Search Stats
   totalFiles: 'Total Files',
   targetFileTypes: 'Target File Types',
   targetFileTypesDesc:
     'Counts show candidates after exclusions, not successful extractions. Files with unknown or no extensions qualify if their bytes decode as plain text. The 13 structured formats are PDF (page text and OCR), EPUB (book text), DOCX, DOTX, ODT and HWPX (document text), PPTX, POTX, PPSX and ODP (slides), and XLSX, XLTX and ODS (sheets and cells). If only some pages or metadata are available, the full text is not searchable.',
-  targetFileTypesEmpty: 'No files are currently eligible for RAG.',
+  targetFileTypesEmpty: 'No files are currently eligible for search.',
   excludeRecommendations: 'Exclude Recommendations',
   excludeRecommendationEmpty: 'No additional file types are recommended for exclusion.',
   addExcludeExtension: 'Add to excluded extensions',
@@ -3085,10 +3067,10 @@ const en: I18nKeys = {
   refresh: 'Refresh',
   validationUnknownProvider: 'This provider is not supported.',
 
-  // RAG Controls
+  // Search Controls
   reindexingStarted: 'Reindexing all...',
 
-  // RAG Options
+  // Search Options
   excludePaths: 'Exclude Paths',
   frontmatterExclusions: 'Documents excluded by YAML',
   cmdToggleDocumentExclusion: 'Toggle search exclusion for current document',
@@ -3141,27 +3123,23 @@ const en: I18nKeys = {
   excludeExtInvalid: 'Use only letters, numbers, hyphens, or underscores.',
   excludeExtProtectedDocument:
     'Markdown document extensions cannot be excluded. Exclude the problematic file or folder by path instead.',
-  excludeChatFolder: 'Exclude Chat Folder from RAG',
-  minScore: 'Minimum Relevance Score',
-  searchQualityDefault: 'Default: {value}',
-  searchQualityResetDesc: 'Restore the minimum relevance score to its default.',
-  minScoreDesc: '0–1',
+  excludeChatFolder: 'Exclude chat folder from search',
 
-  // RAG Dashboard
-  ragStatusTotalDocs: 'Total Documents',
+  // Search Dashboard
+  searchStatusTotalDocs: 'Total Documents',
 
-  // RAG Banner
-  ragStatusSectionDescription: 'See search readiness and the one action that matters now.',
-  ragFoundationTitle: 'Search settings',
-  ragFoundationDescription: 'Review eligible file types and excluded folders and extensions.',
-  ragOverviewReady: 'Up to date',
-  ragOverviewCheckProvider: 'Review provider',
+  // Search Banner
+  searchStatusSectionDescription: 'See search readiness and the one action that matters now.',
+  searchFoundationTitle: 'Search settings',
+  searchFoundationDescription: 'Review eligible file types and excluded folders and extensions.',
+  searchOverviewReady: 'Up to date',
+  searchOverviewCheckProvider: 'Review provider',
 
-  // RAG Buttons
+  // Search Buttons
 
-  // RAG Filter
+  // Search Filter
 
-  // RAG Batch
+  // Search Batch
 
   // Connection Badge
 
@@ -3263,8 +3241,8 @@ const en: I18nKeys = {
     'Your question stays here. Set up an AI connection, then send it.',
   chatReadinessModelMissing: 'Choose a model',
   chatReadinessModelMissingDetail: 'Choose a model in AI connections.',
-  chatReadinessRagIndexing: 'Preparing search',
-  chatReadinessRagIndexingDetail: 'Preparing a new index. Existing search stays available.',
+  chatReadinessSearchIndexing: 'Preparing search',
+  chatReadinessSearchIndexingDetail: 'Preparing a new index. Existing search stays available.',
   chatReadinessIndexingPhasePreparing: 'Preparing',
   chatReadinessIndexingPhaseFile: 'Indexing files',
   chatReadinessIndexingPhasePending: 'Updating documents',
@@ -3272,13 +3250,10 @@ const en: I18nKeys = {
   chatReadinessIndexingPhasePaused: 'Paused',
   chatReadinessIndexingPhaseIdle: 'Idle',
   chatReadinessIndexingDocumentRange: '{completed}/{total} documents',
-  chatReadinessIndexingChunkRange: '{completed}/{total} chunks in this document',
   chatReadinessIndexingEta: '{eta} left',
   chatReadinessIndexingEtaCalculating: 'Estimating time left',
-  chatReadinessKeywordRestore: 'Reloading the keyword index · {completed}/{total} documents',
-  chatReadinessKeywordRestoreCount: 'Reloading the keyword index · {completed} documents',
-  chatReadinessRagNotReady: 'Search not ready',
-  chatReadinessRagNotReadyDetail: 'Some documents may be missing from search.',
+  chatReadinessSearchNotReady: 'Search not ready',
+  chatReadinessSearchNotReadyDetail: 'Some documents may be missing from search.',
   chatReadinessSelectModelAction: 'Select model',
   chatReadinessConfigureProviderAction: 'Set up AI connection',
   chatEmptyStateTitle: 'Find it in your notes. Take your understanding further.',
@@ -3370,14 +3345,14 @@ const en: I18nKeys = {
   chatRetrievalWaitFailed:
     'Search preparation failed, so the answer could not start. Your original question was retained. Check search settings and index status, then send it again.',
   chatRetrievalWaitTimedOut:
-    'Search was not ready within 10 minutes, so this question stopped waiting. Indexing may still be running. Your original question was retained. Check readiness before sending it again.',
+    'Search was not ready within 65 seconds, so this question stopped waiting. Indexing may still be running. Your original question was retained. Check readiness before sending it again.',
   chatRetrievalWaitChanged:
     'The model or settings changed while waiting, so the previous question was not run automatically. Your original question was retained. Check the current settings before sending it again.',
   nativeVaultActionSearch: 'Search',
   nativeVaultSearchOptionsDescription:
     'For quotations, first use mode=word, match=phrase, field=content for case-insensitive phrases. Use mode=exact when case and internal whitespace must also match. Search negation-preserving queries variants separately. When passages and verified source IDs suffice, avoid rereading the same long body. Metadata preserves source lines for titles, authors and dates, distinguishing unknown dates and conflicts. Use field=path for filenames. Restricted results are not whole-vault evidence.',
   nativeVaultSearchModeDescription:
-    'auto uses hybrid retrieval; exact preserves case and whitespace in literal spans; word matches case-insensitive word boundaries. Use word to distinguish straw from strawberries. Defaults to auto.',
+    'auto uses local lexical search; exact preserves case and whitespace in literal spans; word matches case-insensitive word boundaries. Use word to distinguish straw from strawberries. Defaults to auto.',
   nativeVaultSearchFieldDescription:
     'both searches paths and bodies. content and path use live lexical search over bodies only or paths only, bypassing the index. path never reads bodies. Defaults to both.',
   nativeVaultPathScopeDescription:
@@ -3445,7 +3420,7 @@ const en: I18nKeys = {
   sourceVerifiedCount: '{count} sources checked',
   sourceDiscoveryTitle: 'Search matches and discovered paths',
   sourceDiscoveryLimit:
-    'Term matches in the index at search time. Indexed matches include repeated matches in overlapping chunks and title/heading fields; they are not unique occurrences in the original text. Counts do not indicate semantic relevance or a direct-quotation judgment. The paths below are not sources verified against the current text.',
+    'Term matches in the index at search time. Indexed matches include repeated matches in indexed passages and title/heading fields; they are not unique occurrences in the original text. Counts do not indicate semantic relevance or a direct-quotation judgment. The paths below are not sources verified against the current text.',
   sourceDiscoverySummary:
     '{documents} matching documents · {chunks} indexed passages · {occurrences} indexed matches',
   sourceDiscoveryPathCount:
@@ -3567,13 +3542,12 @@ const en: I18nKeys = {
   settingsAuto098: 'Error: {v0}',
   settingsAuto114: '{v0} · {v1} items',
   settingsAuto115: 'Current status: {v0}',
-  settingsAuto164: 'RAG indexer is not initialized. ',
+  settingsAuto164: 'Search indexer is not initialized. ',
   settingsAuto169: 'Reindex',
   settingsAuto170: 'Starting full reindex...',
   settingsAuto171: 'Reindexed {v0} files',
   settingsAuto172: 'Reindexing failed: {v0}',
   settingsAuto181: 'Core indexing exclusions',
-  settingsAuto198: 'Search quality',
   settingsAuto219: 'The {v0} preset was saved to the library and applied as the global default.',
   settingsAuto220: 'System prompt was reset.',
   settingsAuto224: 'Automatic MCP PATH lookup is available only in the Obsidian desktop app.',
@@ -3845,103 +3819,102 @@ const en: I18nKeys = {
   providerImportContext: 'Context window: {v0} tokens',
   providerImportAdded: 'Added {v0} models.',
   providerImportFound: 'Found {count} available models.',
-  tabRag: 'Note search',
+  tabSearch: 'Note search',
   tabChat: 'Chat',
   tabMcp: 'External tools',
 
   // Commands
   mcpAutoConnectFailedCount: 'MCP auto-connect failed: check {count} servers.',
   mcpAutoConnectFailedMessage: 'MCP auto-connect failed: {message}',
-  ragIndexerNotInitializedBase: 'The RAG indexer is not initialized.',
-  ragIndexerEnableProvider: 'Turn on the Enabled toggle for "{provider}" in the Providers tab.',
+  searchIndexerNotInitializedBase: 'The Search indexer is not initialized.',
+  searchIndexerEnableProvider: 'Turn on the Enabled toggle for "{provider}" in the Providers tab.',
   vaultIndexingStarted: 'Vault indexing started...',
   vaultIndexingDone: 'Indexed {count} files',
   indexingFailedWithMessage: 'Indexing failed: {message}',
-  ragPerformancePaused: 'Performance guard paused',
-  ragIndexingInProgress: 'Indexing',
-  ragIndexingPhaseWithChunks: '{phase} · current file {completed}/{total} chunks',
-  ragIndexingProgressFilesValue: '{completed} / {total}',
-  ragIndexingProgressEtaApprox: 'About {eta}',
-  ragIndexingProgressEtaCalculating: 'Calculating',
-  ragSharedServing: 'Searching with the existing index',
-  ragSharedFirstIndex: 'Building the first index',
-  ragSharedSettling: 'Switching to the new index',
-  ragSharedFailureReason: 'Failure reason',
-  ragSharedFailureStage: 'Failed stage',
-  ragSharedFailureStageMissing: 'Not recorded',
-  ragSharedNotApplicable: 'Not applicable',
-  ragSharedRestoreFailed: 'Keyword search could not be restored',
-  ragSharedRestoreFailedDetail:
+  searchPerformancePaused: 'Performance guard paused',
+  searchIndexingInProgress: 'Indexing',
+  searchIndexingProgressFilesValue: '{completed} / {total}',
+  searchIndexingProgressEtaApprox: 'About {eta}',
+  searchIndexingProgressEtaCalculating: 'Calculating',
+  searchSharedServing: 'Searching with the existing index',
+  searchSharedFirstIndex: 'Building the first index',
+  searchSharedSettling: 'Switching to the new index',
+  searchSharedFailureReason: 'Failure reason',
+  searchSharedFailureStage: 'Failed stage',
+  searchSharedFailureStageMissing: 'Not recorded',
+  searchSharedNotApplicable: 'Not applicable',
+  searchSharedRestoreFailed: 'Keyword search could not be restored',
+  searchSharedRestoreFailedDetail:
     'Stored source text is preserved. Keyword search restoration is incomplete.',
-  ragSharedHistoricalFailed: 'A previous index build failed',
-  ragSharedHistoricalDetail:
+  searchSharedHistoricalFailed: 'A previous index build failed',
+  searchSharedHistoricalDetail:
     'This is a previous build record, not a failure in a currently running task.',
-  ragSharedHistoricalFailedValue: 'Previous build failed',
-  ragSharedUpdateRequired: 'An index update is required',
-  ragSharedUpdateRequiredDetail:
+  searchSharedHistoricalFailedValue: 'Previous build failed',
+  searchSharedUpdateRequired: 'An index update is required',
+  searchSharedUpdateRequiredDetail:
     'The previous model connection could not be verified, so no automatic rebuild was started. Verify the connection, then start an update in settings.',
-  ragSharedRestoring: 'Restoring existing search',
-  ragSharedNoActiveWork: 'No task running',
-  ragSharedFailureMissing: 'No detailed cause was recorded',
-  ragSharedFailed: 'The update could not finish',
-  ragSharedPartial: 'Some sources are only partially available',
-  ragSharedStopped: 'The update was stopped',
-  ragSharedStoppedDetail:
+  searchSharedRestoring: 'Restoring existing search',
+  searchSharedNoActiveWork: 'No task running',
+  searchSharedFailureMissing: 'No detailed cause was recorded',
+  searchSharedFailed: 'The update could not finish',
+  searchSharedPartial: 'Some sources are only partially available',
+  searchSharedStopped: 'The update was stopped',
+  searchSharedStoppedDetail:
     'The update does not restart automatically. Use the existing start control in settings to resume.',
-  ragSharedServingDetail:
+  searchSharedServingDetail:
     'The update is not finished, so some new sources or changes may not be available yet.',
-  ragSharedUnavailableDetail: 'Vault search is not available yet. General chat is available.',
-  ragSharedPartialDetail: 'Some sources are missing or incomplete.',
-  ragSharedDetailsShow: 'Show details',
-  ragSharedDetailsHide: 'Hide details',
-  ragWorkOpenStorage: 'Checking and opening storage',
-  ragWorkRestoreCorpus: 'Restoring source corpus',
-  ragWorkRestoreSnapshot: 'Restoring keyword index · reading snapshot',
-  ragWorkRestoreDocuments: 'Restoring keyword index · reloading stored documents',
-  ragWorkLoadModel: 'Preparing model and assets',
-  ragWorkPlanning: 'Surveying search sources',
-  ragWorkPrepareSource: 'Preparing sources',
-  ragWorkLexical: 'Saving keyword index',
-  ragWorkVerify: 'Verifying all sources',
-  ragWorkPublish: 'Publishing and switching search generation',
-  ragWorkWaiting: 'Waiting for work to settle',
-  ragWorkCleanup: 'Cleaning up search preparation',
-  ragWorkCountLabel: 'Current work count',
-  ragWorkTimeLabel: 'Time',
-  ragWorkStageLabel: 'Current work',
-  ragWorkEarlyEstimate: 'early estimate',
-  ragWorkElapsed: 'Elapsed {elapsed}',
-  ragWorkRemaining: 'This stage {eta}',
-  ragWorkRecent: 'Last progress {age} ago',
-  ragWorkUnknownTotal: '{processed} {unit} processed · total unknown',
-  ragWorkKnownTotal: '{processed} / {total} {unit}',
-  ragWorkFiles: 'files',
-  ragWorkDocuments: 'documents',
-  ragWorkBytes: 'bytes',
-  ragWorkSteps: 'steps',
-  ragWorkReasonStalled: 'Calculating · waiting for progress',
-  ragWorkReasonTotal: 'Calculating · total unknown',
-  ragWorkReasonAtomic: 'Calculating · waiting for atomic operation',
-  ragWorkReasonSamples: 'Calculating · collecting observations',
-  ragSharedStageLabel: 'Update stage',
-  ragSharedStagePreparing: 'Preparing sources',
-  ragSharedStageLexical: 'Saving the keyword index',
-  ragSharedStageCommitting: 'Saving and checking',
-  ragSharedStageSettled: 'Final checks',
-  ragSharedCompletedLabel: 'Verified stored files',
-  ragSharedProcessedLabel: 'Processed files',
-  ragSharedFailedLabel: 'Failed files',
-  ragSharedPartialLabel: 'Partially stored files',
-  ragSharedSkippedLabel: 'Skipped files',
-  ragSharedPipelineEtaLabel: 'Estimated indexing work',
-  ragSharedOverallEtaLabel: 'Total time remaining',
-  ragSharedPipelineScope:
+  searchSharedUnavailableDetail: 'Vault search is not available yet. General chat is available.',
+  searchSharedPartialDetail: 'Some sources are missing or incomplete.',
+  searchSharedDetailsShow: 'Show details',
+  searchSharedDetailsHide: 'Hide details',
+  searchWorkOpenStorage: 'Checking and opening storage',
+  searchWorkRestoreCorpus: 'Restoring source corpus',
+  searchWorkRestoreSnapshot: 'Restoring keyword index · reading snapshot',
+  searchWorkRestoreDocuments: 'Restoring keyword index · reloading stored documents',
+  searchWorkLoadModel: 'Preparing model and assets',
+  searchWorkPlanning: 'Surveying search sources',
+  searchWorkPrepareSource: 'Preparing sources',
+  searchWorkLexical: 'Saving keyword index',
+  searchWorkVerify: 'Verifying all sources',
+  searchWorkPublish: 'Publishing and switching search generation',
+  searchWorkWaiting: 'Waiting for work to settle',
+  searchWorkCleanup: 'Cleaning up search preparation',
+  searchWorkCountLabel: 'Current work count',
+  searchWorkTimeLabel: 'Time',
+  searchWorkStageLabel: 'Current work',
+  searchWorkEarlyEstimate: 'early estimate',
+  searchWorkElapsed: 'Elapsed {elapsed}',
+  searchWorkRemaining: 'This stage {eta}',
+  searchWorkRecent: 'Last progress {age} ago',
+  searchWorkUnknownTotal: '{processed} {unit} processed · total unknown',
+  searchWorkKnownTotal: '{processed} / {total} {unit}',
+  searchWorkFiles: 'files',
+  searchWorkDocuments: 'documents',
+  searchWorkBytes: 'bytes',
+  searchWorkSteps: 'steps',
+  searchWorkReasonStalled: 'Calculating · waiting for progress',
+  searchWorkReasonTotal: 'Calculating · total unknown',
+  searchWorkReasonAtomic: 'Calculating · waiting for atomic operation',
+  searchWorkReasonSamples: 'Calculating · collecting observations',
+  searchSharedStageLabel: 'Update stage',
+  searchSharedStagePreparing: 'Preparing sources',
+  searchSharedStageLexical: 'Saving the keyword index',
+  searchSharedStageCommitting: 'Saving and checking',
+  searchSharedStageSettled: 'Final checks',
+  searchSharedCompletedLabel: 'Verified stored files',
+  searchSharedProcessedLabel: 'Processed files',
+  searchSharedFailedLabel: 'Failed files',
+  searchSharedPartialLabel: 'Partially stored files',
+  searchSharedSkippedLabel: 'Skipped files',
+  searchSharedPipelineEtaLabel: 'Estimated indexing work',
+  searchSharedOverallEtaLabel: 'Total time remaining',
+  searchSharedPipelineScope:
     'This estimates indexing work only. Final verification and cutover time are not included.',
-  ragSharedUnknown: 'Checking',
-  ragSharedStoppedValue: 'Stopped',
-  ragSharedFailedValue: 'Failed',
-  ragSharedPartialValue: 'Partial',
-  ragAutoUpdateAlreadyRunning: 'Indexing is already running.',
+  searchSharedUnknown: 'Checking',
+  searchSharedStoppedValue: 'Stopped',
+  searchSharedFailedValue: 'Failed',
+  searchSharedPartialValue: 'Partial',
+  searchAutoUpdateAlreadyRunning: 'Indexing is already running.',
   unsetLabel: 'Not set',
   chatFolderExcludeCurrentDesc:
     'Exclude the chat save folder from the file scope shared by the search index and the built-in vault tools. Current exclusion target: {folder}',
@@ -3961,13 +3934,13 @@ const en: I18nKeys = {
   overviewProviderNoneActive: 'No active providers.',
   overviewRunning: 'Running',
   overviewBeforeCalculation: 'Not calculated',
-  overviewRagNotCalculatedDetail: 'Index status has not been calculated yet.',
+  overviewSearchNotCalculatedDetail: 'Index status has not been calculated yet.',
   overviewNoTargets: 'No targets',
   overviewNeedsCount: '{count} needed',
   overviewLatest: 'Up to date',
   overviewNoIndexingTargetFiles: 'No files are eligible for indexing.',
-  overviewRagNeedsDetail: '{count} documents are missing, stale, or unknown.',
-  overviewRagHealthyDetail: '{healthy}/{total} documents are up to date.',
+  overviewSearchNeedsDetail: '{count} documents are missing, stale, or unknown.',
+  overviewSearchHealthyDetail: '{healthy}/{total} documents are up to date.',
   overviewSyncRequired: 'Sync required',
   overviewToolCallReady: 'Tool calls ready',
   overviewConnectionCheck: 'Check the connection state.',
@@ -3986,7 +3959,7 @@ const en: I18nKeys = {
   overviewChatDefaultUnavailable: 'The default model is not in the active provider model list.',
   overviewProviderApiKeyNeeded: '{provider} API Key needed',
   overviewChatModelAttention: 'Default model needs review',
-  overviewRagSyncAttention: 'RAG sync required',
+  overviewSearchSyncAttention: 'Search sync required',
   overviewMcpErrorAttention: 'MCP connection error',
   overviewOpenProviders: 'AI connections',
   overviewOpenGeneral: 'Choose default model',
@@ -4028,8 +4001,8 @@ const en: I18nKeys = {
   customProviderBaseUrlHint:
     '{error}. Check the custom provider base URL or whether /models is supported.',
   customProviderBaseUrlRequired: 'Enter the custom provider base URL.',
-  ragExcludeUnreadableReason: 'Excluded from RAG targets because it cannot be safely read as text.',
-  ragExcludeTooLargeReason:
+  searchExcludeUnreadableReason: 'Excluded from search targets because it cannot be safely read as text.',
+  searchExcludeTooLargeReason:
     'Some files exceed the safe read size. Exclude this file type if those files are not needed.',
   noExtensionLabel: 'No extension',
   assistantQuestionPrefix: 'Question: {question}',
@@ -4115,7 +4088,7 @@ const en: I18nKeys = {
     'Group only claims supported by the same sources in a paragraph; start a new paragraph when the necessary sources change. evidence[].facetIds shows source membership assigned by answerPlan. For each facet in covers, include its evidence in sources, but membership alone does not prove a claim. Passages with empty facetIds may support specific additional details, not replace required evidence for a facet.',
     'Explain evidence-backed conditions, exceptions, and scope limits alongside the claims they qualify when they change the answer or comparison. Do not collapse distinctions made by the evidence or generalize conditional claims. Explain relationships through supported commonalities, differences, and tensions; do not invent opposition absent from the evidence.',
     'answerPlan.missingFacetIds and searchPlan.failedFacetIds are items that could not be confirmed in the reviewed scope. Do not present those facets as verified facts or claim vault-wide absence.',
-    'matchInventory holds engine counts over the whole index for exact terms and phrases. totalDocuments is the deduplicated matching path count; totalChunks is the matching indexed chunk count. totalOccurrences and documents[].occurrences count indexed matches, including repeated matches in overlapping chunks and title/heading fields. Do not present or estimate unique occurrences in the original text from these values. documents contains the supplied matching paths in the current access and filter scope; compare documents.length with totalDocuments to determine completeness. When the user asks for numbers, name the counting unit and quote these values exactly; never invent documents, counts, ratios, or ranks that are not in matchInventory. These counts are also not the number of reviewed documents or cited evidence items.',
+    'matchInventory holds engine counts over the whole index for exact terms and phrases. totalDocuments is the deduplicated matching path count; totalChunks is the matching indexed chunk count. totalOccurrences and documents[].occurrences count indexed matches, including repeated matches in indexed passages and title/heading fields. Do not present or estimate unique occurrences in the original text from these values. documents contains the supplied matching paths in the current access and filter scope; compare documents.length with totalDocuments to determine completeness. When the user asks for numbers, name the counting unit and quote these values exactly; never invent documents, counts, ratios, or ranks that are not in matchInventory. These counts are also not the number of reviewed documents or cited evidence items.',
     'Accept a direct quote only when it matches a verbatim evidence passage, and distinguish inflection, translation, or paraphrase from direct quotation. When the user asks for an enumeration, list every item in matchInventory.documents and the evidence, and make any stated total match the number of listed items.',
     'Do not shrink counts or enumerations because of a review budget or top-k cut. If enumeration is present, the product appends its current-source-verified listing directly after your answer, so do not duplicate it. Do not claim a complete listing when enumeration.incomplete is true or supplied paths are fewer than the total. A remaining count does not replace a complete listing.',
     'Do not add causality, chronology, or identity unsupported by evidence. Use only answerPlan facet IDs in each paragraph covers array and cover every requiredFacetIds entry. If synthesisRequired, include one synthesis paragraph that covers all requiredFacetIds and contains at least one source from each facet.',
@@ -4181,17 +4154,17 @@ const en: I18nKeys = {
   contextImplicitFolderDetail: '{count} automatically referenced from {name}',
   contextImplicitFolderNoMatch: 'No document in {name} directly matched this question.',
   contextImplicitFolderReason: 'Checked relevant source files in the mentioned {name} folder.',
-  contextRagLoadFailed: 'Unable to load RAG context: {error}',
-  contextAutoRagTitle: 'Related notes',
-  contextAutoRagReasonNoMentions: 'Automatically searched nearby vault notes for this question.',
-  contextAutoRagReasonServerOnly:
+  contextSearchLoadFailed: 'Unable to load search context: {error}',
+  contextAutoSearchTitle: 'Related notes',
+  contextAutoSearchReasonNoMentions: 'Automatically searched nearby vault notes for this question.',
+  contextAutoSearchReasonServerOnly:
     'Only @server was mentioned, so vault auto-search was skipped. Mention a file or folder if vault notes are also needed.',
-  contextAutoRagReasonServerAndVault:
+  contextAutoSearchReasonServerAndVault:
     '@server and vault mentions were both present, so external tools and vault notes were prepared together.',
-  contextAutoRagReasonVaultMention:
+  contextAutoSearchReasonVaultMention:
     'Searched related notes around the mentioned vault file or folder.',
-  contextAutoRagReasonImplicit: 'Automatically searched vault notes for this turn.',
-  contextAutoRagReasonDisabled: 'Auto RAG is disabled for this turn.',
+  contextAutoSearchReasonImplicit: 'Automatically searched vault notes for this turn.',
+  contextAutoSearchReasonDisabled: 'Auto search is disabled for this turn.',
   contextPartialBudget: 'Only part of this was attached because of the context budget.',
   contextFolderNotFound: 'Folder not found.',
   contextFolderAttachedLimited: 'Attached up to {count} files within the context budget.',
@@ -4243,7 +4216,7 @@ const en: I18nKeys = {
   promptSourceGenerated: 'Vault generated',
   promptSourceUser: 'User',
   cmdOpenAiChat: 'Open AI Chat',
-  cmdReindexVault: 'Reindex Vault for RAG',
+  cmdReindexVault: 'Rebuild Vault Search Index',
 
   promptPresetSourceGroundedLabel: 'Vault answers',
   promptPresetSourceGroundedDescription:

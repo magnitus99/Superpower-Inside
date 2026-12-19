@@ -1,4 +1,4 @@
-import { parseMentionCandidatesRust, planChatContextMentionsRust } from '../rag/rust-core';
+import { parseMentionCandidatesRust, planChatContextMentionsRust } from '../core/rust-core';
 import type { WorkspaceMentionFiles } from './workspace-mentions';
 
 export interface ParsedMention {
@@ -55,6 +55,6 @@ export function parseMentions(text: string, resolver: MentionResolver): ParsedMe
   return mentions;
 }
 
-export function shouldUseAutoRagForMentions(mentions: ParsedMention[]): boolean {
-  return planChatContextMentionsRust(mentions.map((mention) => mention.type))?.useAutoRag ?? false;
+export function shouldUseAutoSearchForMentions(mentions: ParsedMention[]): boolean {
+  return planChatContextMentionsRust(mentions.map((mention) => mention.type))?.useAutoSearch ?? false;
 }

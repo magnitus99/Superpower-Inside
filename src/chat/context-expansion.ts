@@ -1,12 +1,12 @@
 import { TFile, type App } from 'obsidian';
-import { readSourceText } from '../rag/source-access';
+import { readSourceText } from '../core/source-access';
 import { t } from '../i18n';
 import {
   extractVaultLinksRust,
   planReferenceFileIndicesRust,
   planVaultLinkCandidatesRust,
   planVaultLinkFallbackIndexRust,
-} from '../rag/rust-core';
+} from '../core/rust-core';
 import { selectByRustIndices } from '../utils/rust-index-plan';
 
 export interface ReferencedVaultFile {

@@ -314,8 +314,8 @@ function normalizeContextAttachmentDetail(attachment: ContextAttachment): string
 
 function isVaultSearchSkipped(attachment: ContextAttachment): boolean {
   return (
-    attachment.autoRagReason === 'disabled' ||
-    attachment.autoRagReason === 'server-only' ||
+    attachment.autoSearchReason === 'disabled' ||
+    attachment.autoSearchReason === 'server-only' ||
     attachment.detail?.toLowerCase().includes('auto rag is disabled') === true
   );
 }

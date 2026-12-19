@@ -1,7 +1,7 @@
 import {
   isScopedVaultResearchIntentRust,
   isWholeVaultResearchIntentRust,
-} from '../rag/rust-core';
+} from '../core/rust-core';
 import { t } from '../i18n';
 
 /** 볼트 연구 실행 중 사용자에게 표시하는 단계입니다. */

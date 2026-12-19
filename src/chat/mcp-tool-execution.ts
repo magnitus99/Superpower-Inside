@@ -1,7 +1,7 @@
 import type { MCPServerConnectionStatus } from '../mcp/connection-state';
 import type { MCPServerConfig } from '../settings';
 import { t } from '../i18n';
-import { isMcpToolAvailableRust, planMcpServerCandidatesRust } from '../rag/rust-core';
+import { isMcpToolAvailableRust, planMcpServerCandidatesRust } from '../core/rust-core';
 import {
   createToolExecutionPolicy,
   classifyMcpToolError,

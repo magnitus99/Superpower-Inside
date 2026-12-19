@@ -1,0 +1,5888 @@
+import * as coreWasm from '../../.local/generated/core-wasm/core_wasm';
+import { isRustSourceBodyPlan, type RustSourceBodyPlan } from './source-body';
+export type { RustSourceBodyPlan, RustSourceBodyBlockRange } from './source-body';
+import type {
+  ArtifactRecord,
+  RetiredArtifactContext,
+  RetiredArtifactPlan,
+} from '../storage/retired-artifacts';
+import type { GeneratedArtifactRecord } from '../storage/generated-artifacts';
+import type { MCPServerConfig } from '../settings';
+import type { TurnUsageSnapshot } from '../chat/types';
+import type { TokenUsage } from '../llm/providers';
+import type {
+  ProviderQuotaSnapshot,
+  ProviderQuotaSummary,
+  QuotaCredits,
+  QuotaWindow,
+} from '../llm/provider-quota-types';
+import {
+  update_generated_artifact_registry_json,
+  plan_retired_artifacts_json,
+  plan_session_title_json,
+  plan_plugin_aware_indices_json,
+  select_plugin_context7_library_id,
+  plan_native_vault_source_citation_indices_json,
+  plan_source_metadata_json,
+  is_scoped_vault_research_intent,
+  plan_model_context_json,
+  plan_provider_model_details_json,
+  plan_chatgpt_json,
+  plan_turn_usage_json,
+  normalize_provider_usage_json,
+  plan_provider_quota_json,
+  plan_gemini_json,
+  plan_chat_evidence_json,
+  plan_chat_request_json,
+  plan_tool_result_summary_json,
+  extract_source_text_json,
+  decode_source_bytes_json,
+  is_extractable_source_extension,
+  find_reusable_prompt,
+  is_valid_settings_folder,
+  parse_settings_number,
+  migrate_stored_mcp_servers_json,
+  LexicalVaultIndex,
+  source_revision_matches,
+  create_context_preview,
+  create_content_hash,
+  extract_structured_reasoning,
+  extract_vault_links_json,
+  initSync,
+  tokenizer_version,
+  is_protected_rag_document_extension_json,
+  count_files_by_extensions_json,
+  plan_exclude_path_metadata_json,
+  is_excluded_path,
+  is_excluded_ext_json,
+  is_rag_frontmatter_excluded_json,
+  is_recommendable_exclude_extension_json,
+  is_mcp_tool_name_available,
+  is_whole_vault_research_intent,
+  has_vault_inventory_intent,
+  parse_mcp_tool_arguments_json,
+  normalize_mcp_tool_result_json,
+  is_mcp_tool_result_empty_json,
+  classify_mcp_tool_error_json,
+  normalize_exclude_extension_json,
+  normalize_reasoning_chunk_json,
+  normalize_reasoning_stream_json,
+  normalize_vault_link_target_json,
+  parse_mention_candidates_json,
+  plan_tag_mentions_json,
+  plan_agentic_tool_turn_json,
+  plan_evidence_collection_json,
+  render_indexed_review_answer_json,
+  plan_folder_lexical_evidence_indices_json,
+  plan_implicit_folder_query_paths_json,
+  plan_assistant_response_classification_json,
+  split_reasoning_tags_json,
+  strip_compatibility_tool_calls,
+  plan_chat_context_mentions_json,
+  plan_compatibility_tool_calls_json,
+  plan_mcp_server_candidates_json,
+  plan_native_vault_lexical_hit_json,
+  plan_native_vault_lexical_batch_json,
+  plan_native_vault_filtered_indices_json,
+  plan_native_vault_link_paths_json,
+  plan_native_vault_list_json,
+  plan_native_vault_read_range_json,
+  plan_native_vault_search_rrf_json,
+  plan_native_vault_stats_json,
+  plan_native_tool_compatibility_fallback_json,
+  plan_native_vault_tool_request_json,
+  plan_chat_meta_json,
+  plan_chat_messages_json,
+  plan_chat_save_metadata_json,
+  plan_context_budget_append_json,
+  plan_indexed_db_storage_layout_json,
+  plan_plugin_owned_file_maintenance_json,
+  plan_folder_mention_file_indices_json,
+  plan_rag_file_content_probe_indices_json,
+  plan_rag_file_indexability_json,
+  plan_rag_file_type_summary_json,
+  plan_provider_profile_state_json,
+  plan_provider_verification_reset_json,
+  plan_chat_model_state_json,
+  plan_reference_file_indices_json,
+  plan_tool_result_source_references_json,
+  plan_research_citation_indices_json,
+  plan_research_candidate_selection_json,
+  derive_native_tool_coverage_receipt_json,
+  plan_research_answer_contract_json,
+  plan_repeated_tool_call_indices_json,
+  validate_exclude_extension_input_json,
+  validate_exclude_path_input_json,
+  validate_mcp_json,
+  plan_source_references_json,
+  plan_source_validation_inputs_json,
+  plan_source_validation_warnings_json,
+  get_mcp_connection_state_rust,
+  should_append_mcp_path_hint_rust,
+  format_mcp_connection_error,
+  should_offer_context7_for_prompt,
+  plan_vault_link_candidates_json,
+  plan_vault_link_fallback_index_json,
+  tokenize_json,
+} from '../../.local/generated/core-wasm/core_wasm.js';
+import * as coreWasmGenerated from '../../.local/generated/core-wasm/core_wasm.js';
+import { CORE_WASM_BASE64 } from '../../.local/generated/core-wasm-bytes';export interface RustNativeVaultFilters {
+  modifiedAfter?: number;
+  modifiedBefore?: number;
+  tags?: string[];
+  properties?: Record<string, string | number | boolean>;
+}
+
+export interface RustNativeVaultLexicalCandidate {
+  passages?: SourcePassage[];
+  metadata?: SourceDocumentMetadata;
+  path: string;
+  score: number;
+  startLine: number;
+  endLine: number;
+  preview: string;
+}
+
+export interface SourcePassage {
+  startLine: number;
+  endLine: number;
+  content: string;
+}
+
+export function planNativeVaultSourceCitationIndicesRust(
+  hits: readonly unknown[],
+  citations: readonly unknown[],
+): number[] | null {
+  if (!ensureRustCore()) return null;
+  try {
+    return JSON.parse(
+      plan_native_vault_source_citation_indices_json(
+        JSON.stringify(hits),
+        JSON.stringify(citations),
+      ),
+    ) as number[];
+  } catch {
+    return null;
+  }
+}
+export interface SourceDocumentMetadata {
+  evidence: SourcePassage[];
+  entries: Array<{
+    field: string;
+    value: string;
+    line: number;
+    origin: 'header' | 'body' | 'byline';
+    status: 'known' | 'unknown';
+  }>;
+  dateStatus: 'known' | 'unknown' | 'conflict';
+  header: SourcePassage | null;
+}
+export function planSourceMetadataRust(content: string): SourceDocumentMetadata | null {
+  if (!ensureRustCore()) return null;
+  try {
+    return JSON.parse(plan_source_metadata_json(content)) as SourceDocumentMetadata;
+  } catch {
+    return null;
+  }
+}
+
+export interface RustNativeVaultLexicalState {
+  streams: RustNativeVaultLexicalCandidate[][];
+  totalHits: number;
+  scannedFiles: number;
+  unreadableFiles: number;
+}
+
+export type RustNativeVaultToolRequest =
+  | {
+      action: 'search';
+      query: string;
+      queries?: string[];
+      path: string;
+      limit: number;
+      match: 'all' | 'any' | 'phrase';
+      mode?: 'auto' | 'exact' | 'word';
+      field?: 'both' | 'content' | 'path';
+      filters?: RustNativeVaultFilters;
+    }
+  | {
+      action: 'read';
+      path: string;
+      startLine: number;
+      startOffset?: number;
+      endLine: number | null;
+    }
+  | {
+      action: 'related';
+      path: string;
+      startLine: number;
+      endLine: number | null;
+      limit: number;
+    }
+  | {
+      action: 'list';
+      path: string;
+      cursor: number;
+      limit: number;
+      filters?: RustNativeVaultFilters;
+    }
+  | {
+      action: 'links';
+      path: string;
+      direction: 'incoming' | 'outgoing' | 'both';
+      limit: number;
+    }
+  | { action: 'stats' };
+
+export type RustNativeVaultToolRequestPlan =
+  | { ok: true; request: RustNativeVaultToolRequest }
+  | { ok: false; error: { code: string } };
+
+export interface RustNativeVaultListPlan {
+  paths: string[];
+  nextCursor: number | null;
+  total: number;
+}
+
+export interface RustNativeVaultReadRangePlan {
+  startLine: number;
+  endLine: number;
+  truncated: boolean;
+}
+
+export interface RustNativeVaultLexicalHitPlan {
+  startLine: number;
+  endLine: number;
+  preview: string;
+  status: 'candidate' | 'verified';
+}
+
+export interface RustToolResultSourceReference {
+  filePath: string;
+  status: 'candidate' | 'verified';
+  requiresRead: true;
+  line?: number;
+  endLine?: number;
+}
+
+export interface RustNativeVaultStatsPlan {
+  fileCount: number;
+  totalBytes: number;
+}
+
+export interface RustNativeVaultSearchRrfCandidateInput {
+  entryId: string;
+  queryIndex: number;
+  rank: number;
+}
+
+export interface RustNativeVaultSearchRrfHitPlan {
+  candidateIndexes: number[];
+  representativeCandidateIndex: number;
+  matchedQueryIndices: number[];
+  rrfScore: number;
+}
+
+export interface RustNativeVaultSearchRrfPlan {
+  hits: RustNativeVaultSearchRrfHitPlan[];
+  totalEntries: number;
+}export type RustSourceSelectionReason =
+  | 'strong-structural-evidence'
+  | 'structural-evidence'
+  | 'keyword';/** 파일 하나를 lexical index에 넣을 때 선택적으로 전달하는 메타데이터입니다. */
+export interface RustLexicalFileMetadata {
+  title?: string;
+  headings?: string | readonly string[];
+  tags?: string | readonly string[];
+  aliases?: string | readonly string[];
+}
+
+/** lexical 검색 요청의 term 하나입니다. term은 이미 토큰화된 형식이어야 합니다. */
+export interface RustLexicalTermRequest {
+  term: string;
+  weight?: number;
+  expanded?: boolean;
+}
+
+/** lexical 검색 요청의 facet 하나입니다. */
+export interface RustLexicalFacetRequest {
+  id: string;
+  weight?: number;
+  terms?: readonly RustLexicalTermRequest[];
+  phrases?: readonly string[];
+}
+
+/** lexical 검색 요청입니다. allowedPaths는 정확한 source path 집합입니다. */
+export interface RustLexicalSearchRequest {
+  facets: readonly RustLexicalFacetRequest[];
+  allowedPaths?: readonly string[];
+  limit?: number;
+}
+
+/** lexical term별 일치 집계입니다. */
+export interface RustLexicalTermInventory {
+  term: string;
+  documents: number;
+  passages: number;
+  occurrences: number;
+}
+
+/** lexical phrase별 일치 집계입니다. */
+export interface RustLexicalPhraseInventory {
+  phrase: string;
+  documents: number;
+  passages: number;
+  occurrences: number;
+}
+
+/** lexical facet별 일치 집계입니다. */
+export interface RustLexicalFacetInventory {
+  id: string;
+  documents: number;
+  passages: number;
+  occurrences: number;
+}
+
+/** lexical 검색의 전수 일치 집계입니다. */
+export interface RustLexicalInventory {
+  documents: number;
+  passages: number;
+  occurrences: number;
+  terms: RustLexicalTermInventory[];
+  phrases: RustLexicalPhraseInventory[];
+  facets: RustLexicalFacetInventory[];
+}
+
+/** 일치한 문서 하나의 요약입니다. */
+export interface RustLexicalDocumentSummary {
+  path: string;
+  score: number;
+  facets: string[];
+  passageCount: number;
+  startLine: number;
+  endLine: number;
+}
+
+/** 순위화된 passage 하나입니다. */
+export interface RustLexicalPassageMatch {
+  path: string;
+  startLine: number;
+  endLine: number;
+  heading: string;
+  score: number;
+  facets: string[];
+  matchedTerms: string[];
+  phraseMatches: string[];
+  preview: string;
+}
+
+/** lexical 검색 응답입니다. */
+export interface RustLexicalSearchResponse {
+  version: number;
+  tokenizerVersion: number;
+  inventory: RustLexicalInventory;
+  documents: RustLexicalDocumentSummary[];
+  passages: RustLexicalPassageMatch[];
+}
+
+const LEXICAL_METADATA_LIST_KEYS = ['headings', 'tags', 'aliases'] as const;
+
+/** passage 단위 lexical index의 WASM 래퍼입니다. */
+export class RustLexicalVaultIndex {
+  private constructor(private readonly inner: LexicalVaultIndex) {}
+
+  static empty(tokenizerVersion: number): RustLexicalVaultIndex | null {
+    if (!isValidNonNegativeInteger(tokenizerVersion)) return null;
+    if (!ensureRustCore()) return null;
+    try {
+      return new RustLexicalVaultIndex(new LexicalVaultIndex(tokenizerVersion));
+    } catch {
+      return null;
+    }
+  }
+
+  dispose(): void {
+    this.inner.free();
+  }
+
+  /** 파일 하나를 passage로 나눠 추가·교체하고 IndexedDB에 저장할 prepared bytes를 반환합니다. */
+  addFileText(
+    path: string,
+    text: string,
+    metadata: RustLexicalFileMetadata | undefined,
+    maxPassageChars = 2000,
+  ): Uint8Array | null {
+    if (!isStringValue(path) || path.length === 0 || !isStringValue(text)) return null;
+    if (!Number.isSafeInteger(maxPassageChars) || maxPassageChars < 0) return null;
+    const metadataJson = serializeLexicalMetadata(metadata);
+    if (metadataJson === null) return null;
+    try {
+      const bytes = this.inner.add_file_text_json(path, text, metadataJson, maxPassageChars);
+      return bytes.length > 0 ? bytes : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** 저장된 prepared bytes를 검증해 추가·교체합니다. */
+  addPreparedFile(bytes: Uint8Array): boolean {
+    if (!(bytes instanceof Uint8Array) || bytes.length === 0) return false;
+    try {
+      return this.inner.add_prepared_file_bytes(bytes);
+    } catch {
+      return false;
+    }
+  }
+
+  /** 지정한 경로의 live 파일을 제거합니다. */
+  removeSource(path: string): boolean {
+    if (!isStringValue(path) || path.length === 0) return false;
+    try {
+      return this.inner.remove_source(path);
+    } catch {
+      return false;
+    }
+  }
+
+  /** 현재 색인 전체를 압축된 전역 snapshot bytes로 내보냅니다. */
+  exportSnapshot(): Uint8Array | null {
+    try {
+      const bytes = this.inner.export_snapshot_bytes();
+      return bytes.length > 0 ? bytes : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** 압축된 전역 snapshot bytes로 색인 상태를 교체합니다. */
+  importSnapshot(bytes: Uint8Array): boolean {
+    if (!(bytes instanceof Uint8Array) || bytes.length === 0) return false;
+    try {
+      return this.inner.import_snapshot_bytes(bytes);
+    } catch {
+      return false;
+    }
+  }
+
+  /** 단일 순회 lexical 검색을 수행하고 검증된 응답을 반환합니다. */
+  search(request: RustLexicalSearchRequest): RustLexicalSearchResponse | null {
+    if (!request || !Array.isArray(request.facets)) return null;
+    try {
+      const raw = this.inner.search_json(JSON.stringify(request));
+      if (raw.length === 0) return null;
+      const parsed: unknown = JSON.parse(raw);
+      return isRustLexicalSearchResponse(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  totalDocuments(): number {
+    try {
+      return this.inner.total_documents();
+    } catch {
+      return 0;
+    }
+  }
+
+  totalPassages(): number {
+    try {
+      return this.inner.total_passages();
+    } catch {
+      return 0;
+    }
+  }
+
+  tokenizerVersion(): number {
+    try {
+      return this.inner.tokenizer_version();
+    } catch {
+      return 0;
+    }
+  }
+}
+
+export function serializeLexicalMetadata(metadata: RustLexicalFileMetadata | undefined): string | null {
+  if (metadata === undefined) return '{}';
+  if (!metadata || typeof metadata !== 'object') return null;
+  const serialized: Record<string, string | string[]> = {};
+  if (metadata.title !== undefined) {
+    if (!isStringValue(metadata.title)) return null;
+    serialized.title = metadata.title;
+  }
+  for (const key of LEXICAL_METADATA_LIST_KEYS) {
+    const value = metadata[key];
+    if (value === undefined) continue;
+    if (isStringValue(value)) {
+      serialized[key] = value;
+      continue;
+    }
+    if (!Array.isArray(value) || !value.every(isStringValue)) return null;
+    serialized[key] = [...value];
+  }
+  return JSON.stringify(serialized);
+}
+
+export function parseLexicalSearchResponseJson(raw: string): RustLexicalSearchResponse | null {
+  if (!isStringValue(raw)) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isRustLexicalSearchResponse(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function isRustLexicalSearchResponse(value: unknown): value is RustLexicalSearchResponse {
+  if (!value || typeof value !== 'object') return false;
+  const response = value as Partial<RustLexicalSearchResponse>;
+  return (
+    isValidNonNegativeInteger(response.version) &&
+    isValidNonNegativeInteger(response.tokenizerVersion) &&
+    isRustLexicalInventory(response.inventory) &&
+    Array.isArray(response.documents) &&
+    response.documents.every(isRustLexicalDocumentSummary) &&
+    Array.isArray(response.passages) &&
+    response.passages.every(isRustLexicalPassageMatch)
+  );
+}
+
+function isRustLexicalInventory(value: unknown): value is RustLexicalInventory {
+  if (!value || typeof value !== 'object') return false;
+  const inventory = value as Partial<RustLexicalInventory>;
+  return (
+    isValidNonNegativeInteger(inventory.documents) &&
+    isValidNonNegativeInteger(inventory.passages) &&
+    isValidNonNegativeInteger(inventory.occurrences) &&
+    Array.isArray(inventory.terms) &&
+    inventory.terms.every(isRustLexicalTermInventory) &&
+    Array.isArray(inventory.phrases) &&
+    inventory.phrases.every(isRustLexicalPhraseInventory) &&
+    Array.isArray(inventory.facets) &&
+    inventory.facets.every(isRustLexicalFacetInventory)
+  );
+}
+
+function isRustLexicalTermInventory(value: unknown): value is RustLexicalTermInventory {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<RustLexicalTermInventory>;
+  return (
+    isStringValue(item.term) &&
+    isValidNonNegativeInteger(item.documents) &&
+    isValidNonNegativeInteger(item.passages) &&
+    isValidNonNegativeInteger(item.occurrences)
+  );
+}
+
+function isRustLexicalPhraseInventory(value: unknown): value is RustLexicalPhraseInventory {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<RustLexicalPhraseInventory>;
+  return (
+    isStringValue(item.phrase) &&
+    isValidNonNegativeInteger(item.documents) &&
+    isValidNonNegativeInteger(item.passages) &&
+    isValidNonNegativeInteger(item.occurrences)
+  );
+}
+
+function isRustLexicalFacetInventory(value: unknown): value is RustLexicalFacetInventory {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<RustLexicalFacetInventory>;
+  return (
+    isStringValue(item.id) &&
+    isValidNonNegativeInteger(item.documents) &&
+    isValidNonNegativeInteger(item.passages) &&
+    isValidNonNegativeInteger(item.occurrences)
+  );
+}
+
+function isRustLexicalDocumentSummary(value: unknown): value is RustLexicalDocumentSummary {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<RustLexicalDocumentSummary>;
+  return (
+    isStringValue(item.path) &&
+    typeof item.score === 'number' &&
+    Number.isFinite(item.score) &&
+    Array.isArray(item.facets) &&
+    item.facets.every(isStringValue) &&
+    isValidNonNegativeInteger(item.passageCount) &&
+    isValidNonNegativeInteger(item.startLine) &&
+    isValidNonNegativeInteger(item.endLine)
+  );
+}
+
+function isRustLexicalPassageMatch(value: unknown): value is RustLexicalPassageMatch {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<RustLexicalPassageMatch>;
+  return (
+    isStringValue(item.path) &&
+    isValidNonNegativeInteger(item.startLine) &&
+    isValidNonNegativeInteger(item.endLine) &&
+    isStringValue(item.heading) &&
+    typeof item.score === 'number' &&
+    Number.isFinite(item.score) &&
+    Array.isArray(item.facets) &&
+    item.facets.every(isStringValue) &&
+    Array.isArray(item.matchedTerms) &&
+    item.matchedTerms.every(isStringValue) &&
+    Array.isArray(item.phraseMatches) &&
+    item.phraseMatches.every(isStringValue) &&
+    isStringValue(item.preview)
+  );
+}export interface RustIndexedDbStorageLayout {
+  ownedVaultPrefixes: string[];
+  cleanupLegacyNames: string[];
+}
+
+export interface RustSourceRevision {
+  filePath: string;
+  sourceMtime: number;
+  sourceSize: number;
+  contentHash: string;
+}
+
+export function isSourceRevisionCurrentRust(
+  expected: RustSourceRevision,
+  current: RustSourceRevision,
+): boolean {
+  if (!ensureRustCore()) return false;
+  return source_revision_matches(
+    expected.filePath,
+    current.filePath,
+    expected.contentHash,
+    current.contentHash,
+    new Float64Array([
+      expected.sourceMtime,
+      current.sourceMtime,
+      expected.sourceSize,
+      current.sourceSize,
+    ]),
+  );
+}
+
+export interface RustPluginOwnedFileRecord {
+  path: string;
+  mtime: number;
+  size: number;
+}
+
+export interface RustPluginOwnedFileMaintenanceInput {
+  records: readonly RustPluginOwnedFileRecord[];
+  pluginDirectory: string;
+  legacyDataDirectory: string;
+  eventLogPath: string;
+  now: number;
+  staleTempAgeMs: number;
+  maxEventLogBytes: number;
+  allowLegacyCleanup: boolean;
+  maxDeletions: number;
+}
+
+export interface RustPluginOwnedFileMaintenancePlan {
+  deletePaths: string[];
+  remainingDeleteCount: number;
+  rotateEventLogPath: string | null;
+}export interface RustSearchFileTypeInput {
+  filePath: string;
+  extension?: string;
+  indexable: boolean;
+  recommendationReason?: string;
+}
+
+export interface RustSearchFileTypeCount {
+  extension: string;
+  label: string;
+  count: number;
+}
+
+export interface RustSearchExcludeRecommendation extends RustSearchFileTypeCount {
+  reason: string;
+}
+
+export interface RustSearchFileTypeSummary {
+  targetTypes: RustSearchFileTypeCount[];
+  excludeRecommendations: RustSearchExcludeRecommendation[];
+  totalTargetFiles: number;
+}
+
+export type RustProviderProfileTone =
+  | 'ready'
+  | 'configured'
+  | 'needs-key'
+  | 'needs-url'
+  | 'needs-models'
+  | 'failed'
+  | 'disabled';
+
+export interface RustProviderModelStateInput {
+  value: string;
+  label: string;
+  verificationStatus: 'success' | 'failed' | 'unknown';
+}
+
+export interface RustProviderStateInput {
+  strategy: string;
+  enabled: boolean;
+  apiKeyConfigured: boolean;
+  apiKeyRequired?: boolean;
+  baseUrlConfigured: boolean;
+  models: RustProviderModelStateInput[];
+}
+
+export interface RustProviderProfileStatePlan {
+  tone: RustProviderProfileTone;
+  chatSupported: boolean;
+  chatUsable: boolean;
+  chatModelValues: string[];
+}
+
+export interface RustProviderVerificationState {
+  chatStatus: 'success' | 'failed' | 'unknown';
+}
+
+export interface RustProviderVerificationReset {
+  chatStatus: 'unknown';
+}
+
+export interface RustChatModelStatePlan {
+  options: Array<{ value: string; label: string }>;
+  selectedModel: string;
+  enabledProviderCount: number;
+  availableModelCount: number;
+}
+
+export interface RustSearchFileEligibilityInput {
+  filePath: string;
+  fileName: string;
+  extension: string;
+  size: number;
+  frontmatter?: unknown;
+  frontmatterUnreadable?: boolean;
+}
+
+export interface RustSearchFileTextProbeInput {
+  index: number;
+  readable: boolean;
+  sample: string;
+  textValid?: boolean;
+  reason?: string;
+}
+
+export interface RustSearchFileIndexabilityPlan {
+  candidateIndices: number[];
+  summaryInputs: RustSearchFileTypeInput[];
+  failures: { index: number; reason: string }[];
+  emptyIndices: number[];
+  policyExcludedIndices: number[];
+  unsupportedIndices: number[];
+}
+
+export interface RustSourceReferencePlan {
+  label: string;
+  target: string;
+  kind: 'wikilink' | 'markdown-link' | 'source-id';
+  aliases: string[];
+}
+
+export interface RustSourceValidationWarningPlan {
+  id: string;
+  label: string;
+  kind: 'missing-link' | 'unverified-source';
+}
+
+export interface RustSourceValidationInputPlan {
+  verifiedCitationIds: string[];
+  verifiedPaths: string[];
+  aliasCandidates: string[];
+}
+
+export interface RustAssistantChoicePlan {
+  id: string;
+  label: string;
+}
+
+export interface RustReasoningChunk {
+  content: string;
+  reasoning?: string;
+}
+
+export interface RustAssistantQuestionPlan {
+  prompt: string;
+  choices: RustAssistantChoicePlan[];
+  selectionMode: 'single' | 'multiple';
+  allowFreeText: boolean;
+  source: 'answer' | 'reasoning-leak';
+}
+
+export type RustAssistantResponseClassification =
+  | {
+      type: 'answer';
+      content: string;
+      reasoning: string;
+    }
+  | {
+      type: 'question';
+      content: string;
+      reasoning: string;
+      question: RustAssistantQuestionPlan;
+      originalContent: string;
+    };
+
+export interface RustChatMessagePlan {
+  id: string;
+  schemaVersion?: number;
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string;
+  timestamp: number;
+  createdAt: string;
+  updatedAt: string;
+  status: 'pending' | 'streaming' | 'complete' | 'error';
+  providerKey?: string;
+  providerLabel?: string;
+  model?: string;
+  errorMessage?: string;
+  reasoning?: string;
+  toolCalls?: unknown[];
+  citations?: unknown[];
+  sourceWarnings?: unknown[];
+  contextAttachments?: unknown[];
+  assistantQuestion?: unknown;
+  branchOf?: string;
+  branchRoot?: string;
+  variantOf?: string;
+  stopReason?: string;
+  providerCapability?: unknown;
+  turnStage?: string;
+  toolRound?: number;
+  toolRoundLogs?: unknown[];
+  contextBudgetSnapshot?: unknown;
+  dataBoundarySnapshot?: unknown;
+  usageSnapshot?: TurnUsageSnapshot;
+  indexedReviewDiagnostics?: unknown;
+  indexedReviewNotice?: string;
+  indexedMatchInventory?: readonly import('../agent/indexed-vault-review').IndexedMatchCount[];
+  errorKind?: string;
+  errorRetryAt?: string;
+  actionHistory?: unknown[];
+}
+
+export interface RustChatMetaPlan {
+  title: string;
+  created: string;
+  updated?: string;
+  messageCount: number;
+  preview?: string;
+  provider?: string;
+  model?: string;
+}
+
+export interface RustChatSaveMetadataPlan {
+  title: string;
+  created: string;
+  sourceCount: number;
+  provider?: string;
+  model?: string;
+  summary?: string;
+}
+
+export type RustContextSourceStatus =
+  | 'candidate'
+  | 'verified'
+  | 'missing'
+  | 'stale'
+  | 'low-relevance';
+
+export interface RustContextSourceInput {
+  filePath: string;
+  heading?: string;
+  startLine?: number;
+  endLine?: number;
+  text: string;
+  score?: number;
+  selectionReason?: RustSourceSelectionReason;
+}export interface RustContextCitationPlan {
+  id: string;
+  filePath: string;
+  heading?: string;
+  line?: number;
+  endLine?: number;
+  score?: number;
+  vectorScore?: number;
+  bm25Score?: number;
+  status: RustContextSourceStatus;
+  detail?: string;
+  preview: string;
+  previewTruncated: boolean;
+  selectionReason?: RustSourceSelectionReason;
+}
+
+export interface RustContextSourceBlockPlan {
+  sourceId: string;
+  text: string;
+}
+
+export interface RustContextSourcePlan {
+  citations: RustContextCitationPlan[];
+  blocks: RustContextSourceBlockPlan[];
+  sourceIds: string[];
+  rejectedCount: number;
+}
+
+export interface RustContextBudgetAppendPlan {
+  text: string;
+  remainingChars: number;
+  complete: boolean;
+  appended: boolean;
+}
+
+export interface RustChatEvidencePlan extends RustContextSourcePlan {
+  complete: boolean;
+  actualChars: number;
+}
+
+export interface RustChatRequestPlan {
+  indices: number[];
+  usedBytes: number;
+  summary?: string;
+}
+
+export interface ModelContextBudget {
+  maxInputTokens?: number;
+  sharedContextTokens?: number;
+  outputSource?: 'provider' | 'fallback';
+  nativeOutput?: boolean;
+  contextTokens: number;
+  outputTokens: number;
+  marginTokens: number;
+  inputBytes: number;
+  evidenceChars: number;
+  researchFileChars: number;
+  researchProviderBudget: { maxSelectedItems: number; batchSize: number; maxBatches: number };
+  source: 'provider' | 'fallback';
+  counting: 'utf8-upper-bound';
+}
+
+export function isScopedVaultResearchIntentRust(question: string): boolean | null {
+  if (!ensureRustCore()) return null;
+  try {
+    return is_scoped_vault_research_intent(question);
+  } catch {
+    return null;
+  }
+}
+
+export function planModelContextRust(metadata: unknown): ModelContextBudget | null {
+  if (!ensureRustCore()) return null;
+  try {
+    return JSON.parse(plan_model_context_json(JSON.stringify(metadata))) as ModelContextBudget;
+  } catch {
+    return null;
+  }
+}
+
+export function planProviderModelDetailsRust(
+  provider: string,
+  payload: unknown,
+): Array<{
+  id: string;
+  name?: string;
+  contextLength?: number;
+  maxInputTokens?: number;
+  maxOutputTokens?: number;
+  apiFormat?: 'responses' | 'chat' | 'messages';
+  supportedApiFormats?: Array<'responses' | 'chat' | 'messages'>;
+}> | null {
+  if (!ensureRustCore()) return null;
+  try {
+    return JSON.parse(
+      plan_provider_model_details_json(provider, JSON.stringify(payload)),
+    ) as Array<{
+      id: string;
+      name?: string;
+      contextLength?: number;
+      maxInputTokens?: number;
+      maxOutputTokens?: number;
+      apiFormat?: 'responses' | 'chat' | 'messages';
+      supportedApiFormats?: Array<'responses' | 'chat' | 'messages'>;
+    }>;
+  } catch {
+    return null;
+  }
+}export function planToolResultSummaryRust(
+  content: string,
+  question: string,
+  maxBytes: number,
+): string | null {
+  if (!ensureRustCore()) return null;
+  try {
+    return plan_tool_result_summary_json(content, question, maxBytes) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** 원문 구간 선택과 전송 예산 계산은 Rust의 결정적 계약을 사용합니다. */
+export function planChatEvidenceRust(input: {
+  question: string;
+  source: RustContextSourceInput;
+  sourceId: string;
+  label: string;
+  maxChars: number;
+  remainingSources?: number;
+  nativeSourceIds?: boolean;
+}): RustChatEvidencePlan | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(plan_chat_evidence_json(JSON.stringify(input)));
+    if (!isContextSourcePlan(parsed)) return null;
+    const plan = parsed as RustContextSourcePlan & Partial<RustChatEvidencePlan>;
+    return typeof plan.complete === 'boolean' && isValidNonNegativeInteger(plan.actualChars)
+      ? { ...parsed, complete: plan.complete, actualChars: plan.actualChars }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 완전한 턴을 선택하며 시스템 지침과 최신 요청은 잘라내지 않습니다. */
+export function planChatRequestRust(input: {
+  messages: readonly unknown[];
+  reservedBytes: number;
+  maxBytes: number;
+}): RustChatRequestPlan | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(plan_chat_request_json(JSON.stringify(input)));
+    if (!parsed || typeof parsed !== 'object') return null;
+    const plan = parsed as Partial<RustChatRequestPlan>;
+    return Array.isArray(plan.indices) &&
+      plan.indices.every(
+        (index) => isValidNonNegativeInteger(index) && index < input.messages.length,
+      ) &&
+      isValidNonNegativeInteger(plan.usedBytes) &&
+      (plan.summary === undefined || typeof plan.summary === 'string') &&
+      plan.usedBytes <= input.maxBytes
+      ? {
+          indices: plan.indices,
+          usedBytes: plan.usedBytes,
+          ...(plan.summary === undefined ? {} : { summary: plan.summary }),
+        }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface RustChatContextMentionPlan {
+  fileIndices: number[];
+  folderIndices: number[];
+  tagIndices: number[];
+  serverIndices: number[];
+  useAutoSearch: boolean;
+  autoSearchReason: RustAutoSearchReason;
+}
+
+export type RustAutoSearchReason =
+  | 'no-mentions'
+  | 'server-only'
+  | 'server-and-vault'
+  | 'vault-mention'
+  | 'implicit'
+  | 'disabled';
+
+export interface RustVaultLinkCandidatePlan {
+  candidates: string[];
+  fallbackBasename: string;
+}
+
+export interface RustFolderMentionFilePlan {
+  indices: number[];
+  partial: boolean;
+  matchedCount: number;
+  limitReason: RustFolderLimitReason;
+}
+
+export type RustFolderLimitReason = 'complete' | 'max-files';
+
+export type RustExcludeValidationLevel = 'error' | 'warning';
+
+export type RustExcludeValidationCode =
+  | 'empty'
+  | 'trimmed'
+  | 'duplicate'
+  | 'comma'
+  | 'path-backslash'
+  | 'path-leading-slash'
+  | 'path-missing'
+  | 'extension-leading-dot'
+  | 'extension-invalid'
+  | 'extension-protected-document';
+
+export interface RustExcludeValidationIssue {
+  level: RustExcludeValidationLevel;
+  code: RustExcludeValidationCode;
+}
+
+export interface RustExcludeValidationResult {
+  normalized: string;
+  issues: RustExcludeValidationIssue[];
+  valid: boolean;
+}
+
+export interface RustExcludePathMatch {
+  path: string;
+  fileCount: number;
+  sizeBytes: number;
+  latestMtimeMs: number | null;
+}
+
+export type RustExcludePathEntryKind = 'folder' | 'pattern';
+
+export interface RustExcludePathMetadataPlan {
+  entry: string;
+  kind: RustExcludePathEntryKind;
+  displayPath: string;
+  exists: boolean;
+  matches: RustExcludePathMatch[];
+  matchCount: number;
+  totalFileCount: number;
+  totalSizeBytes: number;
+  latestMtimeMs: number | null;
+}
+
+export interface RustExcludePathFileInput {
+  path: string;
+  sizeBytes: number;
+  mtimeMs: number;
+}export interface RustMentionCandidate {
+  raw: string;
+  name: string;
+  workspace?: 'current' | 'tabs';
+  tag?: string;
+  /** Obsidian `[[...]]` 링크 후보는 host가 실제 경로를 해석합니다. */
+  link?: true;
+}
+
+export interface RustTagMentionPlan {
+  tags: string[];
+  fileIndices: number[];
+  matchedCount: number;
+}
+
+export function planTagMentionsRust(
+  fileTags: readonly (readonly string[])[],
+  query: string,
+  maxFiles = fileTags.length,
+): RustTagMentionPlan | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(
+      plan_tag_mentions_json(
+        JSON.stringify(fileTags),
+        query,
+        normalizeNonNegativeInteger(maxFiles),
+      ),
+    );
+    if (!parsed || typeof parsed !== 'object') return null;
+    const plan = parsed as Partial<RustTagMentionPlan>;
+    if (
+      !Array.isArray(plan.tags) ||
+      !plan.tags.every(isStringValue) ||
+      !isBoundedIndexArray(plan.fileIndices, fileTags.length) ||
+      !Number.isInteger(plan.matchedCount) ||
+      typeof plan.matchedCount !== 'number' ||
+      plan.matchedCount < plan.fileIndices.length ||
+      plan.matchedCount > fileTags.length
+    )
+      return null;
+    return plan as RustTagMentionPlan;
+  } catch {
+    return null;
+  }
+}
+
+export interface RustMcpJsonValidationResult {
+  valid: boolean;
+  data?: unknown;
+  errorCode?: string;
+  serverName?: string;
+  message?: string;
+}
+
+export interface RustMcpToolNormalizedResult {
+  displayText: string;
+  modelText: string;
+}
+
+export type RustMcpToolErrorKind =
+  | 'validation-pattern'
+  | 'validation-field'
+  | 'validation-required'
+  | 'validation-generic'
+  | 'validation-schema-failed'
+  | 'raw';
+
+export interface RustMcpToolErrorInfo {
+  kind: RustMcpToolErrorKind;
+  pattern?: string;
+  field?: string;
+  message?: string;
+}
+
+let initialized = false;
+let unavailable = false;
+
+export type RustMcpConnectionState =
+  | 'idle'
+  | 'connecting'
+  | 'connected'
+  | 'partial-error'
+  | 'error';
+
+export function parseSettingsNumberRust(
+  input: string,
+  min: number,
+  max: number,
+  integer = true,
+): number | null {
+  if (!ensureRustCore()) return null;
+  const value = parse_settings_number(input, min, max, integer);
+  return Number.isFinite(value) ? value : null;
+}
+
+export function findReusablePromptRust(
+  entries: readonly { content: string }[],
+  content: string,
+): number | null {
+  if (!ensureRustCore()) return null;
+  const index = find_reusable_prompt(JSON.stringify(entries), content);
+  return index;
+}
+
+export function isValidSettingsFolderRust(input: string): boolean | null {
+  if (!ensureRustCore()) return null;
+  return is_valid_settings_folder(input);
+}
+
+export function getMcpConnectionStateRust(
+  totalCount: number,
+  connectedCount: number,
+  failedCount: number,
+  isConnecting: boolean,
+): RustMcpConnectionState | null {
+  if (!ensureRustCore()) {
+    return null;
+  }
+  const state = get_mcp_connection_state_rust(
+    totalCount,
+    connectedCount,
+    failedCount,
+    isConnecting,
+  );
+  return isRustMcpConnectionState(state) ? state : null;
+}
+
+export function shouldAppendMcpPathHintRust(command: string, errorMessage: string): boolean | null {
+  if (!ensureRustCore()) return null;
+  return should_append_mcp_path_hint_rust(command, errorMessage);
+}
+
+export function formatMcpConnectionErrorRust(
+  message: string,
+  stderr: string,
+  env: Record<string, string> | undefined,
+): string | null {
+  if (!ensureRustCore()) return null;
+  try {
+    return (
+      format_mcp_connection_error(message, stderr, JSON.stringify(Object.values(env ?? {}))) || null
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function createContentHashRust(content: string): string | null {
+  if (!ensureRustCore()) return null;
+  return create_content_hash(content);
+}/** 현재 WASM 검색 토큰 규칙 버전을 반환합니다. 초기화에 실패하면 null입니다. */
+export function tokenizerVersionRust(): number | null {
+  if (!ensureRustCore()) return null;
+  try {
+    return tokenizer_version();
+  } catch {
+    return null;
+  }
+}
+
+export function tokenizeRust(text: string): string[] | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(tokenize_json(text));
+    if (
+      !Array.isArray(parsed) ||
+      !parsed.every((token): token is string => typeof token === 'string')
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function createContextPreviewRust(text: string): string | null {
+  if (!isStringValue(text)) return null;
+  if (!ensureRustCore()) return null;
+  return create_context_preview(text);
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+export function planIndexedDbStorageLayoutRust(
+  pluginId: string,
+  vaultIdentity: string,
+  legacyVaultName: string,
+): RustIndexedDbStorageLayout | null {
+  if (
+    ![pluginId, vaultIdentity, legacyVaultName].every(
+      (value) => isStringValue(value) && value.trim().length > 0,
+    ) ||
+    !ensureRustCore()
+  ) {
+    return null;
+  }
+  try {
+    const raw = plan_indexed_db_storage_layout_json(pluginId, vaultIdentity, legacyVaultName);
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return isIndexedDbStorageLayout(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 로컬 실제 miss 표본과 물리 원장만 받으며 원문·모델·설정은 다루지 않는다. */
+/** 추가 최적화만 제어한다. baseline 중단이나 물리 작업 해제 명령은 아니다. */
+// 아래 검증은 wire 타입·범위만 검사하며 admission 계산을 대신하지 않는다.
+export function planRetiredArtifactsRust(
+  context: RetiredArtifactContext,
+  records: readonly ArtifactRecord[],
+  approval?: { records: readonly ArtifactRecord[]; revision: number },
+): RetiredArtifactPlan | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(
+      plan_retired_artifacts_json(JSON.stringify({ context, records, approval })),
+    );
+    if (!parsed || typeof parsed !== 'object') return null;
+    const plan = parsed as Partial<RetiredArtifactPlan>;
+    if (
+      !Number.isSafeInteger(plan.bytes) ||
+      !Number.isSafeInteger(plan.revision) ||
+      typeof plan.capacity !== 'string' ||
+      typeof plan.changed !== 'boolean' ||
+      !Array.isArray(plan.records)
+    )
+      return null;
+    if (
+      !plan.records.every((record: unknown) => {
+        if (!record || typeof record !== 'object') return false;
+        const item = record as Partial<ArtifactRecord>;
+        return (
+          (item.kind === 'file' || item.kind === 'database') &&
+          typeof item.id === 'string' &&
+          Number.isSafeInteger(item.bytes) &&
+          typeof item.modified === 'number' &&
+          Number.isFinite(item.modified) &&
+          item.modified >= 0
+        );
+      })
+    )
+      return null;
+    return { ...plan, hasArtifacts: plan.records.length > 0 } as RetiredArtifactPlan;
+  } catch {
+    return null;
+  }
+}
+
+export function updateGeneratedArtifactRegistryRust(
+  records: unknown,
+  change: GeneratedArtifactRecord | undefined,
+  roots: readonly string[],
+  remove: boolean,
+): GeneratedArtifactRecord[] | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(
+      update_generated_artifact_registry_json(
+        JSON.stringify(records),
+        change ? JSON.stringify(change) : '',
+        JSON.stringify(roots),
+        remove,
+      ),
+    );
+    if (
+      !Array.isArray(parsed) ||
+      !parsed.every((value: unknown) => {
+        if (!value || typeof value !== 'object') return false;
+        const record = value as Partial<GeneratedArtifactRecord>;
+        return (
+          (record.kind === 'file' || record.kind === 'database') &&
+          typeof record.id === 'string' &&
+          typeof record.featureId === 'string' &&
+          typeof record.stamp === 'string' &&
+          typeof record.formatVersion === 'number' &&
+          Number.isFinite(record.formatVersion)
+        );
+      })
+    )
+      return null;
+    return parsed as GeneratedArtifactRecord[];
+  } catch {
+    return null;
+  }
+}
+
+export function planPluginOwnedFileMaintenanceRust(
+  input: RustPluginOwnedFileMaintenanceInput,
+): RustPluginOwnedFileMaintenancePlan | null {
+  if (!isPluginOwnedFileMaintenanceInput(input) || !ensureRustCore()) return null;
+  try {
+    const raw = plan_plugin_owned_file_maintenance_json(JSON.stringify(input));
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return isPluginOwnedFileMaintenancePlan(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+export function planSearchFileTypeSummaryRust(
+  files: readonly RustSearchFileTypeInput[],
+  noExtensionLabel: string,
+): RustSearchFileTypeSummary | null {
+  if (!isStringValue(noExtensionLabel) || !files.every(isValidSearchFileTypeInput)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = plan_rag_file_type_summary_json(JSON.stringify(files), noExtensionLabel);
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isSearchFileTypeSummary(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** ChatGPT 네트워크·저장 wire 결과를 Rust에서 검증하고 매핑한다. */
+export function planChatGPTRust<T>(input: Record<string, unknown>): T | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const raw = plan_chatgpt_json(JSON.stringify(input));
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Gemini 요청·스트림·응답과 OAuth 자격 증명 wire 결과를 Rust에서 매핑한다. */
+export function planGeminiRust<T>(input: Record<string, unknown>): T | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const raw = plan_gemini_json(JSON.stringify(input));
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planProviderProfileStateRust(
+  input: RustProviderStateInput,
+): RustProviderProfileStatePlan | null {
+  if (!isValidProviderStateInput(input) || !ensureRustCore()) return null;
+  try {
+    const raw = plan_provider_profile_state_json(JSON.stringify(input));
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return isProviderProfileStatePlan(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planProviderVerificationResetRust(
+  models: readonly RustProviderVerificationState[],
+): RustProviderVerificationReset[] | null {
+  if (!models.every(isProviderVerificationState) || !ensureRustCore()) return null;
+  try {
+    const raw = plan_provider_verification_reset_json(JSON.stringify(models));
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) &&
+      parsed.length === models.length &&
+      parsed.every(isProviderVerificationReset)
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planChatModelStateRust(
+  providers: readonly RustProviderStateInput[],
+  configuredDefault: string,
+): RustChatModelStatePlan | null {
+  if (
+    !providers.every(isValidProviderStateInput) ||
+    !isStringValue(configuredDefault) ||
+    !ensureRustCore()
+  ) {
+    return null;
+  }
+  try {
+    const raw = plan_chat_model_state_json(JSON.stringify(providers), configuredDefault);
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return isChatModelStatePlan(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planSearchFileContentProbeIndicesRust(
+  files: readonly RustSearchFileEligibilityInput[],
+  excludePaths: readonly string[],
+  excludeExts: readonly string[],
+): number[] | null {
+  if (
+    !files.every(isValidSearchFileEligibilityInput) ||
+    !excludePaths.every(isStringValue) ||
+    !excludeExts.every(isStringValue)
+  ) {
+    return null;
+  }
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = plan_rag_file_content_probe_indices_json(
+      JSON.stringify(files),
+      JSON.stringify(excludePaths),
+      JSON.stringify(excludeExts),
+    );
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return isNonNegativeIntegerArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isSearchFrontmatterExcludedRust(frontmatter: unknown): boolean | null {
+  if (!ensureRustCore()) return null;
+  try {
+    return is_rag_frontmatter_excluded_json(JSON.stringify(frontmatter ?? null));
+  } catch {
+    return null;
+  }
+}
+
+export function planSearchFileIndexabilityRust(
+  files: readonly RustSearchFileEligibilityInput[],
+  excludePaths: readonly string[],
+  excludeExts: readonly string[],
+  textProbes: readonly RustSearchFileTextProbeInput[],
+): RustSearchFileIndexabilityPlan | null {
+  if (
+    !files.every(isValidSearchFileEligibilityInput) ||
+    !excludePaths.every(isStringValue) ||
+    !excludeExts.every(isStringValue) ||
+    !textProbes.every(isValidSearchFileTextProbeInput) ||
+    textProbes.some((probe) => probe.index >= files.length) ||
+    new Set(textProbes.map((probe) => probe.index)).size !== textProbes.length
+  ) {
+    return null;
+  }
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = plan_rag_file_indexability_json(
+      JSON.stringify(files),
+      JSON.stringify(excludePaths),
+      JSON.stringify(excludeExts),
+      JSON.stringify(textProbes),
+    );
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return isSearchFileIndexabilityPlan(parsed, files.length) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planSourceReferencesRust(content: string): RustSourceReferencePlan[] | null {
+  if (!isStringValue(content)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = plan_source_references_json(content);
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.every(isSourceReferencePlan)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function planSourceValidationInputsRust(
+  references: readonly RustSourceReferencePlan[],
+  citationIds: readonly string[],
+  citationPaths: readonly string[],
+  citationStatuses: readonly string[],
+): RustSourceValidationInputPlan | null {
+  if (
+    !references.every(isSourceReferencePlan) ||
+    !citationIds.every(isStringValue) ||
+    !citationPaths.every(isStringValue) ||
+    !citationStatuses.every(isStringValue)
+  ) {
+    return null;
+  }
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = plan_source_validation_inputs_json(
+      JSON.stringify(references),
+      JSON.stringify(citationIds),
+      JSON.stringify(citationPaths),
+      JSON.stringify(citationStatuses),
+    );
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isSourceValidationInputPlan(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function planSourceValidationWarningsRust(
+  references: readonly RustSourceReferencePlan[],
+  verifiedCitationIds: readonly string[],
+  verifiedPaths: readonly string[],
+  existingAliases: readonly string[],
+): RustSourceValidationWarningPlan[] | null {
+  if (
+    !references.every(isSourceReferencePlan) ||
+    !verifiedCitationIds.every(isStringValue) ||
+    !verifiedPaths.every(isStringValue) ||
+    !existingAliases.every(isStringValue)
+  ) {
+    return null;
+  }
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = plan_source_validation_warnings_json(
+      JSON.stringify(references),
+      JSON.stringify(verifiedCitationIds),
+      JSON.stringify(verifiedPaths),
+      JSON.stringify(existingAliases),
+    );
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.every(isSourceValidationWarningPlan)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function planAssistantResponseClassificationRust(input: {
+  content: string;
+  reasoning: string;
+}): RustAssistantResponseClassification | null {
+  if (!isStringValue(input.content) || !isStringValue(input.reasoning)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = plan_assistant_response_classification_json(input.content, input.reasoning);
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isAssistantResponseClassification(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function extractStructuredReasoningRust(delta: Record<string, unknown>): string | null {
+  if (!isStringRecordValueMap(delta)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = extract_structured_reasoning(JSON.stringify(delta));
+    return raw.length === 0 ? null : raw;
+  } catch {
+    return null;
+  }
+}
+
+export function splitReasoningTagsRust(content: string): RustReasoningChunk | null {
+  if (!isStringValue(content)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = split_reasoning_tags_json(content);
+    if (raw.length === 0) {
+      return { content: '' };
+    }
+    const parsed: unknown = JSON.parse(raw);
+    return isRustReasoningChunk(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeReasoningChunkRust(input: {
+  content?: string;
+  reasoning?: string;
+}): RustReasoningChunk | null {
+  if (
+    !isStringValue(input.content) ||
+    (input.reasoning !== undefined && !isStringValue(input.reasoning))
+  ) {
+    return null;
+  }
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = normalize_reasoning_chunk_json(input.content, input.reasoning ?? '');
+    if (raw.length === 0) {
+      return { content: '' };
+    }
+    const parsed: unknown = JSON.parse(raw);
+    return isRustReasoningChunk(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeReasoningStreamRust(
+  state: string,
+  content: string,
+  reasoning: string,
+  done: boolean,
+): { content: string; reasoning: string; state: { pending: string; thinking: boolean } } | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const result: unknown = JSON.parse(
+      normalize_reasoning_stream_json(state, content, reasoning, done),
+    );
+    if (
+      !result ||
+      typeof result !== 'object' ||
+      !('content' in result) ||
+      typeof result.content !== 'string' ||
+      !('reasoning' in result) ||
+      typeof result.reasoning !== 'string' ||
+      !('state' in result)
+    )
+      return null;
+    const next = result.state;
+    if (
+      !next ||
+      typeof next !== 'object' ||
+      !('pending' in next) ||
+      typeof next.pending !== 'string' ||
+      !('thinking' in next) ||
+      typeof next.thinking !== 'boolean'
+    )
+      return null;
+    return {
+      content: result.content,
+      reasoning: result.reasoning,
+      state: { pending: next.pending, thinking: next.thinking },
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function migrateStoredMcpServersRust(value: unknown): MCPServerConfig[] | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(migrate_stored_mcp_servers_json(JSON.stringify(value)));
+    if (
+      !Array.isArray(parsed) ||
+      !parsed.every((server: unknown): server is MCPServerConfig => {
+        if (
+          !isStringRecordValueMap(server) ||
+          typeof server.name !== 'string' ||
+          typeof server.command !== 'string'
+        )
+          return false;
+        return (
+          (server.url === undefined || typeof server.url === 'string') &&
+          (server.transport === undefined ||
+            server.transport === 'stdio' ||
+            server.transport === 'http' ||
+            server.transport === 'sse') &&
+          (server.authTokenSecret === undefined || typeof server.authTokenSecret === 'string') &&
+          (server.args === undefined ||
+            (Array.isArray(server.args) &&
+              server.args.every((arg: unknown) => typeof arg === 'string'))) &&
+          (server.env === undefined || isStringStringRecord(server.env))
+        );
+      })
+    )
+      return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function planChatMessagesRust(
+  body: string,
+  nowTimestamp: number,
+  nowIso: string,
+  decodeFailureLabel: string,
+): RustChatMessagePlan[] | null {
+  if (
+    !isStringValue(body) ||
+    !Number.isFinite(nowTimestamp) ||
+    !isStringValue(nowIso) ||
+    !isStringValue(decodeFailureLabel)
+  ) {
+    return null;
+  }
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = plan_chat_messages_json(body, nowTimestamp, nowIso, decodeFailureLabel);
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.every(isChatMessagePlan)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function planTurnUsageRust(input: {
+  base?: TurnUsageSnapshot;
+  requests: readonly (readonly TokenUsage[])[];
+}): TurnUsageSnapshot | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const raw = plan_turn_usage_json(JSON.stringify(input));
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return isTurnUsageSnapshot(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeProviderUsageRust(
+  format: 'openai' | 'responses' | 'claude' | 'ollama' | 'gemini',
+  payload: unknown,
+): TokenUsage | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const raw = normalize_provider_usage_json(format, JSON.stringify(payload));
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const usage = parsed as Record<string, unknown>;
+    if (!Object.values(usage).every((value) => Number.isSafeInteger(value) && Number(value) >= 0))
+      return null;
+    return usage;
+  } catch {
+    return null;
+  }
+}
+
+function isTurnUsageSnapshot(value: unknown): value is TurnUsageSnapshot {
+  if (typeof value !== 'object' || value === null) return false;
+  const snapshot = value as Partial<TurnUsageSnapshot>;
+  const fields = value as Record<string, unknown>;
+  return (
+    Number.isSafeInteger(snapshot.requests) &&
+    snapshot.requests !== undefined &&
+    snapshot.requests >= 0 &&
+    Number.isSafeInteger(snapshot.reportedRequests) &&
+    snapshot.reportedRequests !== undefined &&
+    snapshot.reportedRequests >= 0 &&
+    snapshot.reportedRequests <= snapshot.requests &&
+    (snapshot.partial === undefined || snapshot.partial === true) &&
+    ['inputTokens', 'outputTokens', 'totalTokens', 'cacheReadTokens', 'reasoningTokens'].every(
+      (key) => {
+        const count = fields[key];
+        return count === undefined || (Number.isSafeInteger(count) && Number(count) >= 0);
+      },
+    )
+  );
+}
+
+export function planChatMetaRust(
+  content: string,
+  fallbackTitle: string,
+  fallbackMtime: number,
+): RustChatMetaPlan | null {
+  if (!isStringValue(content) || !isStringValue(fallbackTitle) || !Number.isFinite(fallbackMtime)) {
+    return null;
+  }
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = plan_chat_meta_json(content, fallbackTitle, new Date(fallbackMtime).toISOString());
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isChatMetaPlan(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function planSessionTitleRust(
+  messages: readonly unknown[],
+  generatedTitle = '',
+): { conversation: import('../llm/providers').ChatMessage[]; title: string } | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(
+      plan_session_title_json(JSON.stringify(messages), generatedTitle),
+    );
+    if (!parsed || typeof parsed !== 'object') return null;
+    const plan = parsed as { conversation?: unknown; title?: unknown };
+    if (!Array.isArray(plan.conversation) || typeof plan.title !== 'string') return null;
+    const conversation: unknown[] = plan.conversation;
+    if (
+      !conversation.every((message): message is import('../llm/providers').ChatMessage => {
+        if (!message || typeof message !== 'object') return false;
+        const item = message as { role?: unknown; content?: unknown };
+        return (
+          (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string'
+        );
+      })
+    )
+      return null;
+    return { conversation, title: plan.title };
+  } catch {
+    return null;
+  }
+}
+
+export function planChatSaveMetadataRust(
+  messages: readonly unknown[],
+  existingCreated: string | undefined,
+  optionTitle: string | undefined,
+  nowIso: string,
+): RustChatSaveMetadataPlan | null {
+  if (!Array.isArray(messages) || !isStringValue(nowIso)) return null;
+  if (existingCreated !== undefined && !isStringValue(existingCreated)) return null;
+  if (optionTitle !== undefined && !isStringValue(optionTitle)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = plan_chat_save_metadata_json(
+      JSON.stringify(messages),
+      existingCreated ?? '',
+      optionTitle ?? '',
+      nowIso,
+    );
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isChatSaveMetadataPlan(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function planContextBudgetAppendRust(
+  remainingChars: number,
+  text: string,
+): RustContextBudgetAppendPlan | null {
+  if (!Number.isSafeInteger(remainingChars) || remainingChars < 0 || !isStringValue(text)) {
+    return null;
+  }
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = plan_context_budget_append_json(remainingChars, text);
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isContextBudgetAppendPlan(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function planChatContextMentionsRust(
+  mentionTypes: readonly string[],
+): RustChatContextMentionPlan | null {
+  if (!mentionTypes.every(isChatContextMentionType)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = plan_chat_context_mentions_json(JSON.stringify(mentionTypes));
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isChatContextMentionPlan(parsed, mentionTypes.length)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function planMcpServerCandidatesRust(
+  preferredServerNames: readonly string[],
+  enabledServerNames: readonly string[],
+  connectionStatuses: Record<string, string>,
+): string[] | null {
+  if (
+    !preferredServerNames.every(isStringValue) ||
+    !enabledServerNames.every(isStringValue) ||
+    !isStringStringRecord(connectionStatuses)
+  ) {
+    return null;
+  }
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = plan_mcp_server_candidates_json(
+      JSON.stringify(preferredServerNames),
+      JSON.stringify(enabledServerNames),
+      JSON.stringify(connectionStatuses),
+    );
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.every(isStringValue)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function isMcpToolAvailableRust(
+  toolName: string,
+  toolNames: readonly string[],
+): boolean | null {
+  if (!isStringValue(toolName) || !toolNames.every(isStringValue)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    return is_mcp_tool_name_available(toolName, JSON.stringify(toolNames));
+  } catch {
+    return null;
+  }
+}
+
+export function parseMcpToolArgumentsRust(argumentsText: string): Record<string, unknown> | null {
+  if (!isStringValue(argumentsText)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = parse_mcp_tool_arguments_json(argumentsText);
+    const parsed: unknown = JSON.parse(raw);
+    return isStringRecordValueMap(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planNativeVaultToolRequestRust(
+  argumentsText: string,
+): RustNativeVaultToolRequestPlan | null {
+  if (!isStringValue(argumentsText) || !ensureRustCore()) return null;
+
+  try {
+    const raw = plan_native_vault_tool_request_json(argumentsText);
+    const parsed: unknown = JSON.parse(raw);
+    return isNativeVaultToolRequestPlan(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planNativeVaultFilteredIndicesRust(
+  files: readonly {
+    modifiedAt: number;
+    tags: readonly string[];
+    properties: Record<string, unknown>;
+  }[],
+  filters: RustNativeVaultFilters,
+): number[] | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(
+      plan_native_vault_filtered_indices_json(JSON.stringify(files), JSON.stringify(filters)),
+    );
+    return Array.isArray(parsed) &&
+      parsed.every((index: unknown) => isNonNegativeSafeInteger(index) && index < files.length)
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planNativeVaultLexicalBatchRust(
+  request: Extract<RustNativeVaultToolRequest, { action: 'search' }>,
+  samples: readonly { path: string; content: string | null }[],
+  previous: RustNativeVaultLexicalState | null,
+): RustNativeVaultLexicalState | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(
+      plan_native_vault_lexical_batch_json(
+        JSON.stringify(request),
+        JSON.stringify(samples),
+        JSON.stringify(previous),
+      ),
+    );
+    if (
+      !isStringRecordValueMap(parsed) ||
+      !Array.isArray(parsed.streams) ||
+      !isNonNegativeSafeInteger(parsed.totalHits) ||
+      !isNonNegativeSafeInteger(parsed.scannedFiles) ||
+      !isNonNegativeSafeInteger(parsed.unreadableFiles)
+    )
+      return null;
+    const streams: RustNativeVaultLexicalCandidate[][] = [];
+    for (const stream of parsed.streams) {
+      if (
+        !Array.isArray(stream) ||
+        !stream.every(
+          (candidate: unknown): candidate is RustNativeVaultLexicalCandidate =>
+            isStringRecordValueMap(candidate) &&
+            isStringValue(candidate.path) &&
+            isStringValue(candidate.preview) &&
+            isNonNegativeSafeInteger(candidate.score) &&
+            isNonNegativeSafeInteger(candidate.startLine) &&
+            candidate.startLine > 0 &&
+            isNonNegativeSafeInteger(candidate.endLine) &&
+            candidate.endLine >= candidate.startLine,
+        )
+      )
+        return null;
+      streams.push(stream);
+    }
+    return {
+      streams,
+      totalHits: parsed.totalHits,
+      scannedFiles: parsed.scannedFiles,
+      unreadableFiles: parsed.unreadableFiles,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function planNativeVaultListRust(
+  filePaths: readonly string[],
+  pathPrefix: string,
+  cursor: number,
+  limit: number,
+): RustNativeVaultListPlan | null {
+  if (!filePaths.every(isStringValue) || !ensureRustCore()) return null;
+  try {
+    const raw = plan_native_vault_list_json(
+      JSON.stringify(filePaths),
+      pathPrefix,
+      normalizeNonNegativeInteger(cursor),
+      normalizeNonNegativeInteger(limit),
+    );
+    const parsed: unknown = JSON.parse(raw);
+    return isNativeVaultListPlan(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planNativeVaultReadRangeRust(
+  totalLines: number,
+  startLine: number,
+  endLine: number | null,
+  maxLines: number,
+): RustNativeVaultReadRangePlan | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const raw = plan_native_vault_read_range_json(
+      normalizeNonNegativeInteger(totalLines),
+      normalizeNonNegativeInteger(startLine),
+      endLine === null ? undefined : normalizeNonNegativeInteger(endLine),
+      normalizeNonNegativeInteger(maxLines),
+    );
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return isNativeVaultReadRangePlan(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planNativeVaultLinkPathsRust(
+  paths: readonly string[],
+  limit: number,
+): string[] | null {
+  if (!paths.every(isStringValue) || !ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(
+      plan_native_vault_link_paths_json(JSON.stringify(paths), normalizeNonNegativeInteger(limit)),
+    );
+    return Array.isArray(parsed) && parsed.every(isStringValue) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planNativeVaultStatsRust(
+  fileSizes: readonly number[],
+): RustNativeVaultStatsPlan | null {
+  if (!fileSizes.every(isNonNegativeSafeInteger) || !ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(plan_native_vault_stats_json(JSON.stringify(fileSizes)));
+    return isNativeVaultStatsPlan(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planNativeVaultSearchRrfRust(
+  candidates: readonly RustNativeVaultSearchRrfCandidateInput[],
+  queryCount: number,
+  limit: number,
+): RustNativeVaultSearchRrfPlan | null {
+  if (
+    !Number.isSafeInteger(queryCount) ||
+    queryCount < 1 ||
+    queryCount > 4 ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > 20 ||
+    candidates.length > queryCount * 20 ||
+    !candidates.every(
+      (candidate) =>
+        isStringValue(candidate.entryId) &&
+        candidate.entryId.length > 0 &&
+        Number.isSafeInteger(candidate.queryIndex) &&
+        candidate.queryIndex >= 0 &&
+        candidate.queryIndex < queryCount &&
+        Number.isSafeInteger(candidate.rank) &&
+        candidate.rank >= 1 &&
+        candidate.rank <= 20,
+    )
+  ) {
+    return null;
+  }
+  if (!ensureRustCore()) return null;
+  try {
+    const raw = plan_native_vault_search_rrf_json(JSON.stringify(candidates), queryCount, limit);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return isNativeVaultSearchRrfPlan(parsed, candidates.length, queryCount) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface RustResearchProviderBudgetInput {
+  maxSelectedItems: number;
+  batchSize: number;
+  maxBatches: number;
+}
+
+export interface RustResearchCandidateSelectionInput {
+  currentQuestion: string;
+  previousUserQuestions: readonly string[];
+  paths: readonly string[];
+  samples: readonly string[];
+  providerBudget?: RustResearchProviderBudgetInput;
+}
+
+export type RustResearchSelectionMode =
+  | 'term-match'
+  | 'bounded-inventory-sample'
+  | 'empty-inventory';
+
+export type RustResearchFacetKind = 'entity' | 'topic' | 'context';
+
+export interface RustResearchFacet {
+  kind: RustResearchFacetKind;
+  terms: string[];
+}
+
+export interface RustResearchProviderBudgetPlan {
+  maxSelectedItems: number;
+  batchSize: number;
+  maxBatches: number;
+  maxTransferItems: number;
+}
+
+export interface RustResearchCandidateSelectionPlan {
+  inventoryCount: number;
+  selectedIndices: number[];
+  selectionMode: RustResearchSelectionMode;
+  matchedCandidateCount: number;
+  omittedCandidateCount: number;
+  providerBatchCount: number;
+  providerBudget: RustResearchProviderBudgetPlan;
+  terms: string[];
+  facets: RustResearchFacet[];
+  planFingerprint: string;
+}
+
+export type RustResearchCoverageReasonCode =
+  | 'invalid-inventory-path'
+  | 'duplicate-inventory-path'
+  | 'inventory-total-mismatch'
+  | 'page-total-mismatch'
+  | 'pagination-gap'
+  | 'page-path-mismatch'
+  | 'duplicate-page-path'
+  | 'pagination-next-cursor-mismatch'
+  | 'pagination-incomplete'
+  | 'local-screen-incomplete'
+  | 'local-screen-filtered'
+  | 'local-selection-invalid'
+  | 'local-screen-unreadable'
+  | 'local-screen-omitted'
+  | 'provider-transfer-mismatch'
+  | 'provider-analysis-incomplete'
+  | 'provider-budget-omitted'
+  | 'provider-omitted'
+  | 'provider-failed';
+
+export interface RustResearchCoverageReceipt {
+  inventoryCount: number;
+  pagedCount: number;
+  locallyScreenedCount: number;
+  selectedEvidenceCount: number;
+  providerTransferredCount: number;
+  providerAnalyzedCount: number;
+  providerOmittedCount: number;
+  wholeVaultLocallyScreened: boolean;
+  allSelectedEvidenceAnalyzed: boolean;
+  allInventoryEvidenceAnalyzed: boolean;
+  exactNegativeAllowed: boolean;
+  reasonCodes: RustResearchCoverageReasonCode[];
+  searchScopes?: RustResearchSearchScope[];
+}
+
+export interface RustResearchSearchScope {
+  query: string;
+  path: string;
+  match: 'all' | 'any' | 'phrase';
+  complete: boolean;
+}
+
+export type RustResearchAnswerViolationCode =
+  | 'whole-read-claim-unverified'
+  | 'broad-negative-claim'
+  | 'exact-negative-coverage-incomplete';
+
+export interface RustResearchAnswerContractInput {
+  answer: string;
+  language: 'ko' | 'en';
+  receipt: RustResearchCoverageReceipt;
+}
+
+export interface RustResearchAnswerContractPlan {
+  allowed: boolean;
+  action: 'allow' | 'repair';
+  violationCodes: RustResearchAnswerViolationCode[];
+  safeCoverageText: string;
+  safeAnswer?: string;
+}
+
+export function planResearchCandidateSelectionRust(
+  input: RustResearchCandidateSelectionInput,
+): RustResearchCandidateSelectionPlan | null {
+  if (!isResearchCandidateSelectionInput(input) || !ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(
+      plan_research_candidate_selection_json(JSON.stringify(input)),
+    );
+    return isResearchCandidateSelectionPlan(parsed, input.paths.length) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function deriveNativeToolCoverageReceiptRust(
+  results: readonly string[],
+): RustResearchCoverageReceipt | null {
+  if (!results.every(isStringValue) || !ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(
+      derive_native_tool_coverage_receipt_json(JSON.stringify(results)),
+    );
+    return isResearchCoverageReceipt(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planResearchAnswerContractRust(
+  input: RustResearchAnswerContractInput,
+): RustResearchAnswerContractPlan | null {
+  if (
+    !isStringValue(input.answer) ||
+    !isResearchAnswerLanguage(input.language) ||
+    !isResearchCoverageReceipt(input.receipt) ||
+    !ensureRustCore()
+  ) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(plan_research_answer_contract_json(JSON.stringify(input)));
+    return isResearchAnswerContractPlan(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function isResearchAnswerLanguage(
+  value: unknown,
+): value is RustResearchAnswerContractInput['language'] {
+  return value === 'ko' || value === 'en';
+}
+
+function isResearchCandidateSelectionInput(input: RustResearchCandidateSelectionInput): boolean {
+  return (
+    isStringValue(input.currentQuestion) &&
+    input.previousUserQuestions.every(isStringValue) &&
+    input.paths.every((path) => isStringValue(path) && path.trim().length > 0) &&
+    input.samples.every(isStringValue) &&
+    input.paths.length === input.samples.length &&
+    (input.providerBudget === undefined || isResearchProviderBudget(input.providerBudget))
+  );
+}
+
+function isResearchProviderBudget(value: unknown): value is RustResearchProviderBudgetInput {
+  return (
+    isStringRecordValueMap(value) &&
+    isPositiveSafeInteger(value.maxSelectedItems) &&
+    isPositiveSafeInteger(value.batchSize) &&
+    isPositiveSafeInteger(value.maxBatches)
+  );
+}
+
+function isResearchCandidateSelectionPlan(
+  value: unknown,
+  inventoryCount: number,
+): value is RustResearchCandidateSelectionPlan {
+  if (!isStringRecordValueMap(value) || !isResearchProviderBudgetPlan(value.providerBudget)) {
+    return false;
+  }
+  const selectedIndices = value.selectedIndices;
+  const terms = value.terms;
+  const facets = value.facets;
+  return (
+    value.inventoryCount === inventoryCount &&
+    isUniqueBoundedIndexArray(selectedIndices, inventoryCount) &&
+    isResearchSelectionMode(value.selectionMode) &&
+    isNonNegativeSafeInteger(value.matchedCandidateCount) &&
+    isNonNegativeSafeInteger(value.omittedCandidateCount) &&
+    value.matchedCandidateCount === selectedIndices.length + value.omittedCandidateCount &&
+    selectedIndices.length <= value.providerBudget.maxTransferItems &&
+    isNonNegativeSafeInteger(value.providerBatchCount) &&
+    value.providerBatchCount <= value.providerBudget.maxBatches &&
+    Array.isArray(terms) &&
+    terms.every((term) => isStringValue(term) && term.length > 0) &&
+    Array.isArray(facets) &&
+    facets.every(isResearchFacet) &&
+    isStringValue(value.planFingerprint) &&
+    /^[0-9a-f]{8}$/u.test(value.planFingerprint)
+  );
+}
+
+function isResearchProviderBudgetPlan(value: unknown): value is RustResearchProviderBudgetPlan {
+  if (
+    !isStringRecordValueMap(value) ||
+    !isPositiveSafeInteger(value.maxSelectedItems) ||
+    !isPositiveSafeInteger(value.batchSize) ||
+    !isPositiveSafeInteger(value.maxBatches) ||
+    !isNonNegativeSafeInteger(value.maxTransferItems)
+  ) {
+    return false;
+  }
+  const batchCapacity = value.batchSize * value.maxBatches;
+  return (
+    Number.isSafeInteger(batchCapacity) &&
+    value.maxTransferItems <= value.maxSelectedItems &&
+    value.maxTransferItems <= batchCapacity
+  );
+}
+
+function isResearchSelectionMode(value: unknown): value is RustResearchSelectionMode {
+  return (
+    value === 'term-match' || value === 'bounded-inventory-sample' || value === 'empty-inventory'
+  );
+}
+
+function isResearchFacet(value: unknown): value is RustResearchFacet {
+  return (
+    isStringRecordValueMap(value) &&
+    (value.kind === 'entity' || value.kind === 'topic' || value.kind === 'context') &&
+    Array.isArray(value.terms) &&
+    value.terms.every((term) => isStringValue(term) && term.length > 0)
+  );
+}
+
+function isResearchCoverageReceipt(value: unknown): value is RustResearchCoverageReceipt {
+  if (!isStringRecordValueMap(value)) return false;
+  const reasonCodes = value.reasonCodes;
+  const searchScopes = value.searchScopes;
+  if (
+    typeof value.wholeVaultLocallyScreened !== 'boolean' ||
+    typeof value.allSelectedEvidenceAnalyzed !== 'boolean' ||
+    typeof value.allInventoryEvidenceAnalyzed !== 'boolean' ||
+    typeof value.exactNegativeAllowed !== 'boolean'
+  ) {
+    return false;
+  }
+  if (
+    searchScopes !== undefined &&
+    (!Array.isArray(searchScopes) || !searchScopes.every(isResearchSearchScope))
+  ) {
+    return false;
+  }
+  const expectedExactNegative = Array.isArray(searchScopes)
+    ? searchScopes.length > 0 &&
+      searchScopes.every((scope) => scope.complete) &&
+      value.allSelectedEvidenceAnalyzed
+    : value.wholeVaultLocallyScreened && value.allSelectedEvidenceAnalyzed;
+  const wholeVaultScopeValid =
+    !Array.isArray(searchScopes) ||
+    !value.wholeVaultLocallyScreened ||
+    searchScopes.every((scope) => scope.path.length === 0);
+  return (
+    isNonNegativeSafeInteger(value.inventoryCount) &&
+    isNonNegativeSafeInteger(value.pagedCount) &&
+    isNonNegativeSafeInteger(value.locallyScreenedCount) &&
+    isNonNegativeSafeInteger(value.selectedEvidenceCount) &&
+    isNonNegativeSafeInteger(value.providerTransferredCount) &&
+    isNonNegativeSafeInteger(value.providerAnalyzedCount) &&
+    isNonNegativeSafeInteger(value.providerOmittedCount) &&
+    value.exactNegativeAllowed === expectedExactNegative &&
+    wholeVaultScopeValid &&
+    (!value.allInventoryEvidenceAnalyzed || value.exactNegativeAllowed) &&
+    Array.isArray(reasonCodes) &&
+    reasonCodes.every(isResearchCoverageReasonCode) &&
+    new Set(reasonCodes).size === reasonCodes.length
+  );
+}
+
+function isResearchSearchScope(value: unknown): value is RustResearchSearchScope {
+  return (
+    isStringRecordValueMap(value) &&
+    isStringValue(value.query) &&
+    value.query.trim().length > 0 &&
+    isStringValue(value.path) &&
+    (value.match === 'all' || value.match === 'any' || value.match === 'phrase') &&
+    typeof value.complete === 'boolean'
+  );
+}
+
+function isResearchCoverageReasonCode(value: unknown): value is RustResearchCoverageReasonCode {
+  return (
+    value === 'invalid-inventory-path' ||
+    value === 'duplicate-inventory-path' ||
+    value === 'inventory-total-mismatch' ||
+    value === 'page-total-mismatch' ||
+    value === 'pagination-gap' ||
+    value === 'page-path-mismatch' ||
+    value === 'duplicate-page-path' ||
+    value === 'pagination-next-cursor-mismatch' ||
+    value === 'pagination-incomplete' ||
+    value === 'local-screen-incomplete' ||
+    value === 'local-screen-filtered' ||
+    value === 'local-selection-invalid' ||
+    value === 'local-screen-unreadable' ||
+    value === 'local-screen-omitted' ||
+    value === 'provider-transfer-mismatch' ||
+    value === 'provider-analysis-incomplete' ||
+    value === 'provider-budget-omitted' ||
+    value === 'provider-omitted' ||
+    value === 'provider-failed'
+  );
+}
+
+function isResearchAnswerContractPlan(value: unknown): value is RustResearchAnswerContractPlan {
+  if (!isStringRecordValueMap(value) || !Array.isArray(value.violationCodes)) return false;
+  const allowed = value.allowed;
+  const violationCodes = value.violationCodes;
+  return (
+    typeof allowed === 'boolean' &&
+    (value.action === 'allow' || value.action === 'repair') &&
+    violationCodes.every(isResearchAnswerViolationCode) &&
+    new Set(violationCodes).size === violationCodes.length &&
+    allowed === (value.action === 'allow' && violationCodes.length === 0) &&
+    isStringValue(value.safeCoverageText) &&
+    (value.safeAnswer === undefined || isStringValue(value.safeAnswer)) &&
+    value.safeCoverageText.length > 0
+  );
+}
+
+function isResearchAnswerViolationCode(value: unknown): value is RustResearchAnswerViolationCode {
+  return (
+    value === 'whole-read-claim-unverified' ||
+    value === 'broad-negative-claim' ||
+    value === 'exact-negative-coverage-incomplete'
+  );
+}
+
+function isUniqueBoundedIndexArray(value: unknown, maxExclusive: number): value is number[] {
+  return isBoundedIndexArray(value, maxExclusive) && new Set(value).size === value.length;
+}
+
+function isPositiveSafeInteger(value: unknown): value is number {
+  return isNonNegativeSafeInteger(value) && value > 0;
+}
+
+export function isWholeVaultResearchIntentRust(question: string): boolean | null {
+  if (!isStringValue(question) || !ensureRustCore()) return null;
+  try {
+    return is_whole_vault_research_intent(question);
+  } catch {
+    return null;
+  }
+}
+
+/** 파일·문서 목록·개수 의도를 모델 응답과 무관하게 결정적으로 감지합니다. */
+export function hasVaultInventoryIntentRust(question: string): boolean {
+  if (!isStringValue(question) || !ensureRustCore()) return false;
+  try {
+    return has_vault_inventory_intent(question);
+  } catch {
+    return false;
+  }
+}
+
+export function planResearchCitationIndicesRust(
+  content: string,
+  citationIds: readonly string[],
+  citationPaths: readonly string[],
+  fallbackLimit: number,
+): number[] | null {
+  if (
+    !isStringValue(content) ||
+    !citationIds.every(isStringValue) ||
+    !citationPaths.every(isStringValue) ||
+    citationPaths.length !== citationIds.length ||
+    !isNonNegativeSafeInteger(fallbackLimit) ||
+    !ensureRustCore()
+  ) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(
+      plan_research_citation_indices_json(
+        content,
+        JSON.stringify(citationIds),
+        JSON.stringify(citationPaths),
+        fallbackLimit,
+      ),
+    );
+    return Array.isArray(parsed) && parsed.every(isNonNegativeSafeInteger) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface RustToolCallSignatureInput {
+  name: string;
+  arguments: string;
+}
+
+export type RustToolCallBlockReason = 'duplicate-tool-call' | 'native-search-budget-exceeded';
+
+export interface RustToolCallBlock {
+  candidateIndex: number;
+  reason: RustToolCallBlockReason;
+}
+
+export interface RustCompatibilityToolCall {
+  name: string;
+  arguments: string;
+}
+
+export type RustAgenticToolChoice = 'auto' | 'required' | 'none';
+
+export type RustNativeEvidenceRequirement =
+  | 'content'
+  | 'inventory'
+  | 'relations'
+  | 'stats'
+  | 'unknown';
+
+export type RustAgenticNextAction =
+  | 'use-tool'
+  | 'verify-source'
+  | 'broaden-search'
+  | 'repair-tool'
+  | 'answer';
+
+export interface RustAgenticToolCallSnapshot {
+  name: string;
+  status: 'success' | 'error';
+  arguments: string;
+  result?: string;
+  serverName?: string;
+}
+
+export interface RustEvidenceCollectionPlan {
+  done: boolean;
+  reason: string;
+  nextCall: { name: string; arguments: string } | null;
+  verifiedSources: number;
+  contextReads: number;
+  searchProbes: number;
+  maxCalls: number;
+  reviewRequest: string | null;
+  coverage: 'unreviewed' | 'supported' | 'incomplete' | 'invalid-review';
+  unresolved: string[];
+}
+
+export function renderIndexedReviewAnswerRust(
+  sourceIds: readonly string[],
+  response: string,
+): string | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const value: unknown = JSON.parse(
+      render_indexed_review_answer_json(JSON.stringify(sourceIds), response),
+    );
+    return isStringRecordValueMap(value) && isStringValue(value.content) ? value.content : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 생성된 glue가 아직 노출하지 않은 문자열 export를 안전하게 탐색합니다.
+ * build 후 glue가 갱신되면 같은 시그니처로 자동 활성화되며 TS 계산으로 대체하지 않습니다.
+ */
+function resolveRustStringExport(name: string): ((input: string) => string) | null {
+  const candidate: unknown = (coreWasmGenerated as unknown as Record<string, unknown>)[name];
+  return typeof candidate === 'function' ? (candidate as (input: string) => string) : null;
+}
+
+function resolveRustBinaryStringExport(
+  name: string,
+): ((first: string, second: string) => string) | null {
+  const candidate: unknown = (coreWasmGenerated as unknown as Record<string, unknown>)[name];
+  return typeof candidate === 'function'
+    ? (candidate as (first: string, second: string) => string)
+    : null;
+}
+
+export interface RustIndexedSearchQueryInput {
+  question: string;
+  scoringQuestion?: string;
+  scopes?: readonly string[];
+}
+
+export interface RustIndexedSearchFacet {
+  /** Optional request-local complete language equivalents. Never derived from index ngrams. */
+  identities?: readonly (readonly string[])[];
+  id: string;
+  kind: 'question' | 'subject';
+  query: string;
+  queryIndex: number;
+  terms: readonly string[];
+}
+
+/** 검색 facet 계획입니다. failedFacetIds는 TS 수집 계층이 실행 결과를 덧붙입니다. */
+export interface IndexedSearchPlan {
+  mode: 'single' | 'comparison';
+  facets: readonly RustIndexedSearchFacet[];
+  failedFacetIds?: readonly string[];
+}export interface RustIndexedReviewEvidenceInput {
+  sourceId: string;
+  path: string;
+  quote: string;
+  queryIndexes?: readonly number[];
+}
+
+export interface RustIndexedReviewAnswerPlanInput {
+  searchPlan: IndexedSearchPlan;
+  evidence: readonly RustIndexedReviewEvidenceInput[];
+}
+
+export interface RustIndexedReviewAnswerFacet {
+  id: string;
+  kind: string;
+  label: string;
+  status: 'supported' | 'missing';
+  sourceIds: readonly string[];
+}
+
+export interface RustIndexedReviewAnswerPlan {
+  mode: 'single' | 'comparison';
+  facets: readonly RustIndexedReviewAnswerFacet[];
+  requiredFacetIds: readonly string[];
+  missingFacetIds: readonly string[];
+  synthesisRequired: boolean;
+}
+
+export interface RustIndexedReviewAnswerValidationInput {
+  sourceIds: readonly string[];
+  answerPlan: RustIndexedReviewAnswerPlan;
+  response: string;
+}
+
+export type RustIndexedReviewAnswerFailureReason =
+  | 'invalid-format'
+  | 'unknown-facet'
+  | 'unavailable-facet'
+  | 'facet-source-mismatch'
+  | 'missing-facet'
+  | 'missing-synthesis';
+
+export type RustIndexedReviewAnswerFormatIssue =
+  | 'invalid-json'
+  | 'invalid-paragraphs'
+  | 'invalid-text'
+  | 'invalid-sources'
+  | 'unknown-source'
+  | 'invalid-covers';
+
+export type RustIndexedReviewAnswerValidation =
+  | { valid: true; content: string }
+  | {
+      valid: false;
+      reason: RustIndexedReviewAnswerFailureReason;
+      missingFacetIds: readonly string[];
+      formatIssue?: RustIndexedReviewAnswerFormatIssue;
+      fieldIssue?: string;
+    };
+
+export interface RustIndexedEvidenceDocument {
+  path: string;
+  text: string;
+  title?: string;
+  headings?: readonly string[];
+  revision?: string;
+  indexed?: boolean;
+  reviewState?: 'reviewed' | 'unreviewed';
+  startLine?: number;
+  tags?: readonly string[];
+  aliases?: readonly string[];
+  modifiedAt?: number;
+}
+
+export interface RustIndexedEvidenceCandidate {
+  path: string;
+  source: string;
+  rank: number;
+  score?: number;
+  startLine?: number;
+  endLine?: number;
+  queryIndex?: number;
+}
+
+/** 후속 계획의 의도와 질의는 엔진이 파싱하며 legacy 배열도 읽습니다. */
+export function planIndexedFollowupRust(question: string, response: string): { variants: string[]; enumerate: boolean } | null {
+  if (!ensureRustCore()) return null;
+  const run = resolveRustStringExport('plan_indexed_followup_json');
+  if (!run) return null;
+  try {
+    const value: unknown = JSON.parse(run(JSON.stringify({ question, response })));
+    return isStringRecordValueMap(value) && Array.isArray(value.variants) &&
+      value.variants.every(isStringValue) && typeof value.enumerate === 'boolean'
+      ? { variants: value.variants, enumerate: value.enumerate } : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface RustIndexedDiscoveryInput {
+  candidates: readonly RustIndexedEvidenceCandidate[];
+  originalPaths: readonly string[];
+  originalScopes: readonly string[];
+  allowedPaths: readonly string[];
+  reviewedPaths: readonly string[];
+  selectedPaths: readonly string[];
+  failedPaths: readonly string[];
+  scopes: readonly string[];
+  offset: number;
+  limit: number;
+}
+
+/** 최초 색인 범위와 현재 허용 범위만 적용하며 이전 질의 후보로 자르지 않습니다. */
+export function scopeIndexedDiscoveryRust(
+  input: Pick<RustIndexedDiscoveryInput, 'originalPaths' | 'originalScopes' | 'allowedPaths' | 'scopes'>,
+): string[] | null {
+  if (!ensureRustCore()) return null;
+  const run = resolveRustStringExport('scope_indexed_discovery_json');
+  if (!run) return null;
+  try {
+    const value: unknown = JSON.parse(run(JSON.stringify(input)));
+    return Array.isArray(value) && value.every(isStringValue) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface RustIndexedDiscoverySummary {
+  basis: 'collected-candidates';
+  candidateRecords: number;
+  discoveredDocuments: number;
+  indexedReviewedDocuments: number;
+  selectedSourceDocuments: number;
+  failedSourceDocuments: number;
+  unreviewedDocuments: number;
+}
+
+export interface RustIndexedDiscoveryItem extends RustIndexedEvidenceCandidate {
+  state: 'unreviewed' | 'indexed-reviewed' | 'source-selected' | 'source-failed';
+  verification: 'unverified';
+}
+
+export interface RustIndexedDiscoveryPage {
+  summary: RustIndexedDiscoverySummary;
+  items: readonly RustIndexedDiscoveryItem[];
+  nextOffset: number | null;
+}
+
+/** 조사 단서는 원문 근거가 아니며 페이지마다 현재 허용 범위를 다시 적용합니다. */
+export function pageIndexedDiscoveryRust(
+  input: RustIndexedDiscoveryInput,
+): RustIndexedDiscoveryPage | null {
+  if (!ensureRustCore()) return null;
+  const run = resolveRustStringExport('page_indexed_discovery_json');
+  if (!run) return null;
+  try {
+    const value: unknown = JSON.parse(run(JSON.stringify(input)));
+    if (!isStringRecordValueMap(value) || !isStringRecordValueMap(value.summary)) return null;
+    const summary = value.summary;
+    if (
+      summary.basis !== 'collected-candidates' ||
+      !isNonNegativeSafeInteger(summary.candidateRecords) ||
+      !isNonNegativeSafeInteger(summary.discoveredDocuments) ||
+      !isNonNegativeSafeInteger(summary.indexedReviewedDocuments) ||
+      !isNonNegativeSafeInteger(summary.selectedSourceDocuments) ||
+      !isNonNegativeSafeInteger(summary.failedSourceDocuments) ||
+      !isNonNegativeSafeInteger(summary.unreviewedDocuments) ||
+      !(value.nextOffset === null || isNonNegativeSafeInteger(value.nextOffset)) ||
+      !Array.isArray(value.items)
+    ) return null;
+    const items: RustIndexedDiscoveryItem[] = [];
+    for (const row of value.items) {
+      if (
+        !isStringRecordValueMap(row) || !isStringValue(row.path) ||
+        !isStringValue(row.source) || !isNonNegativeSafeInteger(row.rank) || row.rank === 0 ||
+        typeof row.score !== 'number' || !Number.isFinite(row.score) ||
+        !['bm25', 'lexical', 'vector', 'ann', 'structural'].includes(row.source) ||
+        !(row.startLine === undefined || isNonNegativeSafeInteger(row.startLine)) ||
+        !(row.endLine === undefined || isNonNegativeSafeInteger(row.endLine)) ||
+        !(row.queryIndex === undefined || isIndexedQueryIndex(row.queryIndex)) ||
+        row.verification !== 'unverified' ||
+        (row.state !== 'unreviewed' && row.state !== 'indexed-reviewed' &&
+          row.state !== 'source-selected' && row.state !== 'source-failed')
+      ) return null;
+      items.push({ path: row.path, source: row.source, rank: row.rank, score: row.score,
+        startLine: row.startLine, endLine: row.endLine, queryIndex: row.queryIndex,
+        state: row.state, verification: row.verification });
+    }
+    return {
+      summary: { basis: summary.basis, candidateRecords: summary.candidateRecords,
+        discoveredDocuments: summary.discoveredDocuments,
+        indexedReviewedDocuments: summary.indexedReviewedDocuments,
+        selectedSourceDocuments: summary.selectedSourceDocuments,
+        failedSourceDocuments: summary.failedSourceDocuments,
+        unreviewedDocuments: summary.unreviewedDocuments },
+      items, nextOffset: value.nextOffset,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface RustIndexedEvidenceInventory {
+  indexedCount: number;
+  unreviewedCount: number;
+  notIndexedCount: number;
+}
+
+export interface RustIndexedEvidenceFilters {
+  pathPrefixes?: readonly string[];
+  extensions?: readonly string[];
+  tags?: readonly string[];
+  modifiedAfter?: number;
+}
+
+export interface RustIndexedEvidenceBudget {
+  maxDocuments?: number;
+  maxPassages?: number;
+  maxChars?: number;
+}
+
+export interface RustIndexedEvidenceInput {
+  question: string;
+  /** 후보 수집에 사용한 교차 언어 검색 힌트입니다. 직접 인용 구문으로 취급하지 않습니다. */
+  queryVariants?: readonly string[];
+  /** 독립 후속 질의의 대표 구절을 공유 예산 안에서 각각 보존합니다. */
+  queryFacets?: readonly string[];
+  documents: readonly RustIndexedEvidenceDocument[];
+  scopes?: readonly string[];
+  filters?: RustIndexedEvidenceFilters;
+  budget?: RustIndexedEvidenceBudget;
+  candidates?: readonly RustIndexedEvidenceCandidate[];
+  inventory?: RustIndexedEvidenceInventory;
+}
+
+export interface RustIndexedEvidenceToken {
+  text: string;
+  position: number;
+  field: string;
+  kind: string;
+  negated: boolean;
+  phraseIndex: number | null;
+}
+
+export interface RustIndexedEvidencePhrase {
+  tokens: readonly string[];
+  negated: boolean;
+  field: string;
+}
+
+export interface RustIndexedEvidencePassage {
+  sourceId: string;
+  path: string;
+  revision: string | null;
+  /** 현재 원문과 색인 입력의 동일성을 확인하는 선택적 파일 해시입니다. */
+  contentHash?: string;
+  startLine: number;
+  endLine: number;
+  quote: string;
+  contextBefore: string;
+  contextAfter: string;
+  score: number;
+  rank: number;
+  signal: string;
+  phraseMatches: number;
+  proximityScore: number;
+  fieldScore: number;
+  exactSignals: readonly string[];
+  fieldMatches?: readonly string[];
+  /** 비교 검색 후보를 만든 query index입니다. parser가 legacy 출력을 빈 배열로 보완합니다. */
+  queryIndexes?: readonly number[];
+  /** 독립 질의가 다른 질의 점수와 합치기 전에 최상위로 지목한 귀속입니다. */
+  preferredQueryIndexes?: readonly number[];
+  /** 순차 병합에서 다시 계산하지 않을 원래 배치의 순위와 점수 비율입니다. */
+  mergeRanking?: { rank: number; scoreRatio: number };
+  negatedNearby: boolean;
+  highlights: readonly { start: number; end: number }[];
+  duplicateOf: string | null;
+}
+
+export interface RustIndexedEvidenceDroppedDocuments {
+  budget: number;
+  belowThreshold: number;
+  filtered: number;
+}
+
+export interface RustIndexedEvidenceDiagnostics {
+  candidateDepth: number;
+  candidateDocuments: number;
+  candidateChunks: number;
+  selectedDocuments: number;
+  selectedChunks: number;
+  truncated: boolean;
+  droppedDocuments: RustIndexedEvidenceDroppedDocuments;
+  unmatchedTerms: readonly string[];
+  missingCandidatePaths: number;
+  zeroHitReason: string | null;
+}
+export interface RustIndexedEvidenceCoverage {
+  status: 'supported' | 'incomplete' | 'budget-exhausted';
+  reviewedDocuments: number;
+  unreviewedDocuments: number;
+  notIndexedDocuments: number;
+}
+
+export interface RustIndexedEvidencePlanBudget {
+  maxDocuments: number;
+  maxPassages: number;
+  maxChars: number;
+  usedChars: number;
+}
+
+/** LLM 없이 선택한 원문 구절·출처·진단 계획입니다. */
+export interface RustIndexedEvidencePlan {
+  queryTokens: readonly RustIndexedEvidenceToken[];
+  phrases: readonly RustIndexedEvidencePhrase[];
+  evidence: readonly RustIndexedEvidencePassage[];
+  order: readonly string[];
+  diagnostics: RustIndexedEvidenceDiagnostics;
+  coverage: RustIndexedEvidenceCoverage;
+  budget: RustIndexedEvidencePlanBudget;
+}
+
+export interface RustIndexedEvidenceRef {
+  sourceId: string;
+  path: string;
+  quote: string;
+  revision?: string;
+  startLine?: number;
+  endLine?: number;
+}
+
+export interface RustIndexedEvidenceVerificationDocument {
+  path: string;
+  text: string;
+  /** 문서 원문의 첫 줄에 대응하는 1 기반 절대 행입니다. */
+  startLine?: number;
+  revision?: string;
+  indexed?: boolean;
+  reviewState?: 'reviewed' | 'unreviewed';
+  scopes?: readonly string[];
+}
+
+export interface RustIndexedEvidenceVerificationInput {
+  evidence: readonly RustIndexedEvidenceRef[];
+  documents: readonly RustIndexedEvidenceVerificationDocument[];
+  scopes?: readonly string[];
+}
+
+export type RustIndexedEvidenceStatusName =
+  | 'verified'
+  | 'quote-missing'
+  | 'position-mismatch'
+  | 'revision-mismatch'
+  | 'revision-unknown'
+  | 'out-of-scope'
+  | 'unreviewed'
+  | 'not-indexed';
+
+export interface RustIndexedEvidenceStatus {
+  relocation?: { startLine: number; endLine: number; revision: string };
+  sourceId: string;
+  path: string;
+  status: RustIndexedEvidenceStatusName;
+  exists: boolean;
+  lineMatches: boolean | null;
+  offsetMatches: boolean | null;
+  revisionState: 'match' | 'mismatch' | 'unknown';
+  scopeState: 'in-scope' | 'out-of-scope' | 'unknown';
+  reviewState: 'reviewed' | 'unreviewed' | 'not-indexed';
+  duplicateOf: string | null;
+}
+
+/** 채택 구절의 원문 존재·위치·리비전·스코프·검토 상태 검증 결과입니다. */
+export interface RustIndexedEvidenceVerification {
+  statuses: readonly RustIndexedEvidenceStatus[];
+}
+
+const MAX_INDEXED_QUERY_INDEX = 3;
+
+function isIndexedQueryIndex(value: unknown): value is number {
+  return isNonNegativeSafeInteger(value) && value <= MAX_INDEXED_QUERY_INDEX;
+}
+
+function readIndexedQueryIndexes(value: unknown): number[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || !value.every(isIndexedQueryIndex)) return null;
+  return [...value];
+}
+
+function readStringArray(value: unknown): string[] | null {
+  if (!Array.isArray(value) || !value.every(isStringValue)) return null;
+  return [...value];
+}
+
+function readIndexedSearchFacet(value: unknown): RustIndexedSearchFacet | null {
+  if (!isStringRecordValueMap(value)) return null;
+  const terms = readStringArray(value.terms);
+  if (
+    !isStringValue(value.id) ||
+    (value.kind !== 'question' && value.kind !== 'subject') ||
+    !isStringValue(value.query) ||
+    !isIndexedQueryIndex(value.queryIndex) ||
+    !terms
+  )
+    return null;
+  return {
+    id: value.id,
+    kind: value.kind,
+    query: value.query,
+    queryIndex: value.queryIndex,
+    terms,
+  };
+}
+
+function readIndexedSearchPlan(value: unknown): IndexedSearchPlan | null {
+  if (!isStringRecordValueMap(value) || !Array.isArray(value.facets)) return null;
+  if (value.mode !== 'single' && value.mode !== 'comparison') return null;
+  if (value.facets.length > 3) return null;
+  const facets: RustIndexedSearchFacet[] = [];
+  for (const row of value.facets) {
+    const facet = readIndexedSearchFacet(row);
+    if (!facet) return null;
+    facets.push(facet);
+  }
+  return { mode: value.mode, facets };
+}
+
+function readIndexedReviewAnswerFacet(value: unknown): RustIndexedReviewAnswerFacet | null {
+  if (!isStringRecordValueMap(value)) return null;
+  const sourceIds = readStringArray(value.sourceIds);
+  if (
+    !isStringValue(value.id) ||
+    !isStringValue(value.kind) ||
+    !isStringValue(value.label) ||
+    (value.status !== 'supported' && value.status !== 'missing') ||
+    !sourceIds
+  )
+    return null;
+  return {
+    id: value.id,
+    kind: value.kind,
+    label: value.label,
+    status: value.status,
+    sourceIds,
+  };
+}
+
+function readIndexedReviewAnswerPlan(value: unknown): RustIndexedReviewAnswerPlan | null {
+  if (!isStringRecordValueMap(value) || !Array.isArray(value.facets)) return null;
+  if (value.mode !== 'single' && value.mode !== 'comparison') return null;
+  const requiredFacetIds = readStringArray(value.requiredFacetIds);
+  const missingFacetIds = readStringArray(value.missingFacetIds);
+  if (!requiredFacetIds || !missingFacetIds || typeof value.synthesisRequired !== 'boolean') {
+    return null;
+  }
+  const facets: RustIndexedReviewAnswerFacet[] = [];
+  for (const row of value.facets) {
+    const facet = readIndexedReviewAnswerFacet(row);
+    if (!facet) return null;
+    facets.push(facet);
+  }
+  return {
+    mode: value.mode,
+    facets,
+    requiredFacetIds,
+    missingFacetIds,
+    synthesisRequired: value.synthesisRequired,
+  };
+}
+
+function readIndexedReviewAnswerValidation(
+  value: unknown,
+): RustIndexedReviewAnswerValidation | null {
+  if (!isStringRecordValueMap(value) || typeof value.valid !== 'boolean') return null;
+  if (value.valid) {
+    return isStringValue(value.content) ? { valid: true, content: value.content } : null;
+  }
+  const reasons: readonly RustIndexedReviewAnswerFailureReason[] = [
+    'invalid-format',
+    'unknown-facet',
+    'unavailable-facet',
+    'facet-source-mismatch',
+    'missing-facet',
+    'missing-synthesis',
+  ];
+  const missingFacetIds = readStringArray(value.missingFacetIds);
+  if (!reasons.includes(value.reason as RustIndexedReviewAnswerFailureReason) || !missingFacetIds) {
+    return null;
+  }
+  const formatIssues: readonly RustIndexedReviewAnswerFormatIssue[] = [
+    'invalid-json',
+    'invalid-paragraphs',
+    'invalid-text',
+    'invalid-sources',
+    'unknown-source',
+    'invalid-covers',
+  ];
+  const formatIssue = value.formatIssue as RustIndexedReviewAnswerFormatIssue | undefined;
+  if (
+    formatIssue !== undefined &&
+    (value.reason !== 'invalid-format' || !formatIssues.includes(formatIssue))
+  ) {
+    return null;
+  }
+  return {
+    valid: false,
+    reason: value.reason as RustIndexedReviewAnswerFailureReason,
+    missingFacetIds,
+    ...(formatIssue === undefined ? {} : { formatIssue }),
+    ...(formatIssue && typeof value.fieldIssue === 'string' &&
+      ['empty-array', 'too-many-items', 'expected-array', 'required-array', 'expected-string', 'citation-marker', 'duplicate-id'].includes(value.fieldIssue)
+      ? { fieldIssue: value.fieldIssue } : {}),
+  };
+}
+
+function readIndexedEvidenceToken(value: unknown): RustIndexedEvidenceToken | null {
+  if (!isStringRecordValueMap(value)) return null;
+  if (
+    !isStringValue(value.text) ||
+    !isNonNegativeSafeInteger(value.position) ||
+    !isStringValue(value.field) ||
+    !isStringValue(value.kind) ||
+    typeof value.negated !== 'boolean' ||
+    !(value.phraseIndex === null || isNonNegativeSafeInteger(value.phraseIndex))
+  )
+    return null;
+  return {
+    text: value.text,
+    position: value.position,
+    field: value.field,
+    kind: value.kind,
+    negated: value.negated,
+    phraseIndex: value.phraseIndex,
+  };
+}
+
+function readIndexedEvidencePhrase(value: unknown): RustIndexedEvidencePhrase | null {
+  if (!isStringRecordValueMap(value)) return null;
+  if (!Array.isArray(value.tokens) || !value.tokens.every(isStringValue)) return null;
+  if (typeof value.negated !== 'boolean' || !isStringValue(value.field)) return null;
+  return { tokens: value.tokens, negated: value.negated, field: value.field };
+}
+
+/** evidence highlight 구간을 검증해 복사합니다. */
+function readEvidenceHighlights(value: unknown): readonly { start: number; end: number }[] | null {
+  if (!Array.isArray(value)) return null;
+  const highlights: { start: number; end: number }[] = [];
+  for (const row of value) {
+    if (
+      !isStringRecordValueMap(row) ||
+      !isNonNegativeSafeInteger(row.start) ||
+      !isNonNegativeSafeInteger(row.end) ||
+      row.end < row.start
+    )
+      return null;
+    highlights.push({ start: row.start, end: row.end });
+  }
+  return highlights;
+}
+
+function readIndexedEvidencePassage(value: unknown): RustIndexedEvidencePassage | null {
+  if (!isStringRecordValueMap(value)) return null;
+  const queryIndexes = readIndexedQueryIndexes(value.queryIndexes);
+  const preferredQueryIndexes = readIndexedQueryIndexes(value.preferredQueryIndexes);
+  const ranking = value.mergeRanking;
+  let mergeRanking: RustIndexedEvidencePassage['mergeRanking'];
+  if (ranking !== undefined) {
+    if (
+      !isStringRecordValueMap(ranking) ||
+      !isNonNegativeSafeInteger(ranking.rank) ||
+      ranking.rank < 1 ||
+      typeof ranking.scoreRatio !== 'number' ||
+      !Number.isFinite(ranking.scoreRatio) ||
+      ranking.scoreRatio < 0 ||
+      ranking.scoreRatio > 1
+    ) return null;
+    mergeRanking = { rank: ranking.rank, scoreRatio: ranking.scoreRatio };
+  }
+  if (
+    !preferredQueryIndexes ||
+    !preferredQueryIndexes.every((index) => queryIndexes?.includes(index)) ||
+    !isStringValue(value.sourceId) ||
+    !isStringValue(value.path) ||
+    !(value.revision === null || isStringValue(value.revision)) ||
+    !isNonNegativeSafeInteger(value.startLine) ||
+    value.startLine < 1 ||
+    !isNonNegativeSafeInteger(value.endLine) ||
+    value.endLine < value.startLine ||
+    !isStringValue(value.quote) ||
+    !isStringValue(value.contextBefore) ||
+    !isStringValue(value.contextAfter) ||
+    typeof value.score !== 'number' ||
+    !Number.isFinite(value.score) ||
+    value.score < 0 ||
+    !isNonNegativeSafeInteger(value.rank) ||
+    value.rank < 1 ||
+    !isStringValue(value.signal) ||
+    !isNonNegativeSafeInteger(value.phraseMatches) ||
+    typeof value.proximityScore !== 'number' ||
+    !Number.isFinite(value.proximityScore) ||
+    typeof value.fieldScore !== 'number' ||
+    !Number.isFinite(value.fieldScore) ||
+    !Array.isArray(value.exactSignals) ||
+    !value.exactSignals.every(isStringValue) ||
+    typeof value.negatedNearby !== 'boolean' ||
+    !readEvidenceHighlights(value.highlights) ||
+    !(value.duplicateOf === null || isStringValue(value.duplicateOf)) ||
+    !queryIndexes
+  )
+    return null;
+  return {
+    sourceId: value.sourceId,
+    path: value.path,
+    revision: value.revision,
+    startLine: value.startLine,
+    endLine: value.endLine,
+    quote: value.quote,
+    contextBefore: value.contextBefore,
+    contextAfter: value.contextAfter,
+    score: value.score,
+    rank: value.rank,
+    signal: value.signal,
+    phraseMatches: value.phraseMatches,
+    proximityScore: value.proximityScore,
+    fieldScore: value.fieldScore,
+    fieldMatches: Array.isArray(value.fieldMatches) && value.fieldMatches.every(isStringValue) ? value.fieldMatches : [],
+    queryIndexes,
+    preferredQueryIndexes,
+    ...(mergeRanking === undefined ? {} : { mergeRanking }),
+    exactSignals: value.exactSignals,
+    negatedNearby: value.negatedNearby,
+    duplicateOf: value.duplicateOf,
+    highlights: readEvidenceHighlights(value.highlights) ?? [],
+  };
+}
+
+function readIndexedEvidencePlan(value: unknown): RustIndexedEvidencePlan | null {
+  if (!isStringRecordValueMap(value)) return null;
+  if (!Array.isArray(value.queryTokens) || !Array.isArray(value.phrases)) return null;
+  if (!Array.isArray(value.evidence) || !Array.isArray(value.order)) return null;
+  if (!isStringRecordValueMap(value.diagnostics)) return null;
+  if (!isStringRecordValueMap(value.coverage) || !isStringRecordValueMap(value.budget)) return null;
+  const queryTokens: RustIndexedEvidenceToken[] = [];
+  for (const row of value.queryTokens) {
+    const token = readIndexedEvidenceToken(row);
+    if (!token) return null;
+    queryTokens.push(token);
+  }
+  const phrases: RustIndexedEvidencePhrase[] = [];
+  for (const row of value.phrases) {
+    const phrase = readIndexedEvidencePhrase(row);
+    if (!phrase) return null;
+    phrases.push(phrase);
+  }
+  const evidence: RustIndexedEvidencePassage[] = [];
+  for (const row of value.evidence) {
+    const passage = readIndexedEvidencePassage(row);
+    if (!passage) return null;
+    evidence.push(passage);
+  }
+  if (!value.order.every(isStringValue)) return null;
+  const dropped = value.diagnostics.droppedDocuments;
+  if (
+    !isStringRecordValueMap(dropped) ||
+    !isNonNegativeSafeInteger(dropped.budget) ||
+    !isNonNegativeSafeInteger(dropped.belowThreshold) ||
+    !isNonNegativeSafeInteger(dropped.filtered)
+  )
+    return null;
+  if (
+    !isNonNegativeSafeInteger(value.diagnostics.candidateDepth) ||
+    !isNonNegativeSafeInteger(value.diagnostics.candidateChunks) ||
+    !isNonNegativeSafeInteger(value.diagnostics.selectedChunks) ||
+    !isNonNegativeSafeInteger(value.diagnostics.missingCandidatePaths) ||
+    !isNonNegativeSafeInteger(value.diagnostics.candidateDocuments) ||
+    !isNonNegativeSafeInteger(value.diagnostics.selectedDocuments) ||
+    typeof value.diagnostics.truncated !== 'boolean' ||
+    !Array.isArray(value.diagnostics.unmatchedTerms) ||
+    !value.diagnostics.unmatchedTerms.every(isStringValue) ||
+    !(value.diagnostics.zeroHitReason === null || isStringValue(value.diagnostics.zeroHitReason))
+  )
+    return null;
+  if (
+    !['supported', 'incomplete', 'budget-exhausted'].includes(String(value.coverage.status)) ||
+    !isNonNegativeSafeInteger(value.coverage.reviewedDocuments) ||
+    !isNonNegativeSafeInteger(value.coverage.unreviewedDocuments) ||
+    !isNonNegativeSafeInteger(value.coverage.notIndexedDocuments)
+  )
+    return null;
+  if (
+    !isNonNegativeSafeInteger(value.budget.maxDocuments) ||
+    !isNonNegativeSafeInteger(value.budget.maxPassages) ||
+    !isNonNegativeSafeInteger(value.budget.maxChars) ||
+    !isNonNegativeSafeInteger(value.budget.usedChars)
+  )
+    return null;
+  return {
+    queryTokens,
+    phrases,
+    evidence,
+    order: value.order,
+    diagnostics: {
+      candidateDepth: value.diagnostics.candidateDepth,
+      candidateDocuments: value.diagnostics.candidateDocuments,
+      selectedDocuments: value.diagnostics.selectedDocuments,
+      candidateChunks: value.diagnostics.candidateChunks,
+      selectedChunks: value.diagnostics.selectedChunks,
+      missingCandidatePaths: value.diagnostics.missingCandidatePaths,
+      truncated: value.diagnostics.truncated,
+      droppedDocuments: {
+        budget: dropped.budget,
+        belowThreshold: dropped.belowThreshold,
+        filtered: dropped.filtered,
+      },
+      unmatchedTerms: value.diagnostics.unmatchedTerms,
+      zeroHitReason: value.diagnostics.zeroHitReason,
+    },
+    coverage: {
+      status: value.coverage.status as RustIndexedEvidenceCoverage['status'],
+      reviewedDocuments: value.coverage.reviewedDocuments,
+      unreviewedDocuments: value.coverage.unreviewedDocuments,
+      notIndexedDocuments: value.coverage.notIndexedDocuments,
+    },
+    budget: {
+      maxDocuments: value.budget.maxDocuments,
+      maxPassages: value.budget.maxPassages,
+      maxChars: value.budget.maxChars,
+      usedChars: value.budget.usedChars,
+    },
+  };
+}
+
+function readIndexedEvidenceStatus(value: unknown): RustIndexedEvidenceStatus | null {
+  if (!isStringRecordValueMap(value)) return null;
+  const relocation = value.relocation;
+  if (
+    relocation != null &&
+    (!isStringRecordValueMap(relocation) ||
+      !isNonNegativeSafeInteger(relocation.startLine) ||
+      relocation.startLine < 1 ||
+      !isNonNegativeSafeInteger(relocation.endLine) ||
+      relocation.endLine < relocation.startLine ||
+      !isStringValue(relocation.revision))
+  )
+    return null;
+  const statuses: readonly string[] = [
+    'verified',
+    'quote-missing',
+    'position-mismatch',
+    'revision-mismatch',
+    'revision-unknown',
+    'out-of-scope',
+    'unreviewed',
+    'not-indexed',
+  ];
+  if (
+    !isStringValue(value.sourceId) ||
+    !isStringValue(value.path) ||
+    !statuses.includes(String(value.status)) ||
+    typeof value.exists !== 'boolean' ||
+    !(value.lineMatches === null || typeof value.lineMatches === 'boolean') ||
+    !(value.offsetMatches === null || typeof value.offsetMatches === 'boolean') ||
+    !['match', 'mismatch', 'unknown'].includes(String(value.revisionState)) ||
+    !['in-scope', 'out-of-scope', 'unknown'].includes(String(value.scopeState)) ||
+    !['reviewed', 'unreviewed', 'not-indexed'].includes(String(value.reviewState)) ||
+    !(value.duplicateOf === null || isStringValue(value.duplicateOf))
+  )
+    return null;
+  return {
+    sourceId: value.sourceId,
+    path: value.path,
+    status: value.status as RustIndexedEvidenceStatusName,
+    ...(isStringRecordValueMap(relocation)
+      ? {
+          relocation: {
+            startLine: relocation.startLine as number,
+            endLine: relocation.endLine as number,
+            revision: relocation.revision as string,
+          },
+        }
+      : {}),
+    exists: value.exists,
+    lineMatches: value.lineMatches,
+    offsetMatches: value.offsetMatches,
+    revisionState: value.revisionState as RustIndexedEvidenceStatus['revisionState'],
+    scopeState: value.scopeState as RustIndexedEvidenceStatus['scopeState'],
+    reviewState: value.reviewState as RustIndexedEvidenceStatus['reviewState'],
+    duplicateOf: value.duplicateOf,
+  };
+}
+
+function readIndexedEvidenceVerification(value: unknown): RustIndexedEvidenceVerification | null {
+  if (!isStringRecordValueMap(value) || !Array.isArray(value.statuses)) return null;
+  const statuses: RustIndexedEvidenceStatus[] = [];
+  for (const row of value.statuses) {
+    const status = readIndexedEvidenceStatus(row);
+    if (!status) return null;
+    statuses.push(status);
+  }
+  return { statuses };
+}
+
+/** 원 질문을 단일 검색 또는 비교 facet 검색 계획으로 계산합니다. */
+export function planIndexedSearchQueriesRust(
+  input: RustIndexedSearchQueryInput,
+): IndexedSearchPlan | null {
+  if (!ensureRustCore()) return null;
+  const run = resolveRustStringExport('plan_indexed_search_queries_json');
+  if (!run) return null;
+  try {
+    return readIndexedSearchPlan(JSON.parse(run(JSON.stringify(input))));
+  } catch {
+    return null;
+  }
+}
+
+export interface RustQueryExpansionFacet {
+  id: string;
+  terms: readonly string[];
+}
+
+/**
+ * 모델이 제안한 facet별 질의 확장 JSON을 Rust 경계에서 검증·상한 적용합니다.
+ * export/엔진이 없으면 undefined, 응답이 잘못되면 null을 돌려 호출자가 폴백을 구분합니다.
+ */
+export function planQueryExpansionRust(
+  facetIds: readonly string[],
+  response: string,
+): RustQueryExpansionFacet[] | null | undefined {
+  if (!facetIds.every((id) => typeof id === 'string') || typeof response !== 'string') return null;
+  if (!ensureRustCore()) return undefined;
+  const run = resolveRustBinaryStringExport('plan_query_expansion_json');
+  if (!run) return undefined;
+  try {
+    const raw = run(JSON.stringify([...facetIds]), response);
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const facets = (parsed as { facets?: unknown }).facets;
+    if (!Array.isArray(facets)) return null;
+    const allowed = new Set(facetIds);
+    const result: RustQueryExpansionFacet[] = [];
+    for (const entry of facets as unknown[]) {
+      if (!entry || typeof entry !== 'object') return null;
+      const facet = entry as { id?: unknown; terms?: unknown };
+      if (typeof facet.id !== 'string' || !allowed.has(facet.id)) return null;
+      if (!Array.isArray(facet.terms) || !facet.terms.every((term) => typeof term === 'string')) {
+        return null;
+      }
+      result.push({ id: facet.id, terms: facet.terms });
+    }
+    return result.length > 0 ? result : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 검색 facet과 근거 귀속으로 답변 facet 상태·필수 종합 여부를 계산합니다. */
+export function planIndexedReviewAnswerPlanRust(
+  input: RustIndexedReviewAnswerPlanInput,
+): RustIndexedReviewAnswerPlan | null {
+  if (!ensureRustCore()) return null;
+  if (
+    !input.evidence.every(
+      (evidence) =>
+        evidence.queryIndexes === undefined || evidence.queryIndexes.every(isIndexedQueryIndex),
+    )
+  )
+    return null;
+  const run = resolveRustStringExport('plan_indexed_review_answer_plan_json');
+  if (!run) return null;
+  try {
+    return readIndexedReviewAnswerPlan(JSON.parse(run(JSON.stringify(input))));
+  } catch {
+    return null;
+  }
+}
+
+/** 답변이 facet별 근거·필수 종합 계약을 만족하는지 검증합니다. */
+export function validateIndexedReviewAnswerRust(
+  input: RustIndexedReviewAnswerValidationInput,
+): RustIndexedReviewAnswerValidation | null {
+  if (!ensureRustCore()) return null;
+  const run = resolveRustStringExport('validate_indexed_review_answer_json');
+  if (!run) return null;
+  try {
+    return readIndexedReviewAnswerValidation(JSON.parse(run(JSON.stringify(input))));
+  } catch {
+    return null;
+  }
+}
+
+/** 질의 토큰 위치·필드·exact·부정 신호와 원문 구절 선택 계획을 계산합니다. */
+export function planIndexedEvidenceRust(
+  input: RustIndexedEvidenceInput,
+): RustIndexedEvidencePlan | null {
+  if (!ensureRustCore()) return null;
+  if (
+    input.candidates?.some(
+      (candidate) =>
+        candidate.queryIndex !== undefined && !isIndexedQueryIndex(candidate.queryIndex),
+    )
+  )
+    return null;
+  const run = resolveRustStringExport('plan_indexed_evidence_json');
+  if (!run) return null;
+  try {
+    return readIndexedEvidencePlan(JSON.parse(run(JSON.stringify(input))));
+  } catch {
+    return null;
+  }
+}
+
+/** 채택 구절의 원문 존재·행 위치·리비전·스코프·검토 상태만 결정적으로 검증합니다. */
+export function verifyIndexedEvidenceRust(
+  input: RustIndexedEvidenceVerificationInput,
+): RustIndexedEvidenceVerification | null {
+  if (!ensureRustCore()) return null;
+  const run = resolveRustStringExport('verify_indexed_evidence_json');
+  if (!run) return null;
+  try {
+    return readIndexedEvidenceVerification(JSON.parse(run(JSON.stringify(input))));
+  } catch {
+    return null;
+  }
+}
+
+
+/** 배치 계획 병합 예산입니다. */
+export interface RustIndexedEvidenceMergeBudget {
+  maxPassages?: number;
+  maxChars?: number;
+}
+
+/** 배치 계획 병합 입력입니다. */
+export interface RustIndexedEvidenceMergeInput {
+  plans: readonly RustIndexedEvidencePlan[];
+  budget?: RustIndexedEvidenceMergeBudget;
+}
+
+/** 배치 계획 병합 진단입니다. */
+export interface RustIndexedEvidenceMergeDiagnostics {
+  truncated: boolean;
+  budgetDropped: number;
+  duplicatesDropped: number;
+  evaluatedChunks: number;
+  selectedDocuments: number;
+  selectedChunks: number;
+}
+
+/** 배치 계획을 전역 점수 순으로 병합한 결과입니다. */
+export interface RustIndexedEvidenceMergeResult {
+  evidence: readonly RustIndexedEvidencePassage[];
+  order: readonly string[];
+  coverage: RustIndexedEvidenceCoverage;
+  diagnostics: RustIndexedEvidenceMergeDiagnostics;
+  budget: {
+    maxPassages: number;
+    maxChars: number;
+    usedChars: number;
+  };
+}
+
+/** 병합 결과를 화이트리스트 검증합니다. */
+function readIndexedEvidenceMerge(value: unknown): RustIndexedEvidenceMergeResult | null {
+  if (!isStringRecordValueMap(value)) return null;
+  if (!Array.isArray(value.evidence) || !Array.isArray(value.order)) return null;
+  const evidence: RustIndexedEvidencePassage[] = [];
+  for (const row of value.evidence) {
+    const passage = readIndexedEvidencePassage(row);
+    if (!passage) return null;
+    evidence.push(passage);
+  }
+  if (!value.order.every(isStringValue)) return null;
+  if (!isStringRecordValueMap(value.diagnostics) || !isStringRecordValueMap(value.budget)) {
+    return null;
+  }
+  if (!isStringRecordValueMap(value.coverage)) return null;
+  const diagnostics = value.diagnostics;
+  if (
+    typeof diagnostics.truncated !== 'boolean' ||
+    !isNonNegativeSafeInteger(diagnostics.budgetDropped) ||
+    !isNonNegativeSafeInteger(diagnostics.duplicatesDropped) ||
+    !isNonNegativeSafeInteger(diagnostics.evaluatedChunks) ||
+    !isNonNegativeSafeInteger(diagnostics.selectedDocuments) ||
+    !isNonNegativeSafeInteger(diagnostics.selectedChunks) ||
+    !isNonNegativeSafeInteger(value.budget.maxPassages) ||
+    !isNonNegativeSafeInteger(value.budget.maxChars) ||
+    !isNonNegativeSafeInteger(value.budget.usedChars)
+  )
+    return null;
+  if (
+    !['supported', 'incomplete', 'budget-exhausted'].includes(String(value.coverage.status)) ||
+    !isNonNegativeSafeInteger(value.coverage.reviewedDocuments) ||
+    !isNonNegativeSafeInteger(value.coverage.unreviewedDocuments) ||
+    !isNonNegativeSafeInteger(value.coverage.notIndexedDocuments)
+  )
+    return null;
+  return {
+    evidence,
+    order: value.order,
+    coverage: {
+      status: value.coverage.status as RustIndexedEvidenceCoverage['status'],
+      reviewedDocuments: value.coverage.reviewedDocuments,
+      unreviewedDocuments: value.coverage.unreviewedDocuments,
+      notIndexedDocuments: value.coverage.notIndexedDocuments,
+    },
+    diagnostics: {
+      truncated: diagnostics.truncated,
+      budgetDropped: diagnostics.budgetDropped,
+      duplicatesDropped: diagnostics.duplicatesDropped,
+      evaluatedChunks: diagnostics.evaluatedChunks,
+      selectedDocuments: diagnostics.selectedDocuments,
+      selectedChunks: diagnostics.selectedChunks,
+    },
+    budget: {
+      maxPassages: value.budget.maxPassages,
+      maxChars: value.budget.maxChars,
+      usedChars: value.budget.usedChars,
+    },
+  };
+}
+
+/** 배치 plan 증거만 전역 점수 순으로 병합합니다. 원문 재스캔은 하지 않습니다. */
+export function mergeIndexedEvidencePlansRust(
+  input: RustIndexedEvidenceMergeInput,
+): RustIndexedEvidenceMergeResult | null {
+  if (!ensureRustCore()) return null;
+  const run = resolveRustStringExport('merge_indexed_evidence_plans_json');
+  if (!run) return null;
+  try {
+    return readIndexedEvidenceMerge(JSON.parse(run(JSON.stringify(input))));
+  } catch {
+    return null;
+  }
+}
+
+/** 호스트는 원문 수집 I/O만 수행하고 선택·진행·종료는 Rust가 계산합니다. */
+export function planEvidenceCollectionRust(input: {
+  question: string;
+  scopes: readonly string[];
+  toolCalls: readonly RustAgenticToolCallSnapshot[];
+  reviewEnabled?: boolean;
+  reviews?: readonly { afterCalls: number; content: string }[];
+  budgetExpired?: boolean;
+}): RustEvidenceCollectionPlan | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const plan: unknown = JSON.parse(plan_evidence_collection_json(JSON.stringify(input)));
+    if (
+      !isStringRecordValueMap(plan) ||
+      typeof plan.done !== 'boolean' ||
+      !isStringValue(plan.reason) ||
+      !isNonNegativeSafeInteger(plan.verifiedSources) ||
+      !isNonNegativeSafeInteger(plan.contextReads) ||
+      !isNonNegativeSafeInteger(plan.searchProbes) ||
+      !isNonNegativeSafeInteger(plan.maxCalls) ||
+      plan.maxCalls > 48 ||
+      (plan.reviewRequest !== null && !isStringValue(plan.reviewRequest)) ||
+      !['unreviewed', 'supported', 'incomplete', 'invalid-review'].includes(
+        String(plan.coverage),
+      ) ||
+      !Array.isArray(plan.unresolved) ||
+      !plan.unresolved.every(isStringValue)
+    )
+      return null;
+    const next = plan.nextCall;
+    if (
+      next !== null &&
+      (!isStringRecordValueMap(next) ||
+        ![
+          'superpower_inside_search',
+          'superpower_inside_read',
+          'superpower_inside_related',
+        ].includes(String(next.name)) ||
+        !isStringValue(next.arguments))
+    )
+      return null;
+    if (plan.done !== (next === null && plan.reviewRequest === null)) return null;
+    if (next !== null && plan.reviewRequest !== null) return null;
+    return {
+      done: plan.done,
+      reason: plan.reason,
+      nextCall:
+        next === null
+          ? null
+          : {
+              name: String(next.name),
+              arguments: String(next.arguments),
+            },
+      verifiedSources: plan.verifiedSources,
+      contextReads: plan.contextReads,
+      searchProbes: plan.searchProbes,
+      maxCalls: plan.maxCalls,
+      reviewRequest: plan.reviewRequest,
+      coverage: plan.coverage as RustEvidenceCollectionPlan['coverage'],
+      unresolved: plan.unresolved,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface RustAgenticToolTurnInput {
+  question: string;
+  answer?: string;
+  hasAttachedEvidence: boolean;
+  vaultSearchEnabled?: boolean;
+  explicitToolServerCount: number;
+  explicitToolServerNames?: readonly string[];
+  availableToolNames: readonly string[];
+  toolCalls: readonly RustAgenticToolCallSnapshot[];
+  phase: 'initial' | 'after-tools';
+  round: number;
+  maxRounds: number;
+}
+
+export interface RustAgenticEvidenceLedger {
+  successfulCalls: number;
+  failedCalls: number;
+  successfulExternalCalls: number;
+  failedExternalCalls: number;
+  candidateSearches: number;
+  emptySearches: number;
+  verifiedReads: number;
+  completeReads: number;
+  successfulLists: number;
+  successfulLinks: number;
+  successfulStats: number;
+  verifiedSources: number;
+}
+
+export interface RustAgenticToolTurnPlan {
+  requiresEvidence: boolean;
+  minimumSources: number;
+  answerNeedsRepair: boolean;
+  nativeEvidenceRequirement: RustNativeEvidenceRequirement;
+  nativeEvidenceRequirements: RustNativeEvidenceRequirement[];
+  toolChoice: RustAgenticToolChoice;
+  shouldRetryWithoutTools: boolean;
+  nextAction: RustAgenticNextAction;
+  requiredToolNames: string[];
+  requiredExternalServerNames: string[];
+  checkpoint: string;
+  ledger: RustAgenticEvidenceLedger;
+}
+
+export interface RustNativeToolCompatibilityFallbackInput {
+  status: number | null;
+  message: string;
+  nativeAttempted: boolean;
+  compatibilityFallbackAttempted: boolean;
+}
+
+export interface RustNativeToolCompatibilityFallbackPlan {
+  retryWithCompatibility: boolean;
+}
+
+export function planAgenticToolTurnRust(
+  input: RustAgenticToolTurnInput,
+): RustAgenticToolTurnPlan | null {
+  if (!isAgenticToolTurnInput(input) || !ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(plan_agentic_tool_turn_json(JSON.stringify(input)));
+    return isAgenticToolTurnPlan(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planNativeToolCompatibilityFallbackRust(
+  input: RustNativeToolCompatibilityFallbackInput,
+): RustNativeToolCompatibilityFallbackPlan | null {
+  if (!isNativeToolCompatibilityFallbackInput(input) || !ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(
+      plan_native_tool_compatibility_fallback_json(JSON.stringify(input)),
+    );
+    return isNativeToolCompatibilityFallbackPlan(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planCompatibilityToolCallsRust(
+  content: string,
+): RustCompatibilityToolCall[] | null {
+  if (!isStringValue(content) || !ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(plan_compatibility_tool_calls_json(content));
+    return Array.isArray(parsed) && parsed.every(isRustToolCallSignatureInput) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function stripCompatibilityToolCallsRust(content: string): string | null {
+  if (!isStringValue(content) || !ensureRustCore()) return null;
+  try {
+    return strip_compatibility_tool_calls(content);
+  } catch {
+    return null;
+  }
+}
+
+function isAgenticToolTurnInput(input: RustAgenticToolTurnInput): boolean {
+  return (
+    isStringValue(input.question) &&
+    (input.answer === undefined || isStringValue(input.answer)) &&
+    typeof input.hasAttachedEvidence === 'boolean' &&
+    (input.vaultSearchEnabled === undefined || typeof input.vaultSearchEnabled === 'boolean') &&
+    isNonNegativeSafeInteger(input.explicitToolServerCount) &&
+    (input.explicitToolServerNames === undefined ||
+      (input.explicitToolServerNames.length <= 64 &&
+        input.explicitToolServerNames.every(
+          (name) => isStringValue(name) && name.trim().length > 0,
+        ))) &&
+    input.availableToolNames.every((name) => isStringValue(name) && name.trim().length > 0) &&
+    input.toolCalls.every(
+      (call) =>
+        isStringValue(call.name) &&
+        call.name.trim().length > 0 &&
+        (call.status === 'success' || call.status === 'error') &&
+        isStringValue(call.arguments) &&
+        (call.result === undefined || isStringValue(call.result)) &&
+        (call.serverName === undefined ||
+          (isStringValue(call.serverName) && call.serverName.trim().length > 0)),
+    ) &&
+    (input.phase === 'initial' || input.phase === 'after-tools') &&
+    isNonNegativeSafeInteger(input.round) &&
+    isPositiveSafeInteger(input.maxRounds) &&
+    input.round <= input.maxRounds
+  );
+}
+
+function isNativeToolCompatibilityFallbackInput(
+  input: RustNativeToolCompatibilityFallbackInput,
+): boolean {
+  return (
+    (input.status === null ||
+      (isNonNegativeSafeInteger(input.status) && input.status >= 100 && input.status <= 599)) &&
+    isStringValue(input.message) &&
+    typeof input.nativeAttempted === 'boolean' &&
+    typeof input.compatibilityFallbackAttempted === 'boolean'
+  );
+}
+
+function isNativeToolCompatibilityFallbackPlan(
+  value: unknown,
+): value is RustNativeToolCompatibilityFallbackPlan {
+  return isStringRecordValueMap(value) && typeof value.retryWithCompatibility === 'boolean';
+}
+
+function isAgenticToolTurnPlan(value: unknown): value is RustAgenticToolTurnPlan {
+  if (!isStringRecordValueMap(value)) return false;
+  const ledger = value.ledger;
+  const primaryRequirement = value.nativeEvidenceRequirement;
+  const requirements = value.nativeEvidenceRequirements;
+  return (
+    typeof value.requiresEvidence === 'boolean' &&
+    typeof value.answerNeedsRepair === 'boolean' &&
+    isNonNegativeSafeInteger(value.minimumSources) &&
+    value.minimumSources <= 2 &&
+    isNativeEvidenceRequirement(primaryRequirement) &&
+    Array.isArray(requirements) &&
+    requirements.length <= 4 &&
+    requirements.every(isNativeEvidenceRequirement) &&
+    !requirements.includes('unknown') &&
+    new Set(requirements).size === requirements.length &&
+    ((requirements.length === 0 && primaryRequirement === 'unknown') ||
+      (requirements.length > 0 && requirements[0] === primaryRequirement)) &&
+    (value.toolChoice === 'auto' ||
+      value.toolChoice === 'required' ||
+      value.toolChoice === 'none') &&
+    typeof value.shouldRetryWithoutTools === 'boolean' &&
+    (value.nextAction === 'use-tool' ||
+      value.nextAction === 'verify-source' ||
+      value.nextAction === 'broaden-search' ||
+      value.nextAction === 'repair-tool' ||
+      value.nextAction === 'answer') &&
+    Array.isArray(value.requiredToolNames) &&
+    value.requiredToolNames.length <= 64 &&
+    value.requiredToolNames.every((name) => isStringValue(name) && name.trim().length > 0) &&
+    Array.isArray(value.requiredExternalServerNames) &&
+    value.requiredExternalServerNames.length <= 64 &&
+    value.requiredExternalServerNames.every(
+      (name) => isStringValue(name) && name.trim().length > 0,
+    ) &&
+    isStringValue(value.checkpoint) &&
+    isStringRecordValueMap(ledger) &&
+    isNonNegativeSafeInteger(ledger.successfulCalls) &&
+    isNonNegativeSafeInteger(ledger.failedCalls) &&
+    isNonNegativeSafeInteger(ledger.successfulExternalCalls) &&
+    isNonNegativeSafeInteger(ledger.failedExternalCalls) &&
+    isNonNegativeSafeInteger(ledger.candidateSearches) &&
+    isNonNegativeSafeInteger(ledger.emptySearches) &&
+    isNonNegativeSafeInteger(ledger.verifiedReads) &&
+    isNonNegativeSafeInteger(ledger.completeReads) &&
+    isNonNegativeSafeInteger(ledger.successfulLists) &&
+    isNonNegativeSafeInteger(ledger.successfulLinks) &&
+    isNonNegativeSafeInteger(ledger.successfulStats) &&
+    isNonNegativeSafeInteger(ledger.verifiedSources)
+  );
+}
+
+function isNativeEvidenceRequirement(value: unknown): value is RustNativeEvidenceRequirement {
+  return (
+    value === 'content' ||
+    value === 'inventory' ||
+    value === 'relations' ||
+    value === 'stats' ||
+    value === 'unknown'
+  );
+}
+
+function isRustToolCallSignatureInput(value: unknown): value is RustToolCallSignatureInput {
+  return (
+    isStringRecordValueMap(value) && isStringValue(value.name) && isStringValue(value.arguments)
+  );
+}
+
+export function planToolCallBlocksRust(
+  history: readonly RustToolCallSignatureInput[],
+  candidates: readonly RustToolCallSignatureInput[],
+  maxRepeats: number,
+  maxNativeSearchCalls: number,
+): RustToolCallBlock[] | null {
+  if (
+    !history.every(isRustToolCallSignatureInput) ||
+    !candidates.every(isRustToolCallSignatureInput) ||
+    !isNonNegativeSafeInteger(maxRepeats) ||
+    !isNonNegativeSafeInteger(maxNativeSearchCalls) ||
+    !ensureRustCore()
+  ) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(
+      plan_repeated_tool_call_indices_json(
+        JSON.stringify(history),
+        JSON.stringify(candidates),
+        maxRepeats,
+        maxNativeSearchCalls,
+      ),
+    );
+    return Array.isArray(parsed) &&
+      parsed.every(
+        (value) => isRustToolCallBlock(value) && value.candidateIndex < candidates.length,
+      )
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function isRustToolCallBlock(value: unknown): value is RustToolCallBlock {
+  return (
+    isStringRecordValueMap(value) &&
+    isNonNegativeSafeInteger(value.candidateIndex) &&
+    (value.reason === 'duplicate-tool-call' || value.reason === 'native-search-budget-exceeded')
+  );
+}
+
+export function normalizeMcpToolResultRust(result: unknown): RustMcpToolNormalizedResult | null {
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = normalize_mcp_tool_result_json(JSON.stringify(result));
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRustMcpToolNormalizedResult(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function isMcpToolResultEmptyRust(
+  result: unknown,
+  normalizedResult: RustMcpToolNormalizedResult,
+): boolean | null {
+  if (!isRustMcpToolNormalizedResult(normalizedResult)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    return is_mcp_tool_result_empty_json(
+      JSON.stringify(result),
+      normalizedResult.displayText,
+      normalizedResult.modelText,
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function classifyMcpToolErrorRust(rawMsg: string): RustMcpToolErrorInfo | null {
+  if (!isStringValue(rawMsg)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    const parsed: unknown = JSON.parse(classify_mcp_tool_error_json(rawMsg));
+    if (!isRustMcpToolErrorInfo(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+export const TEXT_DECODER_VERSION = 'strict-bytes-v4-body-blocks';
+
+export interface SourcePreparationConfig {
+  path: string;
+  maxChargeBytes?: number;
+}
+export interface RustPreparedSource {
+  bodyPlan?: RustSourceBodyPlan;
+  contentHash: string;
+  sourceMetadataHash: string;
+  sourceMetadataBytes: number;
+  chargeBytes: number;
+}
+export interface RustSourceReadResult extends RustSourceTextExtraction {
+  binary?: true;
+  prepared?: RustPreparedSource;
+}
+
+// 구 생성물은 명시적으로 실패합니다. 생성 glue를 수동 수정하거나 TS 계산으로 대체하지 않습니다.
+export interface SourcePreparationCore {
+  prepare_source_bytes_json(extension: string, bytes: Uint8Array, preparation: string): string;
+  prepare_source_text_json(extension: string, source: string, preparation: string): string;
+  plan_rag_indexing_manifest_json(files: string, paths: string, extensions: string): string;
+}
+const preparationCore = coreWasm as unknown as SourcePreparationCore;export function prepareSourceBytesRust(extension: string, bytes: Uint8Array, preparation?: SourcePreparationConfig): RustSourceReadResult | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const result: unknown = JSON.parse(preparationCore.prepare_source_bytes_json(extension, bytes, preparation ? JSON.stringify(preparation) : ''));
+    return isRustSourceReadResult(result, preparation) ? result : null;
+  } catch { return null; }
+}
+export function prepareSourceTextRust(extension: string, source: RustSourceTextExtraction, preparation: SourcePreparationConfig): RustSourceReadResult | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const result: unknown = JSON.parse(preparationCore.prepare_source_text_json(extension, JSON.stringify(source), JSON.stringify(preparation)));
+    return isRustSourceReadResult(result, preparation) ? result : null;
+  } catch { return null; }
+}
+export function isRustSourceReadResult(value: unknown, preparation?: SourcePreparationConfig): value is RustSourceReadResult {
+  if (!isRustSourceTextExtraction(value)) return false;
+  const result = value as RustSourceReadResult;
+  if (result.ok ? result.reason !== null : (!result.reason || result.text !== '' || result.segments.length > 0 || result.prepared !== undefined)) return false;
+  if (result.binary !== undefined && (result.binary !== true || !result.ok || result.format !== 'pdf' || result.text !== '' || result.segments.length > 0 || result.prepared !== undefined)) return false;
+  const p = result.prepared;
+  if (p !== undefined && (!p || typeof p !== 'object' || Array.isArray(p))) return false;
+  return p === undefined || (result.ok && typeof p.contentHash === 'string' && typeof p.sourceMetadataHash === 'string' && /^[0-9a-f]{8}$/.test(p.contentHash) && /^[0-9a-f]{8}$/.test(p.sourceMetadataHash) &&
+    Number.isSafeInteger(p.sourceMetadataBytes) && p.sourceMetadataBytes >= 0 && Number.isSafeInteger(p.chargeBytes) && p.chargeBytes >= p.sourceMetadataBytes &&
+    (preparation?.maxChargeBytes === undefined || (Number.isSafeInteger(preparation.maxChargeBytes) && preparation.maxChargeBytes >= 0 && preparation.maxChargeBytes <= 1024 * 1024 * 1024 && p.chargeBytes <= preparation.maxChargeBytes)) &&
+    (p.bodyPlan === undefined || isRustSourceBodyPlan(p.bodyPlan, result.text)));
+}
+
+export function planSearchIndexingManifestRust(files: readonly RustSearchFileEligibilityInput[], excludePaths: readonly string[], excludeExts: readonly string[]): RustSearchFileIndexabilityPlan | null {
+  if (!files.every(isValidSearchFileEligibilityInput) || !excludePaths.every(isStringValue) || !excludeExts.every(isStringValue) || !ensureRustCore()) return null;
+  try {
+    const result: unknown = JSON.parse(preparationCore.plan_rag_indexing_manifest_json(JSON.stringify(files), JSON.stringify(excludePaths), JSON.stringify(excludeExts)));
+    return isSearchFileIndexabilityPlan(result, files.length) ? result : null;
+  } catch { return null; }
+}
+
+export interface RustSourceByteDecoding {
+  ok: boolean;
+  text: string;
+  encoding: string | null;
+  reason: string | null;
+  basis: 'bom' | 'strict-unicode' | 'legacy-estimate' | null;
+  selectionReason: 'byte-order-mark' | 'zero-lane' | 'utf8' | 'iso-2022-jp-escape' | 'chardetng' | null;
+}
+
+/** 디코딩·형식 판정은 Rust에서만 수행하고 wire가 손상되면 닫습니다. */
+export function decodeSourceBytesRust(
+  bytes: Uint8Array,
+  includeText = true,
+  sourceSize = bytes.byteLength,
+): RustSourceByteDecoding | null {
+  if (!Number.isSafeInteger(sourceSize) || sourceSize < 0 || !ensureRustCore()) return null;
+  try {
+    const value: unknown = JSON.parse(decode_source_bytes_json(bytes, includeText, sourceSize));
+    if (
+      !isStringRecordValueMap(value) ||
+      typeof value.ok !== 'boolean' ||
+      typeof value.text !== 'string'
+    )
+      return null;
+    if (value.ok) {
+      if (typeof value.encoding !== 'string' || value.reason !== null ||
+          !((value.basis === 'bom' && value.selectionReason === 'byte-order-mark') ||
+            (value.basis === 'strict-unicode' && (value.selectionReason === 'zero-lane' || value.selectionReason === 'utf8')) ||
+            (value.basis === 'legacy-estimate' && (value.selectionReason === 'chardetng' || value.selectionReason === 'iso-2022-jp-escape')))) return null;
+      if (!includeText && value.text !== '') return null;
+    } else if (value.encoding !== null || typeof value.reason !== 'string' || value.reason.length === 0 ||
+        value.text !== '' || value.basis !== null || value.selectionReason !== null) {
+      return null;
+    }
+    return value as unknown as RustSourceByteDecoding;
+  } catch {
+    return null;
+  }
+}
+
+export interface RustSourceMetadataPart {
+  label: string;
+  sourcePart?: string;
+  locator?: Record<string, unknown>;
+}
+
+export interface RustSourceTextSegment extends RustSourceMetadataPart {
+  startLine: number;
+  endLine: number;
+}
+
+export interface RustSourceTextExtraction {
+  ok: boolean;
+  format: string;
+  text: string;
+  segments: readonly RustSourceTextSegment[];
+  metadataParts?: readonly RustSourceMetadataPart[];
+  reason: string | null;
+}
+
+/** 압축 문서 본문 추출을 지원하는 확장자인지 확인합니다. */
+export function isExtractableSourceExtensionRust(extension: string): boolean | null {
+  if (!ensureRustCore()) return null;
+  try {
+    return is_extractable_source_extension(extension.trim().replace(/^\./, '').toLowerCase());
+  } catch {
+    return null;
+  }
+}
+
+/** 압축 문서 바이트에서 본문과 구간 경계를 추출합니다. */
+export function extractSourceTextRust(
+  extension: string,
+  bytes: Uint8Array,
+): RustSourceTextExtraction | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(extract_source_text_json(extension, bytes));
+    return isRustSourceTextExtraction(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isRustSourceTextExtraction(value: unknown): value is RustSourceTextExtraction {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<RustSourceTextExtraction>;
+  return (
+    typeof candidate.ok === 'boolean' &&
+    typeof candidate.format === 'string' &&
+    typeof candidate.text === 'string' &&
+    (candidate.reason === null || typeof candidate.reason === 'string') &&
+    Array.isArray(candidate.segments) &&
+    candidate.segments.every(isRustSourceTextSegment) &&
+    (candidate.metadataParts === undefined || isSourceMetadataParts(candidate.metadataParts))
+  );
+}
+
+export function isSourceMetadataParts(value: unknown): value is RustSourceMetadataPart[] {
+  return Array.isArray(value) && value.length <= 100_000 && value.every((part: unknown) =>
+    isSourceMetadataPart(part) && !('startLine' in part) && !('endLine' in part));
+}
+
+function isSourceMetadataPart(value: unknown): value is RustSourceMetadataPart {
+  if (!value || typeof value !== 'object') return false;
+  const part = value as Partial<RustSourceMetadataPart>;
+  return typeof part.label === 'string' && part.label.length <= 4096 &&
+    (part.sourcePart === undefined || typeof part.sourcePart === 'string') &&
+    (part.locator === undefined || (!!part.locator && typeof part.locator === 'object' && !Array.isArray(part.locator)));
+}
+
+export function isRustSourceTextSegment(value: unknown): value is RustSourceTextSegment {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<RustSourceTextSegment>;
+  return (
+    isSourceMetadataPart(value) &&
+    Number.isSafeInteger(candidate.startLine) && candidate.startLine! >= 0 &&
+    Number.isSafeInteger(candidate.endLine) && candidate.endLine! >= candidate.startLine!
+  );
+}
+
+export function extractVaultLinksRust(content: string): string[] | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(extract_vault_links_json(content));
+    if (
+      !Array.isArray(parsed) ||
+      !parsed.every((link): link is string => typeof link === 'string')
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function planVaultLinkCandidatesRust(
+  sourcePath: string,
+  rawTarget: string,
+): RustVaultLinkCandidatePlan | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(plan_vault_link_candidates_json(sourcePath, rawTarget));
+    if (!isVaultLinkCandidatePlan(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function planVaultLinkFallbackIndexRust(
+  fallbackBasename: string,
+  markdownBasenames: readonly string[],
+): number | null {
+  if (!isStringValue(fallbackBasename) || !markdownBasenames.every(isStringValue)) return null;
+  if (!ensureRustCore()) return null;
+  try {
+    const raw = plan_vault_link_fallback_index_json(
+      fallbackBasename,
+      JSON.stringify(markdownBasenames),
+    );
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const index = (parsed as { index?: unknown }).index;
+    if (index === null) return null;
+    if (!Number.isInteger(index) || typeof index !== 'number') return null;
+    return index >= 0 && index < markdownBasenames.length ? index : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planFolderMentionFilesRust(
+  folderPath: string,
+  markdownFilePaths: readonly string[],
+  maxFiles: number,
+): RustFolderMentionFilePlan | null {
+  if (!isStringValue(folderPath) || !markdownFilePaths.every(isStringValue)) return null;
+  if (!ensureRustCore()) return null;
+  try {
+    const raw = plan_folder_mention_file_indices_json(
+      folderPath,
+      JSON.stringify(markdownFilePaths),
+      normalizeNonNegativeInteger(maxFiles),
+    );
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isFolderMentionFilePlan(parsed, markdownFilePaths.length)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function planReferenceFileIndicesRust(
+  sourcePath: string,
+  filePaths: readonly string[],
+): number[] | null {
+  if (!isStringValue(sourcePath) || !filePaths.every(isStringValue)) return null;
+  if (!ensureRustCore()) return null;
+  try {
+    const raw = plan_reference_file_indices_json(sourcePath, JSON.stringify(filePaths));
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isBoundedIndexArray(parsed, filePaths.length)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeVaultLinkTargetRust(raw: string): string | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(normalize_vault_link_target_json(raw));
+    return typeof parsed === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function parseMentionCandidatesRust(content: string): RustMentionCandidate[] | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(parse_mention_candidates_json(content));
+    if (!Array.isArray(parsed) || !parsed.every(isMentionCandidate)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function planImplicitFolderQueryPathsRust(
+  question: string,
+  folderPaths: readonly string[],
+): string[] | null {
+  if (!folderPaths.every(isStringValue) || !ensureRustCore()) return null;
+  try {
+    const raw = plan_implicit_folder_query_paths_json(question, JSON.stringify(folderPaths));
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.every(isStringValue) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planFolderLexicalEvidenceIndicesRust(
+  query: string,
+  samples: readonly string[],
+  topK: number,
+  matchMode: 'all' | 'any' | 'phrase' = 'all',
+): number[] | null {
+  if (
+    !samples.every(isStringValue) ||
+    !Number.isSafeInteger(topK) ||
+    topK < 0 ||
+    !ensureRustCore()
+  ) {
+    return null;
+  }
+  try {
+    const raw = plan_folder_lexical_evidence_indices_json(
+      query,
+      JSON.stringify(samples),
+      topK,
+      matchMode,
+    );
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.every(isValidNonNegativeInteger) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planNativeVaultLexicalHitRust(
+  query: string,
+  content: string,
+  matchMode: 'all' | 'any' | 'phrase',
+): RustNativeVaultLexicalHitPlan | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const raw = plan_native_vault_lexical_hit_json(query, content, matchMode);
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return isNativeVaultLexicalHitPlan(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function planToolResultSourceReferencesRust(
+  citations: readonly unknown[],
+): RustToolResultSourceReference[] | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const raw = plan_tool_result_source_references_json(JSON.stringify(citations));
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.every(isToolResultSourceReference) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function shouldOfferContext7ForPromptRust(prompt: string): boolean | null {
+  if (!ensureRustCore()) return null;
+  return should_offer_context7_for_prompt(prompt);
+}
+
+export function planPluginAwareIndicesRust(
+  prompt: string,
+  previousQuestions: readonly string[],
+  plugins: readonly { id: string; name?: string }[],
+): number[] | null {
+  if (!ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(
+      plan_plugin_aware_indices_json(
+        prompt,
+        JSON.stringify(previousQuestions),
+        JSON.stringify(plugins),
+      ),
+    );
+    return Array.isArray(parsed) &&
+      parsed.every(
+        (index: unknown) =>
+          typeof index === 'number' &&
+          Number.isInteger(index) &&
+          index >= 0 &&
+          index < plugins.length,
+      )
+      ? (parsed as number[])
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function selectPluginContext7LibraryIdRust(
+  plugin: { id: string; name?: string },
+  result: unknown,
+): string | null {
+  if (!ensureRustCore()) return null;
+  return select_plugin_context7_library_id(JSON.stringify(plugin), JSON.stringify(result)) || null;
+}
+
+export function validateMcpJsonRust(jsonText: string): RustMcpJsonValidationResult | null {
+  if (!isStringValue(jsonText)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = validate_mcp_json(jsonText);
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRustMcpJsonValidationResult(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function isExcludedPathRust(filePath: string, patterns: readonly string[]): boolean | null {
+  if (!ensureRustCore()) return null;
+  const result: unknown = is_excluded_path(filePath, patterns.join('\0'));
+  return typeof result === 'boolean' ? result : null;
+}
+
+export function isExcludedExtRust(
+  filePath: string,
+  excludeExtensions: readonly string[],
+): boolean | null {
+  if (!isStringValue(filePath) || !excludeExtensions.every(isStringValue)) return null;
+  if (!ensureRustCore()) return null;
+  const result: unknown = is_excluded_ext_json(filePath, JSON.stringify(excludeExtensions));
+  return typeof result === 'boolean' ? result : null;
+}
+
+export function countFilesByExtensionsRust(
+  fileExtensions: readonly string[],
+  extensionKeys: readonly string[],
+): Record<string, number> | null {
+  if (!fileExtensions.every(isStringValue) || !extensionKeys.every(isStringValue)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    const raw = count_files_by_extensions_json(
+      JSON.stringify(fileExtensions),
+      JSON.stringify(extensionKeys),
+    );
+    const parsed: unknown = JSON.parse(raw);
+    if (!isStringNumberRecord(parsed)) return null;
+    return Object.entries(parsed).reduce(
+      (acc, [key, value]) => {
+        if (Number.isFinite(value)) {
+          acc[key] = value;
+        }
+        return acc;
+      },
+      {} as Record<string, number>,
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function planExcludePathMetadataRust(
+  entry: string,
+  folders: readonly string[],
+  files: readonly RustExcludePathFileInput[],
+): RustExcludePathMetadataPlan | null {
+  if (!isStringValue(entry) || !folders.every(isStringValue)) return null;
+  if (!files.every(isValidExcludePathFileInput)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    const parsed: unknown = JSON.parse(
+      plan_exclude_path_metadata_json(JSON.stringify({ entry, folders, files })),
+    );
+    return isRustExcludePathMetadataPlan(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeExcludeExtensionRust(extension: string): string | null {
+  if (!isStringValue(extension)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    return normalize_exclude_extension_json(extension);
+  } catch {
+    return null;
+  }
+}
+
+export function isProtectedSearchDocumentExtensionRust(extension: string): boolean | null {
+  if (!isStringValue(extension)) return null;
+  if (!ensureRustCore()) return null;
+  return is_protected_rag_document_extension_json(extension);
+}
+
+export function isRecommendableExcludeExtensionRust(extension: string): boolean | null {
+  if (!isStringValue(extension)) return null;
+  if (!ensureRustCore()) return null;
+  return is_recommendable_exclude_extension_json(extension);
+}
+
+export function validateExcludePathInputRust(
+  input: string,
+  existingPaths: readonly string[],
+): RustExcludeValidationResult | null {
+  if (!isStringValue(input) || !existingPaths.every(isStringValue)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    const parsed: unknown = JSON.parse(
+      validate_exclude_path_input_json(input, JSON.stringify(existingPaths)),
+    );
+    if (!isRustExcludeValidationResult(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function validateExcludeExtensionInputRust(
+  input: string,
+  existingExtensions: readonly string[],
+): RustExcludeValidationResult | null {
+  if (!isStringValue(input) || !existingExtensions.every(isStringValue)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    const parsed: unknown = JSON.parse(
+      validate_exclude_extension_input_json(input, JSON.stringify(existingExtensions)),
+    );
+    if (!isRustExcludeValidationResult(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** 공식 응답의 결정적 정규화는 Rust에만 위임하고 wire 실패는 null로 닫습니다. */
+export function normalizeProviderQuotaRust(
+  format: 'chatgpt' | 'gemini' | 'opencode-go' | 'ollama-cloud' | 'openrouter',
+  payload: unknown,
+): ProviderQuotaSnapshot | null {
+  const parsed = providerQuotaWire({ op: 'normalize', format, payload });
+  return isProviderQuotaSnapshot(parsed) ? parsed : null;
+}
+
+/** 선택·소진 계산을 TS에서 재현하지 않습니다. */
+export function summarizeProviderQuotaRust(
+  snapshot: ProviderQuotaSnapshot,
+): ProviderQuotaSummary | null {
+  if (!isProviderQuotaSnapshot(snapshot)) return null;
+  const parsed = providerQuotaWire({ op: 'summarize', snapshot });
+  return isProviderQuotaSummary(parsed) ? parsed : null;
+}
+
+/** 기본값·정수 제한은 Rust 소유이며 WASM 실패 시 기본값도 대신 계산하지 않습니다. */
+export function normalizeQuotaIntervalSecondsRust(value: unknown): number | null {
+  const parsed = providerQuotaWire({ op: 'interval', value });
+  return typeof parsed === 'number' && Number.isInteger(parsed) && parsed >= 10 && parsed <= 3600
+    ? parsed
+    : null;
+}
+
+function providerQuotaWire(input: unknown): unknown {
+  if (!ensureRustCore()) return null;
+  try {
+    const parsed: unknown = JSON.parse(plan_provider_quota_json(JSON.stringify(input)));
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+// 아래 검증은 wire 경계만 확인하며 제공자 정규화나 선택을 재구현하지 않습니다.
+function isQuotaNonnegativeNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function isQuotaText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function hasQuotaWireKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
+  return Object.keys(value).every((key) => allowed.includes(key));
+}
+
+function isQuotaWindow(value: unknown): value is QuotaWindow {
+  return (
+    isStringRecordValueMap(value) &&
+    hasQuotaWireKeys(value, [
+      'id',
+      'remainingPercent',
+      'durationSeconds',
+      'period',
+      'resetsAt',
+      'modelId',
+    ]) &&
+    isQuotaText(value.id) &&
+    isQuotaNonnegativeNumber(value.remainingPercent) &&
+    value.remainingPercent <= 100 &&
+    (value.durationSeconds === undefined ||
+      (isQuotaNonnegativeNumber(value.durationSeconds) && value.durationSeconds > 0)) &&
+    (value.period === undefined ||
+      value.period === 'session' ||
+      value.period === 'week' ||
+      value.period === 'month') &&
+    (value.resetsAt === undefined || isQuotaText(value.resetsAt)) &&
+    (value.modelId === undefined || isQuotaText(value.modelId))
+  );
+}
+
+function isQuotaCredits(value: unknown): value is QuotaCredits {
+  return (
+    isStringRecordValueMap(value) &&
+    hasQuotaWireKeys(value, ['remaining', 'unit', 'unlimited']) &&
+    (value.unit === 'USD' || value.unit === 'credits') &&
+    (value.remaining !== undefined || value.unlimited === true) &&
+    (value.remaining === undefined || isQuotaNonnegativeNumber(value.remaining)) &&
+    (value.unlimited === undefined || typeof value.unlimited === 'boolean')
+  );
+}
+
+function isProviderQuotaSnapshot(value: unknown): value is ProviderQuotaSnapshot {
+  return (
+    isStringRecordValueMap(value) &&
+    hasQuotaWireKeys(value, ['windows', 'credits']) &&
+    Array.isArray(value.windows) &&
+    value.windows.every(isQuotaWindow) &&
+    Array.isArray(value.credits) &&
+    value.credits.every(isQuotaCredits)
+  );
+}
+
+function isProviderQuotaSummary(value: unknown): value is ProviderQuotaSummary {
+  return (
+    isStringRecordValueMap(value) &&
+    hasQuotaWireKeys(value, ['window', 'duration', 'credits']) &&
+    (value.window === undefined || isQuotaWindow(value.window)) &&
+    (value.duration === undefined ||
+      (isStringRecordValueMap(value.duration) &&
+       hasQuotaWireKeys(value.duration, ['value', 'unit']) &&
+       isQuotaNonnegativeNumber(value.duration.value) && value.duration.value > 0 &&
+       typeof value.duration.unit === 'string' &&
+       ['second', 'minute', 'hour', 'day', 'week'].includes(value.duration.unit))) &&
+    Array.isArray(value.credits) &&
+    value.credits.every(isQuotaCredits)
+  );
+}
+
+function ensureRustCore(): boolean {
+  if (initialized) return true;
+  if (unavailable) return false;
+
+  try {
+    initSync({ module: decodeBase64ToBytes(CORE_WASM_BASE64) });
+    initialized = true;
+    return true;
+  } catch {
+    unavailable = true;
+    return false;
+  }
+}
+
+function isRustMcpConnectionState(value: string): value is RustMcpConnectionState {
+  return (
+    value === 'idle' ||
+    value === 'connecting' ||
+    value === 'connected' ||
+    value === 'partial-error' ||
+    value === 'error'
+  );
+}
+
+
+
+
+
+
+
+
+
+
+
+function isBoundedIndexArray(value: unknown, maxExclusive: number): value is number[] {
+  return (
+    Array.isArray(value) &&
+    value.every((index) => Number.isSafeInteger(index) && index >= 0 && index < maxExclusive)
+  );
+}
+
+
+
+
+
+function isStringValue(value: unknown): value is string {
+  return typeof value === 'string';
+}
+
+function isStringRecordValueMap(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isValidProviderStateInput(input: RustProviderStateInput): boolean {
+  return (
+    isStringValue(input.strategy) &&
+    input.strategy.trim().length > 0 &&
+    typeof input.enabled === 'boolean' &&
+    typeof input.apiKeyConfigured === 'boolean' &&
+    (input.apiKeyRequired === undefined || typeof input.apiKeyRequired === 'boolean') &&
+    typeof input.baseUrlConfigured === 'boolean' &&
+    Array.isArray(input.models) &&
+    input.models.every(
+      (model) =>
+        isStringValue(model.value) &&
+        model.value.trim().length > 0 &&
+        isStringValue(model.label) &&
+        model.label.trim().length > 0 &&
+        (model.verificationStatus === 'success' ||
+          model.verificationStatus === 'failed' ||
+          model.verificationStatus === 'unknown'),
+    )
+  );
+}
+
+function isProviderProfileStatePlan(value: unknown): value is RustProviderProfileStatePlan {
+  if (!isStringRecordValueMap(value)) return false;
+  return (
+    (value.tone === 'ready' ||
+      value.tone === 'configured' ||
+      value.tone === 'needs-key' ||
+      value.tone === 'needs-url' ||
+      value.tone === 'needs-models' ||
+      value.tone === 'failed' ||
+      value.tone === 'disabled') &&
+    typeof value.chatSupported === 'boolean' &&
+    typeof value.chatUsable === 'boolean' &&
+    Array.isArray(value.chatModelValues) &&
+    value.chatModelValues.every(isStringValue) &&
+    new Set(value.chatModelValues).size === value.chatModelValues.length
+  );
+}
+
+function isProviderVerificationState(value: unknown): value is RustProviderVerificationState {
+  return (
+    isStringRecordValueMap(value) &&
+    (value.chatStatus === 'success' ||
+      value.chatStatus === 'failed' ||
+      value.chatStatus === 'unknown')
+  );
+}
+
+function isProviderVerificationReset(value: unknown): value is RustProviderVerificationReset {
+  return isStringRecordValueMap(value) && value.chatStatus === 'unknown';
+}
+
+function isChatModelStatePlan(value: unknown): value is RustChatModelStatePlan {
+  if (!isStringRecordValueMap(value) || !Array.isArray(value.options)) return false;
+  const optionsAreValid = value.options.every(
+    (option) =>
+      isStringRecordValueMap(option) &&
+      isStringValue(option.value) &&
+      option.value.trim().length > 0 &&
+      isStringValue(option.label) &&
+      option.label.trim().length > 0,
+  );
+  if (
+    !optionsAreValid ||
+    !isStringValue(value.selectedModel) ||
+    !isValidNonNegativeInteger(value.enabledProviderCount) ||
+    !isValidNonNegativeInteger(value.availableModelCount) ||
+    value.availableModelCount !== value.options.length
+  ) {
+    return false;
+  }
+  return (
+    value.selectedModel.length === 0 ||
+    value.options.some(
+      (option) => isStringRecordValueMap(option) && option.value === value.selectedModel,
+    )
+  );
+}
+
+function isNativeVaultToolRequestPlan(value: unknown): value is RustNativeVaultToolRequestPlan {
+  if (!isStringRecordValueMap(value) || typeof value.ok !== 'boolean') return false;
+  if (!value.ok) {
+    return isStringRecordValueMap(value.error) && typeof value.error.code === 'string';
+  }
+  return isNativeVaultToolRequest(value.request);
+}
+
+function isNativeVaultLexicalHitPlan(value: unknown): value is RustNativeVaultLexicalHitPlan {
+  if (!isStringRecordValueMap(value)) return false;
+  return (
+    isValidNonNegativeInteger(value.startLine) &&
+    value.startLine > 0 &&
+    isValidNonNegativeInteger(value.endLine) &&
+    value.endLine >= value.startLine &&
+    isStringValue(value.preview) &&
+    (value.status === 'candidate' || value.status === 'verified')
+  );
+}
+
+function isToolResultSourceReference(value: unknown): value is RustToolResultSourceReference {
+  if (!isStringRecordValueMap(value)) return false;
+  const hasValidLine =
+    value.line === undefined || (isValidNonNegativeInteger(value.line) && value.line > 0);
+  const hasValidEndLine =
+    value.endLine === undefined ||
+    (isValidNonNegativeInteger(value.endLine) &&
+      value.endLine > 0 &&
+      isValidNonNegativeInteger(value.line) &&
+      value.endLine >= value.line);
+  return (
+    isStringValue(value.filePath) &&
+    (value.status === 'candidate' || value.status === 'verified') &&
+    value.requiresRead === true &&
+    hasValidLine &&
+    hasValidEndLine
+  );
+}
+
+function isNativeVaultToolRequest(value: unknown): value is RustNativeVaultToolRequest {
+  if (!isStringRecordValueMap(value) || typeof value.action !== 'string') return false;
+  if (value.action === 'stats') return true;
+  if (value.action === 'search') {
+    const queries = value.queries;
+    return (
+      typeof value.query === 'string' &&
+      (queries === undefined ||
+        (Array.isArray(queries) &&
+          queries.length >= 1 &&
+          queries.length <= 4 &&
+          queries.every((query) => typeof query === 'string' && query.length > 0))) &&
+      typeof value.path === 'string' &&
+      isNonNegativeSafeInteger(value.limit) &&
+      (value.mode === undefined ||
+        value.mode === 'auto' ||
+        value.mode === 'exact' ||
+        value.mode === 'word') &&
+      (value.field === undefined ||
+        value.field === 'both' ||
+        value.field === 'content' ||
+        value.field === 'path') &&
+      (value.filters === undefined || isNativeVaultFilters(value.filters)) &&
+      (value.match === 'all' || value.match === 'any' || value.match === 'phrase')
+    );
+  }
+  if (value.action === 'read') {
+    return (
+      typeof value.path === 'string' &&
+      isNonNegativeSafeInteger(value.startLine) &&
+      (value.startOffset === undefined || isNonNegativeSafeInteger(value.startOffset)) &&
+      (value.endLine === null || isNonNegativeSafeInteger(value.endLine))
+    );
+  }
+  if (value.action === 'related') {
+    return (
+      typeof value.path === 'string' &&
+      isNonNegativeSafeInteger(value.startLine) &&
+      (value.endLine === null || isNonNegativeSafeInteger(value.endLine)) &&
+      isNonNegativeSafeInteger(value.limit)
+    );
+  }
+  if (value.action === 'list') {
+    return (
+      typeof value.path === 'string' &&
+      isNonNegativeSafeInteger(value.cursor) &&
+      (value.filters === undefined || isNativeVaultFilters(value.filters)) &&
+      isNonNegativeSafeInteger(value.limit)
+    );
+  }
+  return (
+    value.action === 'links' &&
+    typeof value.path === 'string' &&
+    (value.direction === 'incoming' ||
+      value.direction === 'outgoing' ||
+      value.direction === 'both') &&
+    isNonNegativeSafeInteger(value.limit)
+  );
+}
+
+function isNativeVaultFilters(value: unknown): value is RustNativeVaultFilters {
+  if (!isStringRecordValueMap(value)) return false;
+  return (
+    (value.modifiedAfter === undefined || isNonNegativeSafeInteger(value.modifiedAfter)) &&
+    (value.modifiedBefore === undefined || isNonNegativeSafeInteger(value.modifiedBefore)) &&
+    (value.tags === undefined || (Array.isArray(value.tags) && value.tags.every(isStringValue))) &&
+    (value.properties === undefined ||
+      (isStringRecordValueMap(value.properties) &&
+        Object.values(value.properties).every(
+          (property) =>
+            typeof property === 'string' ||
+            typeof property === 'boolean' ||
+            (typeof property === 'number' && Number.isFinite(property)),
+        )))
+  );
+}
+
+function isNativeVaultListPlan(value: unknown): value is RustNativeVaultListPlan {
+  return (
+    isStringRecordValueMap(value) &&
+    Array.isArray(value.paths) &&
+    value.paths.every(isStringValue) &&
+    (value.nextCursor === null || isNonNegativeSafeInteger(value.nextCursor)) &&
+    isNonNegativeSafeInteger(value.total)
+  );
+}
+
+function isNativeVaultReadRangePlan(value: unknown): value is RustNativeVaultReadRangePlan {
+  return (
+    isStringRecordValueMap(value) &&
+    isNonNegativeSafeInteger(value.startLine) &&
+    isNonNegativeSafeInteger(value.endLine) &&
+    typeof value.truncated === 'boolean'
+  );
+}
+
+function isNativeVaultStatsPlan(value: unknown): value is RustNativeVaultStatsPlan {
+  return (
+    isStringRecordValueMap(value) &&
+    isNonNegativeSafeInteger(value.fileCount) &&
+    isNonNegativeSafeInteger(value.totalBytes)
+  );
+}
+
+function isNativeVaultSearchRrfPlan(
+  value: unknown,
+  candidateCount: number,
+  queryCount: number,
+): value is RustNativeVaultSearchRrfPlan {
+  if (
+    !isStringRecordValueMap(value) ||
+    !isNonNegativeSafeInteger(value.totalEntries) ||
+    !Array.isArray(value.hits) ||
+    value.hits.length > 20
+  ) {
+    return false;
+  }
+  return value.hits.every(
+    (hit) =>
+      isStringRecordValueMap(hit) &&
+      isBoundedIndexArray(hit.candidateIndexes, candidateCount) &&
+      hit.candidateIndexes.length > 0 &&
+      isNonNegativeSafeInteger(hit.representativeCandidateIndex) &&
+      hit.representativeCandidateIndex < candidateCount &&
+      hit.candidateIndexes.includes(hit.representativeCandidateIndex) &&
+      isBoundedIndexArray(hit.matchedQueryIndices, queryCount) &&
+      hit.matchedQueryIndices.length > 0 &&
+      typeof hit.rrfScore === 'number' &&
+      Number.isFinite(hit.rrfScore) &&
+      hit.rrfScore > 0,
+  );
+}
+
+function isNonNegativeSafeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isMentionCandidate(value: unknown): value is RustMentionCandidate {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<RustMentionCandidate>;
+  return (
+    typeof candidate.raw === 'string' &&
+    typeof candidate.name === 'string' &&
+    (candidate.tag === undefined || typeof candidate.tag === 'string') &&
+    (candidate.link === undefined || candidate.link === true) &&
+    (candidate.workspace === undefined ||
+      candidate.workspace === 'current' ||
+      candidate.workspace === 'tabs')
+  );
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+function isSourceSelectionReason(value: unknown): value is RustSourceSelectionReason {
+  return (
+    value === 'strong-structural-evidence' ||
+    value === 'structural-evidence' ||
+    value === 'keyword'
+  );
+}
+
+
+
+
+
+function isStringNumberRecord(value: unknown): value is Record<string, number> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.values(value).every((item) => Number.isFinite(item));
+}
+
+function isStringStringRecord(value: unknown): value is Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.values(value).every(isStringValue);
+}
+
+function isValidExcludePathFileInput(input: RustExcludePathFileInput): boolean {
+  return (
+    isStringValue(input.path) && Number.isFinite(input.sizeBytes) && Number.isFinite(input.mtimeMs)
+  );
+}
+
+function isRustExcludePathMatch(value: unknown): value is RustExcludePathMatch {
+  if (!value || typeof value !== 'object') return false;
+  const match = value as Partial<RustExcludePathMatch>;
+  return (
+    isStringValue(match.path) &&
+    Number.isSafeInteger(match.fileCount) &&
+    Number.isFinite(match.sizeBytes) &&
+    (match.latestMtimeMs === null || Number.isFinite(match.latestMtimeMs))
+  );
+}
+
+function isRustExcludePathMetadataPlan(value: unknown): value is RustExcludePathMetadataPlan {
+  if (!value || typeof value !== 'object') return false;
+  const plan = value as Partial<RustExcludePathMetadataPlan>;
+  return (
+    isStringValue(plan.entry) &&
+    (plan.kind === 'folder' || plan.kind === 'pattern') &&
+    isStringValue(plan.displayPath) &&
+    typeof plan.exists === 'boolean' &&
+    Array.isArray(plan.matches) &&
+    plan.matches.every(isRustExcludePathMatch) &&
+    Number.isSafeInteger(plan.matchCount) &&
+    Number.isSafeInteger(plan.totalFileCount) &&
+    Number.isFinite(plan.totalSizeBytes) &&
+    (plan.latestMtimeMs === null || Number.isFinite(plan.latestMtimeMs))
+  );
+}
+
+
+
+
+
+
+
+
+
+function isIndexedDbStorageLayout(value: unknown): value is RustIndexedDbStorageLayout {
+  if (!value || typeof value !== 'object') return false;
+  const layout = value as Partial<RustIndexedDbStorageLayout>;
+  return (
+    Array.isArray(layout.ownedVaultPrefixes) &&
+    layout.ownedVaultPrefixes.every(isStringValue) &&
+    Array.isArray(layout.cleanupLegacyNames) &&
+    layout.cleanupLegacyNames.every(isStringValue)
+  );
+}
+
+function isPluginOwnedFileMaintenanceInput(value: RustPluginOwnedFileMaintenanceInput): boolean {
+  return (
+    Array.isArray(value.records) &&
+    value.records.every(isPluginOwnedFileRecord) &&
+    [value.pluginDirectory, value.legacyDataDirectory].every(
+      (path) => isStringValue(path) && path.length > 0,
+    ) &&
+    // 지원 종료된 진단 로그처럼 회전 대상이 없는 경우 빈 문자열을 허용합니다.
+    isStringValue(value.eventLogPath) &&
+    Number.isFinite(value.now) &&
+    value.now >= 0 &&
+    Number.isFinite(value.staleTempAgeMs) &&
+    value.staleTempAgeMs >= 0 &&
+    isValidNonNegativeInteger(value.maxEventLogBytes) &&
+    typeof value.allowLegacyCleanup === 'boolean' &&
+    isValidNonNegativeInteger(value.maxDeletions)
+  );
+}
+
+function isPluginOwnedFileRecord(value: unknown): value is RustPluginOwnedFileRecord {
+  if (!value || typeof value !== 'object') return false;
+  const record = value as Partial<RustPluginOwnedFileRecord>;
+  return (
+    isStringValue(record.path) &&
+    record.path.length > 0 &&
+    Number.isFinite(record.mtime) &&
+    (record.mtime ?? -1) >= 0 &&
+    isValidNonNegativeInteger(record.size)
+  );
+}
+
+function isPluginOwnedFileMaintenancePlan(
+  value: unknown,
+): value is RustPluginOwnedFileMaintenancePlan {
+  if (!value || typeof value !== 'object') return false;
+  const plan = value as Partial<RustPluginOwnedFileMaintenancePlan>;
+  return (
+    Array.isArray(plan.deletePaths) &&
+    plan.deletePaths.every(isStringValue) &&
+    isValidNonNegativeInteger(plan.remainingDeleteCount) &&
+    (plan.rotateEventLogPath === null || isStringValue(plan.rotateEventLogPath))
+  );
+}
+
+function isValidSearchFileTypeInput(input: RustSearchFileTypeInput): boolean {
+  return (
+    isStringValue(input.filePath) &&
+    (input.extension === undefined || isStringValue(input.extension)) &&
+    typeof input.indexable === 'boolean' &&
+    (input.recommendationReason === undefined || isStringValue(input.recommendationReason))
+  );
+}
+
+function isValidSearchFileEligibilityInput(input: RustSearchFileEligibilityInput): boolean {
+  return (
+    isStringValue(input.filePath) &&
+    isStringValue(input.fileName) &&
+    isStringValue(input.extension) &&
+    isValidNonNegativeInteger(input.size)
+  );
+}
+
+function isValidSearchFileTextProbeInput(input: RustSearchFileTextProbeInput): boolean {
+  return (
+    isValidNonNegativeInteger(input.index) &&
+    typeof input.readable === 'boolean' &&
+    (input.readable || input.textValid !== true) &&
+    isStringValue(input.sample) &&
+    (input.textValid === undefined || typeof input.textValid === 'boolean') &&
+    (input.reason === undefined || (isStringValue(input.reason) && input.reason.length > 0 && input.textValid !== true))
+  );
+}
+
+function isNonNegativeIntegerArray(value: unknown): value is number[] {
+  return Array.isArray(value) && value.every(isValidNonNegativeInteger);
+}
+
+function isSearchFileIndexabilityPlan(value: unknown, fileCount: number): value is RustSearchFileIndexabilityPlan {
+  if (!value || typeof value !== 'object') return false;
+  const plan = value as Partial<RustSearchFileIndexabilityPlan>;
+  return (
+    isNonNegativeIntegerArray(plan.candidateIndices) &&
+    Array.isArray(plan.summaryInputs) &&
+    plan.summaryInputs.every(isValidSearchFileTypeInput) &&
+    isNonNegativeIntegerArray(plan.emptyIndices) &&
+    isNonNegativeIntegerArray(plan.policyExcludedIndices) &&
+    isNonNegativeIntegerArray(plan.unsupportedIndices) &&
+    Array.isArray(plan.failures) &&
+    plan.failures.every((failure) => failure && isValidNonNegativeInteger(failure.index) &&
+      isStringValue(failure.reason) && failure.reason.length > 0) &&
+    validInventoryIndices(plan, fileCount)
+  );
+}
+
+function validInventoryIndices(plan: Partial<RustSearchFileIndexabilityPlan>, fileCount: number): boolean {
+  const indices = [...(plan.candidateIndices ?? []), ...(plan.policyExcludedIndices ?? []),
+    ...(plan.emptyIndices ?? []), ...(plan.unsupportedIndices ?? []), ...(plan.failures ?? []).map((failure) => failure.index)];
+  return indices.length === fileCount && new Set(indices).size === indices.length &&
+    indices.every((index) => index < fileCount);
+}
+
+function isSearchFileTypeSummary(value: unknown): value is RustSearchFileTypeSummary {
+  if (!value || typeof value !== 'object') return false;
+  const summary = value as Partial<RustSearchFileTypeSummary>;
+  return (
+    Array.isArray(summary.targetTypes) &&
+    summary.targetTypes.every(isSearchFileTypeCount) &&
+    Array.isArray(summary.excludeRecommendations) &&
+    summary.excludeRecommendations.every(isSearchExcludeRecommendation) &&
+    typeof summary.totalTargetFiles === 'number' &&
+    Number.isSafeInteger(summary.totalTargetFiles) &&
+    summary.totalTargetFiles >= 0
+  );
+}
+
+function isSearchFileTypeCount(value: unknown): value is RustSearchFileTypeCount {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Partial<RustSearchFileTypeCount>;
+  return (
+    isStringValue(row.extension) &&
+    isStringValue(row.label) &&
+    typeof row.count === 'number' &&
+    Number.isSafeInteger(row.count) &&
+    row.count >= 0
+  );
+}
+
+function isSearchExcludeRecommendation(value: unknown): value is RustSearchExcludeRecommendation {
+  if (!isSearchFileTypeCount(value)) return false;
+  const row = value as Partial<RustSearchExcludeRecommendation>;
+  return isStringValue(row.reason);
+}
+
+function isRustExcludeValidationResult(value: unknown): value is RustExcludeValidationResult {
+  if (!value || typeof value !== 'object') return false;
+  const result = value as Partial<RustExcludeValidationResult>;
+  return (
+    isStringValue(result.normalized) &&
+    Array.isArray(result.issues) &&
+    result.issues.every(isRustExcludeValidationIssue) &&
+    typeof result.valid === 'boolean'
+  );
+}
+
+function isRustExcludeValidationIssue(value: unknown): value is RustExcludeValidationIssue {
+  if (!value || typeof value !== 'object') return false;
+  const issue = value as Partial<RustExcludeValidationIssue>;
+  return (
+    (issue.level === 'error' || issue.level === 'warning') &&
+    (issue.code === 'empty' ||
+      issue.code === 'trimmed' ||
+      issue.code === 'duplicate' ||
+      issue.code === 'comma' ||
+      issue.code === 'path-backslash' ||
+      issue.code === 'path-leading-slash' ||
+      issue.code === 'path-missing' ||
+      issue.code === 'extension-leading-dot' ||
+      issue.code === 'extension-invalid' ||
+      issue.code === 'extension-protected-document')
+  );
+}
+
+function isSourceReferencePlan(value: unknown): value is RustSourceReferencePlan {
+  if (!value || typeof value !== 'object') return false;
+  const reference = value as Partial<RustSourceReferencePlan>;
+  return (
+    isStringValue(reference.label) &&
+    isStringValue(reference.target) &&
+    (reference.kind === 'wikilink' ||
+      reference.kind === 'markdown-link' ||
+      reference.kind === 'source-id') &&
+    Array.isArray(reference.aliases) &&
+    reference.aliases.every(isStringValue)
+  );
+}
+
+function isSourceValidationWarningPlan(value: unknown): value is RustSourceValidationWarningPlan {
+  if (!value || typeof value !== 'object') return false;
+  const warning = value as Partial<RustSourceValidationWarningPlan>;
+  return (
+    isStringValue(warning.id) &&
+    isStringValue(warning.label) &&
+    (warning.kind === 'missing-link' || warning.kind === 'unverified-source')
+  );
+}
+
+function isSourceValidationInputPlan(value: unknown): value is RustSourceValidationInputPlan {
+  if (!value || typeof value !== 'object') return false;
+  const plan = value as Partial<RustSourceValidationInputPlan>;
+  return (
+    Array.isArray(plan.verifiedCitationIds) &&
+    plan.verifiedCitationIds.every(isStringValue) &&
+    Array.isArray(plan.verifiedPaths) &&
+    plan.verifiedPaths.every(isStringValue) &&
+    Array.isArray(plan.aliasCandidates) &&
+    plan.aliasCandidates.every(isStringValue)
+  );
+}
+
+function isAssistantResponseClassification(
+  value: unknown,
+): value is RustAssistantResponseClassification {
+  if (!value || typeof value !== 'object') return false;
+  const classification = value as Partial<RustAssistantResponseClassification>;
+  if (
+    classification.type === 'answer' &&
+    isStringValue(classification.content) &&
+    isStringValue(classification.reasoning)
+  ) {
+    return true;
+  }
+  if (classification.type !== 'question') return false;
+  return (
+    isStringValue(classification.content) &&
+    isStringValue(classification.reasoning) &&
+    isAssistantQuestionPlan(classification.question) &&
+    isStringValue(classification.originalContent)
+  );
+}
+
+function isAssistantQuestionPlan(value: unknown): value is RustAssistantQuestionPlan {
+  if (!value || typeof value !== 'object') return false;
+  const question = value as Partial<RustAssistantQuestionPlan>;
+  return (
+    isStringValue(question.prompt) &&
+    Array.isArray(question.choices) &&
+    question.choices.every(isAssistantChoicePlan) &&
+    (question.selectionMode === 'single' || question.selectionMode === 'multiple') &&
+    question.allowFreeText === true &&
+    (question.source === 'answer' || question.source === 'reasoning-leak')
+  );
+}
+
+function isAssistantChoicePlan(value: unknown): value is RustAssistantChoicePlan {
+  if (!value || typeof value !== 'object') return false;
+  const choice = value as Partial<RustAssistantChoicePlan>;
+  return isStringValue(choice.id) && isStringValue(choice.label);
+}
+
+function isRustReasoningChunk(value: unknown): value is RustReasoningChunk {
+  if (!value || typeof value !== 'object') return false;
+  const chunk = value as Partial<RustReasoningChunk>;
+  return (
+    isStringValue(chunk.content) &&
+    (chunk.reasoning === undefined || isStringValue(chunk.reasoning))
+  );
+}
+
+function isChatMessagePlan(value: unknown): value is RustChatMessagePlan {
+  if (!value || typeof value !== 'object') return false;
+  const message = value as Partial<RustChatMessagePlan>;
+  return (
+    isStringValue(message.id) &&
+    (message.schemaVersion === undefined ||
+      (typeof message.schemaVersion === 'number' &&
+        Number.isInteger(message.schemaVersion) &&
+        message.schemaVersion >= 0)) &&
+    (message.role === 'system' ||
+      message.role === 'user' ||
+      message.role === 'assistant' ||
+      message.role === 'tool') &&
+    isStringValue(message.content) &&
+    typeof message.timestamp === 'number' &&
+    Number.isFinite(message.timestamp) &&
+    isStringValue(message.createdAt) &&
+    isStringValue(message.updatedAt) &&
+    (message.status === 'pending' ||
+      message.status === 'streaming' ||
+      message.status === 'complete' ||
+      message.status === 'error') &&
+    (message.providerKey === undefined || isStringValue(message.providerKey)) &&
+    (message.providerLabel === undefined || isStringValue(message.providerLabel)) &&
+    (message.model === undefined || isStringValue(message.model)) &&
+    (message.errorMessage === undefined || isStringValue(message.errorMessage)) &&
+    (message.reasoning === undefined || isStringValue(message.reasoning)) &&
+    (message.toolCalls === undefined || Array.isArray(message.toolCalls)) &&
+    (message.citations === undefined || Array.isArray(message.citations)) &&
+    (message.sourceWarnings === undefined || Array.isArray(message.sourceWarnings)) &&
+    (message.contextAttachments === undefined || Array.isArray(message.contextAttachments)) &&
+    (message.assistantQuestion === undefined ||
+      (typeof message.assistantQuestion === 'object' && message.assistantQuestion !== null)) &&
+    (message.branchOf === undefined || isStringValue(message.branchOf)) &&
+    (message.branchRoot === undefined || isStringValue(message.branchRoot)) &&
+    (message.variantOf === undefined || isStringValue(message.variantOf)) &&
+    (message.stopReason === undefined || isStringValue(message.stopReason)) &&
+    (message.providerCapability === undefined ||
+      (typeof message.providerCapability === 'object' && message.providerCapability !== null)) &&
+    (message.turnStage === undefined || isStringValue(message.turnStage)) &&
+    (message.toolRound === undefined ||
+      (typeof message.toolRound === 'number' &&
+        Number.isInteger(message.toolRound) &&
+        message.toolRound >= 0)) &&
+    (message.toolRoundLogs === undefined || Array.isArray(message.toolRoundLogs)) &&
+    (message.contextBudgetSnapshot === undefined ||
+      (typeof message.contextBudgetSnapshot === 'object' &&
+        message.contextBudgetSnapshot !== null)) &&
+    (message.dataBoundarySnapshot === undefined ||
+      (typeof message.dataBoundarySnapshot === 'object' &&
+        message.dataBoundarySnapshot !== null)) &&
+    (message.usageSnapshot === undefined || isTurnUsageSnapshot(message.usageSnapshot)) &&
+    (message.indexedMatchInventory === undefined || Array.isArray(message.indexedMatchInventory)) &&
+    (message.indexedReviewDiagnostics === undefined ||
+      (typeof message.indexedReviewDiagnostics === 'object' &&
+        message.indexedReviewDiagnostics !== null)) &&
+    (message.indexedReviewNotice === undefined || isStringValue(message.indexedReviewNotice)) &&
+    (message.errorKind === undefined || isStringValue(message.errorKind)) &&
+    (message.errorRetryAt === undefined || isStringValue(message.errorRetryAt)) &&
+    (message.actionHistory === undefined || Array.isArray(message.actionHistory))
+  );
+}
+
+function isChatMetaPlan(value: unknown): value is RustChatMetaPlan {
+  if (!value || typeof value !== 'object') return false;
+  const meta = value as Partial<RustChatMetaPlan>;
+  return (
+    isStringValue(meta.title) &&
+    isStringValue(meta.created) &&
+    typeof meta.messageCount === 'number' &&
+    Number.isInteger(meta.messageCount) &&
+    meta.messageCount >= 0 &&
+    (meta.updated === undefined || isStringValue(meta.updated)) &&
+    (meta.preview === undefined || isStringValue(meta.preview)) &&
+    (meta.provider === undefined || isStringValue(meta.provider)) &&
+    (meta.model === undefined || isStringValue(meta.model))
+  );
+}
+
+function isChatSaveMetadataPlan(value: unknown): value is RustChatSaveMetadataPlan {
+  if (!value || typeof value !== 'object') return false;
+  const metadata = value as Partial<RustChatSaveMetadataPlan>;
+  return (
+    isStringValue(metadata.title) &&
+    isStringValue(metadata.created) &&
+    typeof metadata.sourceCount === 'number' &&
+    Number.isInteger(metadata.sourceCount) &&
+    metadata.sourceCount >= 0 &&
+    (metadata.provider === undefined || isStringValue(metadata.provider)) &&
+    (metadata.model === undefined || isStringValue(metadata.model)) &&
+    (metadata.summary === undefined || isStringValue(metadata.summary))
+  );
+}
+
+function isContextSourcePlan(value: unknown): value is RustContextSourcePlan {
+  if (!value || typeof value !== 'object') return false;
+  const plan = value as Partial<RustContextSourcePlan>;
+  return (
+    Array.isArray(plan.citations) &&
+    plan.citations.every(isContextCitationPlan) &&
+    Array.isArray(plan.blocks) &&
+    plan.blocks.every(isContextSourceBlockPlan) &&
+    Array.isArray(plan.sourceIds) &&
+    plan.sourceIds.every(isStringValue) &&
+    typeof plan.rejectedCount === 'number' &&
+    Number.isInteger(plan.rejectedCount) &&
+    plan.rejectedCount >= 0
+  );
+}
+
+function isContextBudgetAppendPlan(value: unknown): value is RustContextBudgetAppendPlan {
+  if (!value || typeof value !== 'object') return false;
+  const plan = value as Partial<RustContextBudgetAppendPlan>;
+  return (
+    isStringValue(plan.text) &&
+    isValidNonNegativeInteger(plan.remainingChars) &&
+    typeof plan.complete === 'boolean' &&
+    typeof plan.appended === 'boolean'
+  );
+}
+
+function isChatContextMentionPlan(
+  value: unknown,
+  mentionCount: number,
+): value is RustChatContextMentionPlan {
+  if (!value || typeof value !== 'object') return false;
+  const plan = value as Partial<RustChatContextMentionPlan>;
+  return (
+    isBoundedIndexArray(plan.fileIndices, mentionCount) &&
+    isBoundedIndexArray(plan.folderIndices, mentionCount) &&
+    isBoundedIndexArray(plan.tagIndices, mentionCount) &&
+    isBoundedIndexArray(plan.serverIndices, mentionCount) &&
+    typeof plan.useAutoSearch === 'boolean' &&
+    isAutoSearchReason(plan.autoSearchReason)
+  );
+}
+
+function isChatContextMentionType(value: string): boolean {
+  return value === 'file' || value === 'folder' || value === 'server' || value === 'tag';
+}
+
+function isAutoSearchReason(value: unknown): value is RustAutoSearchReason {
+  return (
+    value === 'no-mentions' ||
+    value === 'server-only' ||
+    value === 'server-and-vault' ||
+    value === 'vault-mention' ||
+    value === 'implicit' ||
+    value === 'disabled'
+  );
+}
+
+function isContextCitationPlan(value: unknown): value is RustContextCitationPlan {
+  if (!value || typeof value !== 'object') return false;
+  const citation = value as Partial<RustContextCitationPlan>;
+  return (
+    isStringValue(citation.id) &&
+    isStringValue(citation.filePath) &&
+    (citation.heading === undefined || isStringValue(citation.heading)) &&
+    (citation.line === undefined || isValidNonNegativeInteger(citation.line)) &&
+    (citation.endLine === undefined || isValidNonNegativeInteger(citation.endLine)) &&
+    (citation.score === undefined || Number.isFinite(citation.score)) &&
+    isContextSourceStatus(citation.status) &&
+    (citation.detail === undefined || isStringValue(citation.detail)) &&
+    isStringValue(citation.preview) &&
+    typeof citation.previewTruncated === 'boolean' &&
+    (citation.selectionReason === undefined || isSourceSelectionReason(citation.selectionReason))
+  );
+}
+
+function isContextSourceBlockPlan(value: unknown): value is RustContextSourceBlockPlan {
+  if (!value || typeof value !== 'object') return false;
+  const block = value as Partial<RustContextSourceBlockPlan>;
+  return isStringValue(block.sourceId) && isStringValue(block.text);
+}
+
+function isContextSourceStatus(value: unknown): value is RustContextSourceStatus {
+  return (
+    value === 'candidate' ||
+    value === 'verified' ||
+    value === 'missing' ||
+    value === 'stale' ||
+    value === 'low-relevance'
+  );
+}
+
+function isVaultLinkCandidatePlan(value: unknown): value is RustVaultLinkCandidatePlan {
+  if (!value || typeof value !== 'object') return false;
+  const plan = value as Partial<RustVaultLinkCandidatePlan>;
+  return (
+    Array.isArray(plan.candidates) &&
+    plan.candidates.every(isStringValue) &&
+    isStringValue(plan.fallbackBasename)
+  );
+}
+
+function isFolderMentionFilePlan(
+  value: unknown,
+  maxExclusive: number,
+): value is RustFolderMentionFilePlan {
+  if (!value || typeof value !== 'object') return false;
+  const plan = value as Partial<RustFolderMentionFilePlan>;
+  return (
+    isBoundedIndexArray(plan.indices, maxExclusive) &&
+    typeof plan.partial === 'boolean' &&
+    isValidNonNegativeInteger(plan.matchedCount) &&
+    isFolderLimitReason(plan.limitReason)
+  );
+}
+
+function isFolderLimitReason(value: unknown): value is RustFolderLimitReason {
+  return value === 'complete' || value === 'max-files';
+}
+
+
+
+
+
+
+
+
+
+function isRustMcpJsonValidationResult(value: unknown): value is RustMcpJsonValidationResult {
+  if (!value || typeof value !== 'object') return false;
+  const result = value as Partial<RustMcpJsonValidationResult>;
+  if (typeof result.valid !== 'boolean') return false;
+
+  if (result.valid) {
+    return result.data !== undefined && typeof result.data === 'object' && result.data !== null;
+  }
+
+  if (!isStringValue(result.errorCode)) return false;
+  return (
+    (result.serverName === undefined || isStringValue(result.serverName)) &&
+    (result.message === undefined || isStringValue(result.message))
+  );
+}
+
+function isRustMcpToolNormalizedResult(value: unknown): value is RustMcpToolNormalizedResult {
+  if (!value || typeof value !== 'object') return false;
+  const result = value as Partial<RustMcpToolNormalizedResult>;
+  return isStringValue(result.displayText) && isStringValue(result.modelText);
+}
+
+function isRustMcpToolErrorInfo(value: unknown): value is RustMcpToolErrorInfo {
+  if (!value || typeof value !== 'object') return false;
+  const result = value as Partial<RustMcpToolErrorInfo>;
+  return (
+    isRustMcpToolErrorKind(result.kind) &&
+    (result.pattern === undefined || isStringValue(result.pattern)) &&
+    (result.field === undefined || isStringValue(result.field)) &&
+    (result.message === undefined || isStringValue(result.message))
+  );
+}
+
+function isRustMcpToolErrorKind(value: unknown): value is RustMcpToolErrorKind {
+  return (
+    value === 'validation-pattern' ||
+    value === 'validation-field' ||
+    value === 'validation-required' ||
+    value === 'validation-generic' ||
+    value === 'validation-schema-failed' ||
+    value === 'raw'
+  );
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+function normalizeNonNegativeInteger(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.floor(value));
+}
+
+function isValidNonNegativeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function decodeBase64ToBytes(base64: string): Uint8Array {
+  if (typeof atob === 'function') {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) {
+      bytes[index] = binary.charCodeAt(index);
+    }
+    return bytes;
+  }
+
+  return Uint8Array.from(Buffer.from(base64, 'base64'));
+}
+
+/** 구 생성물에서도 공통 UI 모듈 로딩은 보존하고 새 계산만 닫습니다. */

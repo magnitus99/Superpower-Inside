@@ -8,32 +8,32 @@ import {
   countFilesByExtensionsRust,
   planExcludePathMetadataRust,
   isExcludedExtRust,
-  isRagFrontmatterExcludedRust,
-  planRagFileContentProbeIndicesRust,
-  planRagFileIndexabilityRust,
-  planRagIndexingManifestRust,
-  planRagFileTypeSummaryRust,
-  type RustRagFileEligibilityInput,
-  type RustRagFileIndexabilityPlan,
-  type RustRagFileTextProbeInput,
+  isSearchFrontmatterExcludedRust,
+  planSearchFileContentProbeIndicesRust,
+  planSearchFileIndexabilityRust,
+  planSearchIndexingManifestRust,
+  planSearchFileTypeSummaryRust,
+  type RustSearchFileEligibilityInput,
+  type RustSearchFileIndexabilityPlan,
+  type RustSearchFileTextProbeInput,
   type RustSourceRevision,
-} from '../rag/rust-core';
-import type { RAGConfig, ChatConfig } from '../settings';
+} from '../core/rust-core';
+import type { SearchConfig, ChatConfig } from '../settings';
 import { normalizeRustIndices, selectByRustIndices } from './rust-index-plan';
 
-export interface RagFileTypeCount {
+export interface SearchFileTypeCount {
   extension: string;
   label: string;
   count: number;
 }
 
-export interface RagExcludeRecommendation extends RagFileTypeCount {
+export interface SearchExcludeRecommendation extends SearchFileTypeCount {
   reason: string;
 }
 
-export interface RagFileTypeSummary {
-  targetTypes: RagFileTypeCount[];
-  excludeRecommendations: RagExcludeRecommendation[];
+export interface SearchFileTypeSummary {
+  targetTypes: SearchFileTypeCount[];
+  excludeRecommendations: SearchExcludeRecommendation[];
   totalTargetFiles: number;
 }
 
@@ -73,44 +73,44 @@ const DEFAULT_EXCLUDE_PATHS = [
   '.playwright-cli',
 ];
 
-export interface RagFileFailure {
+export interface SearchFileFailure {
   file: TFile;
   reason: string;
 }
 
 /** 본문 없는 단일 스캔 manifest. 허용 자료 수는 candidates + failures이며 제외와 바이너리는 별도다. */
-export interface RagFileInventory {
+export interface SearchFileInventory {
   candidates: TFile[];
-  failures: RagFileFailure[];
+  failures: SearchFileFailure[];
   emptyFiles: TFile[];
   policyExcluded: TFile[];
   unsupported: TFile[];
   totalVaultFiles: number;
 }
 
-export type RagIndexingVerdict =
+export type SearchIndexingVerdict =
   | { kind: 'candidate' | 'policy-excluded' | 'unsupported'; mtime: number; size: number }
   | { kind: 'failed'; mtime: number; size: number; reason: string };
 
 /** 후보는 아직 byte 검증 전입니다. 일반 inventory API의 검증 의미와 구별합니다. */
-export interface RagIndexingManifest extends RagFileInventory {
+export interface SearchIndexingManifest extends SearchFileInventory {
   verification: 'metadata-only';
-  verdicts: Map<string, RagIndexingVerdict>;
+  verdicts: Map<string, SearchIndexingVerdict>;
   isCurrent(): boolean;
 }
 
-const indexingManifestOwners = new WeakMap<RagIndexingManifest, { current(): boolean; snapshots: Map<TFile, RagProbeSnapshot> }>();
+const indexingManifestOwners = new WeakMap<SearchIndexingManifest, { current(): boolean; snapshots: Map<TFile, SearchProbeSnapshot> }>();
 
-export function getRagIndexingManifest(vault: Vault, ragConfig: RAGConfig, chatConfig: ChatConfig): RagIndexingManifest {
+export function getSearchIndexingManifest(vault: Vault, searchConfig: SearchConfig, chatConfig: ChatConfig): SearchIndexingManifest {
   const files = vault.getFiles();
-  const policy = readRagEligibilityPolicy(vault, ragConfig, chatConfig);
-  const cache = getRagEligibilityCache(vault);
+  const policy = readSearchEligibilityPolicy(vault, searchConfig, chatConfig);
+  const cache = getSearchEligibilityCache(vault);
   const revision = cache.revision;
   const snapshots = files.map(probeSnapshot);
-  const plan = planRagIndexingManifestRust(files.map(toRagFileEligibilityInput), policy.excludePaths, policy.excludeExts);
+  const plan = planSearchIndexingManifestRust(files.map(toSearchFileEligibilityInput), policy.excludePaths, policy.excludeExts);
   if (!plan) throw new Error('Rust source indexing manifest is unavailable (regenerate WASM).');
-  const ownerCurrent = (): boolean => !cache.disposed && cache.revision === revision && JSON.stringify(policy) === JSON.stringify(readRagEligibilityPolicy(vault, ragConfig, chatConfig));
-  const manifest: RagIndexingManifest = {
+  const ownerCurrent = (): boolean => !cache.disposed && cache.revision === revision && JSON.stringify(policy) === JSON.stringify(readSearchEligibilityPolicy(vault, searchConfig, chatConfig));
+  const manifest: SearchIndexingManifest = {
     verification: 'metadata-only', verdicts: new Map(),
     candidates: selectByRustIndices(files, plan.candidateIndices, { dedupe: true }),
     failures: plan.failures.map(({ index, reason }) => ({ file: files[index], reason })),
@@ -130,7 +130,7 @@ export function getRagIndexingManifest(vault: Vault, ragConfig: RAGConfig, chatC
     const verdict = entry.verdict;
     if (verdict.reason === 'binary') { manifest.unsupported.push(file); return false; }
     if (verdict.textValid) {
-      const excluded = isRagFrontmatterExcludedRust(verdict.metadata.frontmatter);
+      const excluded = isSearchFrontmatterExcludedRust(verdict.metadata.frontmatter);
       if (excluded === true) { manifest.policyExcluded.push(file); return false; }
       if (excluded === false) manifest.verdicts.set(file.path, { kind: 'candidate', mtime: file.stat.mtime, size: file.stat.size });
     }
@@ -140,23 +140,23 @@ export function getRagIndexingManifest(vault: Vault, ragConfig: RAGConfig, chatC
 }
 
 /** 경로·확장자·민감 파일 정책만 확인합니다. YAML은 준비한 현재 본문으로 별도 검사합니다. */
-export function isRagFileMetadataExcluded(vault: Vault, file: TFile, ragConfig: RAGConfig, chatConfig: ChatConfig): boolean {
-  const policy = readRagEligibilityPolicy(vault, ragConfig, chatConfig);
-  const plan = planRagIndexingManifestRust([toRagFileEligibilityInput(file)], policy.excludePaths, policy.excludeExts);
+export function isSearchFileMetadataExcluded(vault: Vault, file: TFile, searchConfig: SearchConfig, chatConfig: ChatConfig): boolean {
+  const policy = readSearchEligibilityPolicy(vault, searchConfig, chatConfig);
+  const plan = planSearchIndexingManifestRust([toSearchFileEligibilityInput(file)], policy.excludePaths, policy.excludeExts);
   if (!plan) throw new Error('Rust source policy is unavailable.');
   return plan.policyExcludedIndices.length > 0;
 }
 
 /** 목록의 모든 파일을 파일별 호출 대신 한 번의 정책 계획으로 필터합니다. */
-export function getRagMetadataEligibleFiles(
+export function getSearchMetadataEligibleFiles(
   vault: Vault,
   files: readonly TFile[],
-  ragConfig: RAGConfig,
+  searchConfig: SearchConfig,
   chatConfig: ChatConfig,
 ): TFile[] {
-  const policy = readRagEligibilityPolicy(vault, ragConfig, chatConfig);
-  const plan = planRagIndexingManifestRust(
-    files.map(toRagFileEligibilityInput),
+  const policy = readSearchEligibilityPolicy(vault, searchConfig, chatConfig);
+  const plan = planSearchIndexingManifestRust(
+    files.map(toSearchFileEligibilityInput),
     policy.excludePaths,
     policy.excludeExts,
   );
@@ -165,27 +165,27 @@ export function getRagMetadataEligibleFiles(
   return files.filter((_, index) => !excluded.has(index));
 }
 
-export function getRagPreparedContentVerdict(vault: Vault, file: TFile, content: string, ragConfig: RAGConfig, chatConfig: ChatConfig): { kind: 'candidate' | 'policy-excluded' | 'failed'; reason?: string } {
-  if (isRagFileMetadataExcluded(vault, file, ragConfig, chatConfig)) return { kind: 'policy-excluded' };
-  const metadata = parseRagFrontmatterContent(file, content);
+export function getSearchPreparedContentVerdict(vault: Vault, file: TFile, content: string, searchConfig: SearchConfig, chatConfig: ChatConfig): { kind: 'candidate' | 'policy-excluded' | 'failed'; reason?: string } {
+  if (isSearchFileMetadataExcluded(vault, file, searchConfig, chatConfig)) return { kind: 'policy-excluded' };
+  const metadata = parseSearchFrontmatterContent(file, content);
   if (metadata.frontmatterUnreadable) return { kind: 'failed', reason: 'frontmatter-unreadable' };
-  const excluded = isRagFrontmatterExcludedRust(metadata.frontmatter);
+  const excluded = isSearchFrontmatterExcludedRust(metadata.frontmatter);
   if (excluded === null) return { kind: 'failed', reason: 'frontmatter-unavailable' };
   return { kind: excluded ? 'policy-excluded' : 'candidate' };
 }
 
-export function recordRagIndexingVerdict(inventory: RagFileInventory | undefined, file: TFile, verdict: Omit<RagIndexingVerdict, 'mtime' | 'size'> & { reason?: string }): void {
+export function recordSearchIndexingVerdict(inventory: SearchFileInventory | undefined, file: TFile, verdict: Omit<SearchIndexingVerdict, 'mtime' | 'size'> & { reason?: string }): void {
   if (!inventory || !('verification' in inventory) || inventory.verification !== 'metadata-only') return;
-  const manifest = inventory as RagIndexingManifest;
+  const manifest = inventory as SearchIndexingManifest;
   const owner = indexingManifestOwners.get(manifest);
   const snapshot = owner?.snapshots.get(file);
   if (!owner?.current() || !snapshot || !sameProbeSnapshot(snapshot, probeSnapshot(file))) return;
   if (verdict.kind === 'failed') manifest.verdicts.set(file.path, { kind: 'failed', mtime: file.stat.mtime, size: file.stat.size, reason: verdict.reason ?? 'preparation-failed' });
   else manifest.verdicts.set(file.path, { kind: verdict.kind, mtime: file.stat.mtime, size: file.stat.size });
 }/** 완료 proof에는 모든 후보가 실제 판정되고 같은 이벤트 epoch인 경우만 반환합니다. */
-export function getSettledRagIndexingInventory(manifest: RagIndexingManifest): RagFileInventory | null {
+export function getSettledSearchIndexingInventory(manifest: SearchIndexingManifest): SearchFileInventory | null {
   if (!manifest.isCurrent()) return null;
-  const inventory: RagFileInventory = { candidates: [], failures: [...manifest.failures], emptyFiles: [...manifest.emptyFiles], policyExcluded: [...manifest.policyExcluded], unsupported: [...manifest.unsupported], totalVaultFiles: manifest.totalVaultFiles };
+  const inventory: SearchFileInventory = { candidates: [], failures: [...manifest.failures], emptyFiles: [...manifest.emptyFiles], policyExcluded: [...manifest.policyExcluded], unsupported: [...manifest.unsupported], totalVaultFiles: manifest.totalVaultFiles };
   for (const file of manifest.candidates) {
     const verdict = manifest.verdicts.get(file.path);
     if (!verdict || verdict.mtime !== file.stat.mtime || verdict.size !== file.stat.size) return null;
@@ -197,14 +197,14 @@ export function getSettledRagIndexingInventory(manifest: RagIndexingManifest): R
   return inventory;
 }
 
-export async function getRagFileInventory(
+export async function getSearchFileInventory(
   vault: Vault,
-  ragConfig: RAGConfig,
+  searchConfig: SearchConfig,
   chatConfig: ChatConfig,
-): Promise<RagFileInventory> {
+): Promise<SearchFileInventory> {
   const files = vault.getFiles();
-  const plan = await planRagFileIndexability(vault, files, () =>
-    readRagEligibilityPolicy(vault, ragConfig, chatConfig),
+  const plan = await planSearchFileIndexability(vault, files, () =>
+    readSearchEligibilityPolicy(vault, searchConfig, chatConfig),
   );
   return {
     candidates: selectByRustIndices(files, plan.candidateIndices, { dedupe: true }),
@@ -216,13 +216,13 @@ export async function getRagFileInventory(
   };
 }
 
-export async function getRagCandidateFiles(
+export async function getSearchCandidateFiles(
   vault: Vault,
-  ragConfig: RAGConfig,
+  searchConfig: SearchConfig,
   chatConfig: ChatConfig,
 ): Promise<TFile[]> {
   try {
-    return (await getRagFileInventory(vault, ragConfig, chatConfig)).candidates;
+    return (await getSearchFileInventory(vault, searchConfig, chatConfig)).candidates;
   } catch (error) {
     // 기존 후보 API의 dispose 중 빈 목록 계약만 유지하고 manifest/status는 취소를 전파한다.
     if (error instanceof DOMException && error.name === 'AbortError') return [];
@@ -230,20 +230,20 @@ export async function getRagCandidateFiles(
   }
 }
 
-export async function isRagCandidateFile(
+export async function isSearchCandidateFile(
   vault: Vault,
   file: TFile,
-  ragConfig: RAGConfig,
+  searchConfig: SearchConfig,
   chatConfig: ChatConfig,
 ): Promise<boolean> {
-  const plan = await planRagFileIndexability(vault, [file], () =>
-    readRagEligibilityPolicy(vault, ragConfig, chatConfig),
+  const plan = await planSearchFileIndexability(vault, [file], () =>
+    readSearchEligibilityPolicy(vault, searchConfig, chatConfig),
   );
   return selectByRustIndices([file], plan.candidateIndices, { dedupe: true }).length === 1;
 }
 
-export async function isRagIndexableFile(vault: Vault, file: TFile): Promise<boolean> {
-  const plan = await planRagFileIndexability(vault, [file], () => ({
+export async function isSearchIndexableFile(vault: Vault, file: TFile): Promise<boolean> {
+  const plan = await planSearchFileIndexability(vault, [file], () => ({
     excludePaths: [],
     excludeExts: [],
   }));
@@ -256,47 +256,47 @@ export async function isRagIndexableFile(vault: Vault, file: TFile): Promise<boo
  * 확장자 제외는 자동 검색·인덱싱 범위를 줄이는 설정이므로 명시 참조에는 적용하지 않습니다.
  * 경로 제외·민감 파일·YAML 제외·크기·이진 형식 제한은 그대로 유지합니다.
  */
-export async function isExplicitRagReadAllowed(
+export async function isExplicitSearchReadAllowed(
   vault: Vault,
   file: TFile,
-  ragConfig: RAGConfig,
+  searchConfig: SearchConfig,
   chatConfig: ChatConfig,
 ): Promise<boolean> {
-  if (isExcludedPath(file.path, getEffectiveExcludePaths(ragConfig, chatConfig, vault.configDir)))
+  if (isExcludedPath(file.path, getEffectiveExcludePaths(searchConfig, chatConfig, vault.configDir)))
     return false;
-  return isRagIndexableFile(vault, file);
+  return isSearchIndexableFile(vault, file);
 }
 
 /** 개별 작업에서도 경로·확장자·현재 YAML 제외를 다시 확인합니다. */
-export async function isRagFileExcluded(
+export async function isSearchFileExcluded(
   vault: Vault,
   file: TFile,
-  ragConfig: RAGConfig,
+  searchConfig: SearchConfig,
   chatConfig: ChatConfig,
 ): Promise<boolean> {
   if (
-    isExcludedPath(file.path, getEffectiveExcludePaths(ragConfig, chatConfig, vault.configDir)) ||
-    isExcludedExt(file.path, ragConfig.excludeExts)
+    isExcludedPath(file.path, getEffectiveExcludePaths(searchConfig, chatConfig, vault.configDir)) ||
+    isExcludedExt(file.path, searchConfig.excludeExts)
   )
     return true;
-  const metadata = await readRagFrontmatter(vault, file);
+  const metadata = await readSearchFrontmatter(vault, file);
   return (
     metadata.frontmatterUnreadable === true ||
-    isRagFrontmatterExcludedRust(metadata.frontmatter) !== false
+    isSearchFrontmatterExcludedRust(metadata.frontmatter) !== false
   );
-}export async function getRagFileTypeSummary(
+}export async function getSearchFileTypeSummary(
   vault: Vault,
-  ragConfig: RAGConfig,
+  searchConfig: SearchConfig,
   chatConfig: ChatConfig,
-): Promise<RagFileTypeSummary> {
-  const plan = await planRagFileIndexability(vault, vault.getFiles(), () =>
-    readRagEligibilityPolicy(vault, ragConfig, chatConfig),
+): Promise<SearchFileTypeSummary> {
+  const plan = await planSearchFileIndexability(vault, vault.getFiles(), () =>
+    readSearchEligibilityPolicy(vault, searchConfig, chatConfig),
   );
-  const summary = planRagFileTypeSummaryRust(plan.summaryInputs, t('noExtensionLabel'));
+  const summary = planSearchFileTypeSummaryRust(plan.summaryInputs, t('noExtensionLabel'));
   if (!summary) throw new Error('Rust file type summary is unavailable.');
   return {
     ...summary,
-    excludeRecommendations: summary.excludeRecommendations.map(localizeRagExcludeRecommendation),
+    excludeRecommendations: summary.excludeRecommendations.map(localizeSearchExcludeRecommendation),
   };
 }
 
@@ -403,17 +403,17 @@ function getPathExtension(filePath: string): string {
 // 부분 바이트 API가 없어 전체 파일을 읽으므로 최소 안전 큐로 제한합니다.
 const VAULT_READ_CONCURRENCY = 1;
 
-type RagFrontmatter = Pick<RustRagFileEligibilityInput, 'frontmatter' | 'frontmatterUnreadable'>;
-interface RagProbeVerdict {
+type SearchFrontmatter = Pick<RustSearchFileEligibilityInput, 'frontmatter' | 'frontmatterUnreadable'>;
+interface SearchProbeVerdict {
   contentHash?: string;
   sourceMetadataHash?: string;
   readable: boolean;
   textValid: boolean;
   reason?: string;
-  metadata: RagFrontmatter;
+  metadata: SearchFrontmatter;
   reusable: boolean;
 }
-interface RagProbeSnapshot {
+interface SearchProbeSnapshot {
   file: TFile;
   path: string;
   extension: string;
@@ -422,15 +422,15 @@ interface RagProbeSnapshot {
   decoder: typeof decodeSourceBytesRust;
   decoderVersion: string;
 }
-interface RagProbeEntry {
-  snapshot: RagProbeSnapshot;
-  result: Promise<RagProbeVerdict>;
-  verdict?: RagProbeVerdict;
+interface SearchProbeEntry {
+  snapshot: SearchProbeSnapshot;
+  result: Promise<SearchProbeVerdict>;
+  verdict?: SearchProbeVerdict;
   users: number;
 }
-interface RagEligibilityCache {
+interface SearchEligibilityCache {
   sourceEpochs: Map<string, object>;
-  entries: Map<string, RagProbeEntry>;
+  entries: Map<string, SearchProbeEntry>;
   refs: EventRef[];
   reusable: boolean;
   disposed: boolean;
@@ -439,11 +439,11 @@ interface RagEligibilityCache {
 }
 
 // 본문·바이트·디코딩 결과 객체는 저장하지 않는다. 모듈 교체 시 WeakMap도 새로 생성된다.
-const ragEligibilityCaches = new WeakMap<Vault, RagEligibilityCache>();
+const searchEligibilityCaches = new WeakMap<Vault, SearchEligibilityCache>();
 
 /** 플러그인 unload에서 호출한다. 구독과 판정을 폐기하고 진행 중인 이전 epoch 게시도 막는다. */
-export function disposeRagFileEligibilityCache(vault: Vault): void {
-  const cache = ragEligibilityCaches.get(vault);
+export function disposeSearchFileEligibilityCache(vault: Vault): void {
+  const cache = searchEligibilityCaches.get(vault);
   if (!cache) return;
   cache.disposed = true;
   cache.entries.clear();
@@ -453,10 +453,10 @@ export function disposeRagFileEligibilityCache(vault: Vault): void {
   // 진행 중 read가 끝나기 전에 재초기화되어도 같은 vault의 큐 1 상한을 유지한다.
 }
 
-function getRagEligibilityCache(vault: Vault): RagEligibilityCache {
-  const existing = ragEligibilityCaches.get(vault);
+function getSearchEligibilityCache(vault: Vault): SearchEligibilityCache {
+  const existing = searchEligibilityCaches.get(vault);
   if (existing && !existing.disposed) return existing;
-  const cache: RagEligibilityCache = {
+  const cache: SearchEligibilityCache = {
     sourceEpochs: new Map(),
     entries: new Map(),
     refs: [],
@@ -465,7 +465,7 @@ function getRagEligibilityCache(vault: Vault): RagEligibilityCache {
     revision: 0,
     queue: existing?.queue ?? Promise.resolve(),
   };
-  ragEligibilityCaches.set(vault, cache);
+  searchEligibilityCaches.set(vault, cache);
   // 이벤트를 받을 수 없는 모의/호스트에서는 진행 중 I/O만 합치고 완료 판정은 재사용하지 않는다.
   if (typeof vault.on === 'function' && typeof vault.offref === 'function') {
     const invalidate = (path: string, descendants: boolean) => {
@@ -495,7 +495,7 @@ function getRagEligibilityCache(vault: Vault): RagEligibilityCache {
   return cache;
 }
 
-function probeSnapshot(file: TFile): RagProbeSnapshot {
+function probeSnapshot(file: TFile): SearchProbeSnapshot {
   return {
     file,
     path: file.path,
@@ -507,7 +507,7 @@ function probeSnapshot(file: TFile): RagProbeSnapshot {
   };
 }
 
-function sameProbeSnapshot(left: RagProbeSnapshot, right: RagProbeSnapshot): boolean {
+function sameProbeSnapshot(left: SearchProbeSnapshot, right: SearchProbeSnapshot): boolean {
   return (
     left.file === right.file &&
     left.path === right.path &&
@@ -519,7 +519,7 @@ function sameProbeSnapshot(left: RagProbeSnapshot, right: RagProbeSnapshot): boo
   );
 }
 
-const unreadableRagProbe = (reason = 'read-failed'): RagProbeVerdict => ({
+const unreadableSearchProbe = (reason = 'read-failed'): SearchProbeVerdict => ({
   reason,
   readable: false,
   textValid: false,
@@ -527,10 +527,10 @@ const unreadableRagProbe = (reason = 'read-failed'): RagProbeVerdict => ({
   reusable: false,
 });
 
-export type RagPreparedSourceRevision = RustSourceRevision & { sourceMetadataHash: string };
+export type SearchPreparedSourceRevision = RustSourceRevision & { sourceMetadataHash: string };
 
-export function getRagPreparedSourceRevision(vault: Vault, file: TFile): RagPreparedSourceRevision | null {
-  const cache = ragEligibilityCaches.get(vault);
+export function getSearchPreparedSourceRevision(vault: Vault, file: TFile): SearchPreparedSourceRevision | null {
+  const cache = searchEligibilityCaches.get(vault);
   const entry = cache?.entries.get(file.path);
   const verdict = entry?.verdict;
   if (!cache?.reusable || cache.disposed || !entry || !verdict?.reusable || !verdict.textValid ||
@@ -540,14 +540,14 @@ export function getRagPreparedSourceRevision(vault: Vault, file: TFile): RagPrep
 }
 
 /** 읽기 전에 잡은 fingerprint·이벤트 owner가 살아 있을 때 준비 verdict만 캐시에 게시합니다. */
-export function beginRagPreparedSourceProbe(vault: Vault, file: TFile): (result: { text?: string; reason?: string; contentHash?: string; sourceMetadataHash?: string }) => void {
-  const cache = getRagEligibilityCache(vault);
+export function beginSearchPreparedSourceProbe(vault: Vault, file: TFile): (result: { text?: string; reason?: string; contentHash?: string; sourceMetadataHash?: string }) => void {
+  const cache = getSearchEligibilityCache(vault);
   const snapshot = probeSnapshot(file);
   const epoch = cache.sourceEpochs.get(snapshot.path) ?? {};
   cache.sourceEpochs.set(snapshot.path, epoch);
   return (result) => {
     if (!cache.reusable || cache.disposed || cache.sourceEpochs.get(snapshot.path) !== epoch || !sameProbeSnapshot(snapshot, probeSnapshot(file))) return;
-    const metadata = result.text !== undefined ? parseRagFrontmatterContent(file, result.text) : {};
+    const metadata = result.text !== undefined ? parseSearchFrontmatterContent(file, result.text) : {};
     const reason = metadata.frontmatterUnreadable ? 'frontmatter-unreadable' : result.reason;
     // transient I/O·codec·YAML은 다음 호출에서 다시 시도합니다. 확정 binary만 실패 재사용 허용.
     if (reason && reason !== 'binary') {
@@ -555,23 +555,23 @@ export function beginRagPreparedSourceProbe(vault: Vault, file: TFile): (result:
       if (previous && sameProbeSnapshot(previous.snapshot, snapshot)) cache.entries.delete(snapshot.path);
       return;
     }
-    const verdict: RagProbeVerdict = { readable: true, textValid: !reason, metadata, reusable: true, ...(reason ? { reason } : {}),
+    const verdict: SearchProbeVerdict = { readable: true, textValid: !reason, metadata, reusable: true, ...(reason ? { reason } : {}),
       ...(result.contentHash !== undefined ? { contentHash: result.contentHash } : {}), ...(result.sourceMetadataHash !== undefined ? { sourceMetadataHash: result.sourceMetadataHash } : {}) };
     cache.entries.set(snapshot.path, { snapshot, result: Promise.resolve(verdict), verdict, users: 0 });
   };
 }
 
-async function probeRagFileBytes(vault: Vault, file: TFile): Promise<RagProbeVerdict> {
+async function probeSearchFileBytes(vault: Vault, file: TFile): Promise<SearchProbeVerdict> {
   try {
     const budget = decodeSourceBytesRust(new Uint8Array(), false, file.stat.size);
-    if (!budget?.ok) return unreadableRagProbe(budget?.reason ?? 'decoder-unavailable');
+    if (!budget?.ok) return unreadableSearchProbe(budget?.reason ?? 'decoder-unavailable');
     const bytes = new Uint8Array(await vault.readBinary(file));
     // stat 이후 커진 파일도 Rust 예산으로 재검사해 큰 WASM 복사 전에 사유를 보존한다.
     const actualBudget = decodeSourceBytesRust(new Uint8Array(), false, bytes.byteLength);
-    if (!actualBudget?.ok) return unreadableRagProbe(actualBudget?.reason ?? 'decoder-unavailable');
+    if (!actualBudget?.ok) return unreadableSearchProbe(actualBudget?.reason ?? 'decoder-unavailable');
     const markdown = ['md', 'markdown'].includes(file.extension.toLowerCase());
     const decoded = decodeSourceBytesRust(bytes, markdown);
-    const metadata = markdown && decoded?.ok ? parseRagFrontmatterContent(file, decoded.text) : {};
+    const metadata = markdown && decoded?.ok ? parseSearchFrontmatterContent(file, decoded.text) : {};
     return {
       readable: decoded !== null,
       textValid: decoded?.ok === true && metadata.frontmatterUnreadable !== true,
@@ -582,15 +582,15 @@ async function probeRagFileBytes(vault: Vault, file: TFile): Promise<RagProbeVer
       reusable: (decoded?.ok === true || decoded?.reason === 'binary') && metadata.frontmatterUnreadable !== true,
     };
   } catch (error) {
-    return unreadableRagProbe(error instanceof RangeError ? 'memory-budget' :
+    return unreadableSearchProbe(error instanceof RangeError ? 'memory-budget' :
       error instanceof Error && error.name === 'QuotaExceededError' ? 'quota-exceeded' : 'read-failed');
   }
 }
 
-async function enqueueRagProbe(
-  cache: RagEligibilityCache,
-  probe: () => Promise<RagProbeVerdict>,
-): Promise<RagProbeVerdict> {
+async function enqueueSearchProbe(
+  cache: SearchEligibilityCache,
+  probe: () => Promise<SearchProbeVerdict>,
+): Promise<SearchProbeVerdict> {
   const previous = cache.queue;
   let release!: () => void;
   cache.queue = new Promise<void>((resolve) => {
@@ -598,17 +598,17 @@ async function enqueueRagProbe(
   });
   await previous;
   try {
-    return cache.disposed ? unreadableRagProbe() : await probe();
+    return cache.disposed ? unreadableSearchProbe() : await probe();
   } finally {
     release();
   }
 }
 
-async function readCachedRagProbe(
+async function readCachedSearchProbe(
   vault: Vault,
   file: TFile,
-  cache: RagEligibilityCache,
-): Promise<RagProbeVerdict> {
+  cache: SearchEligibilityCache,
+): Promise<SearchProbeVerdict> {
   const originalPath = file.path;
   const originalExtension = file.extension;
   while (!cache.disposed) {
@@ -618,11 +618,11 @@ async function readCachedRagProbe(
       entry = {
         snapshot,
         users: 0,
-        result: enqueueRagProbe(cache, () =>
+        result: enqueueSearchProbe(cache, () =>
           cache.entries.get(snapshot.path) === entry &&
           sameProbeSnapshot(snapshot, probeSnapshot(file))
-            ? probeRagFileBytes(vault, file)
-            : Promise.resolve(unreadableRagProbe()),
+            ? probeSearchFileBytes(vault, file)
+            : Promise.resolve(unreadableSearchProbe()),
         ),
       };
       cache.entries.set(snapshot.path, entry);
@@ -645,44 +645,44 @@ async function readCachedRagProbe(
       file.extension !== originalExtension ||
       !vault.getFiles().includes(file)
     )
-      return unreadableRagProbe();
+      return unreadableSearchProbe();
   }
-  return unreadableRagProbe();
+  return unreadableSearchProbe();
 }
 
-function readRagEligibilityPolicy(vault: Vault, ragConfig: RAGConfig, chatConfig: ChatConfig) {
+function readSearchEligibilityPolicy(vault: Vault, searchConfig: SearchConfig, chatConfig: ChatConfig) {
   return {
-    excludePaths: getEffectiveExcludePaths(ragConfig, chatConfig, vault.configDir),
-    excludeExts: [...ragConfig.excludeExts],
+    excludePaths: getEffectiveExcludePaths(searchConfig, chatConfig, vault.configDir),
+    excludeExts: [...searchConfig.excludeExts],
   };
 }
 
-async function planRagFileIndexability(
+async function planSearchFileIndexability(
   vault: Vault,
   files: readonly TFile[],
   readPolicy: () => { excludePaths: readonly string[]; excludeExts: readonly string[] },
-): Promise<RustRagFileIndexabilityPlan> {
+): Promise<RustSearchFileIndexabilityPlan> {
   if (decodeSourceBytesRust(new Uint8Array(), false) === null)
     throw new Error('Rust source decoder unavailable');
-  const cache = getRagEligibilityCache(vault);
+  const cache = getSearchEligibilityCache(vault);
   while (!cache.disposed) {
     const revision = cache.revision;
     const policy = readPolicy();
     const { excludePaths, excludeExts } = policy;
     const liveFiles = new Set(vault.getFiles());
     const inputs = files.map((file) => ({
-      ...toRagFileEligibilityInput(file),
+      ...toSearchFileEligibilityInput(file),
       ...(!liveFiles.has(file) ? { frontmatterUnreadable: true } : {}),
     }));
     const probeIndices =
-      planRagFileContentProbeIndicesRust(inputs, excludePaths, excludeExts);
+      planSearchFileContentProbeIndicesRust(inputs, excludePaths, excludeExts);
     if (!probeIndices) throw new Error('Rust source probe plan is unavailable.');
-    const textProbes = await readRagFileTextProbes(vault, files, probeIndices, inputs, cache);
+    const textProbes = await readSearchFileTextProbes(vault, files, probeIndices, inputs, cache);
     // 이미 읽은 앞 파일이 뒤 파일 I/O 중 바뀌어도 이전 판정을 게시하지 않는다.
     if (cache.revision !== revision || JSON.stringify(policy) !== JSON.stringify(readPolicy()))
       continue;
     if (cache.disposed) break;
-    const plan = planRagFileIndexabilityRust(inputs, excludePaths, excludeExts, textProbes);
+    const plan = planSearchFileIndexabilityRust(inputs, excludePaths, excludeExts, textProbes);
     if (!plan) throw new Error('Rust source inventory planning failed');
     return plan;
   }
@@ -690,10 +690,10 @@ async function planRagFileIndexability(
 }
 
 /** 메타데이터 캐시 갱신 전에도 현재 YAML을 그대로 Rust 경계에 전달합니다. */
-async function readRagFrontmatter(
+async function readSearchFrontmatter(
   vault: Vault,
   file: TFile,
-): Promise<Pick<RustRagFileEligibilityInput, 'frontmatter' | 'frontmatterUnreadable'>> {
+): Promise<Pick<RustSearchFileEligibilityInput, 'frontmatter' | 'frontmatterUnreadable'>> {
   const ext = file.extension.toLowerCase();
   if (ext !== 'md' && ext !== 'markdown') return {};
   let content: string;
@@ -707,13 +707,13 @@ async function readRagFrontmatter(
     // 제외 속성을 확인할 수 없으면 오래된 인덱스도 검색에 사용하지 않습니다.
     return { frontmatterUnreadable: true };
   }
-  return parseRagFrontmatterContent(file, content);
+  return parseSearchFrontmatterContent(file, content);
 }
 
-function parseRagFrontmatterContent(
+function parseSearchFrontmatterContent(
   file: TFile,
   content: string,
-): Pick<RustRagFileEligibilityInput, 'frontmatter' | 'frontmatterUnreadable'> {
+): Pick<RustSearchFileEligibilityInput, 'frontmatter' | 'frontmatterUnreadable'> {
   const ext = file.extension.toLowerCase();
   if (ext !== 'md' && ext !== 'markdown') return {};
   try {
@@ -735,11 +735,11 @@ export async function getFrontmatterExcludedFiles(vault: Vault): Promise<TFile[]
   for (let offset = 0; offset < allFiles.length; offset += VAULT_READ_CONCURRENCY) {
     const slice = allFiles.slice(offset, offset + VAULT_READ_CONCURRENCY);
     const results = await Promise.all(
-      slice.map(async (file) => ({ file, frontmatter: await readRagFrontmatter(vault, file) })),
+      slice.map(async (file) => ({ file, frontmatter: await readSearchFrontmatter(vault, file) })),
     );
     for (const { file, frontmatter } of results) {
       if (frontmatter.frontmatter === undefined || frontmatter.frontmatterUnreadable) continue;
-      const result = isRagFrontmatterExcludedRust(frontmatter.frontmatter);
+      const result = isSearchFrontmatterExcludedRust(frontmatter.frontmatter);
       if (result === null) throw new Error('Frontmatter exclusion policy is unavailable.');
       if (result) excluded.push(file);
     }
@@ -747,22 +747,22 @@ export async function getFrontmatterExcludedFiles(vault: Vault): Promise<TFile[]
   return excluded;
 }
 
-async function readRagFileTextProbes(
+async function readSearchFileTextProbes(
   vault: Vault,
   files: readonly TFile[],
   probeIndices: readonly number[],
-  inputs: RustRagFileEligibilityInput[],
-  cache: RagEligibilityCache,
-): Promise<RustRagFileTextProbeInput[]> {
-  const probes: RustRagFileTextProbeInput[] = [];
+  inputs: RustSearchFileEligibilityInput[],
+  cache: SearchEligibilityCache,
+): Promise<RustSearchFileTextProbeInput[]> {
+  const probes: RustSearchFileTextProbeInput[] = [];
   const normalizedProbeIndices = normalizeRustIndices(probeIndices, files.length, { dedupe: true });
   for (let offset = 0; offset < normalizedProbeIndices.length; offset += VAULT_READ_CONCURRENCY) {
     const slice = normalizedProbeIndices.slice(offset, offset + VAULT_READ_CONCURRENCY);
     const batchProbes = await Promise.all(
-      slice.map(async (index): Promise<RustRagFileTextProbeInput | null> => {
+      slice.map(async (index): Promise<RustSearchFileTextProbeInput | null> => {
         const file = files[index];
         if (!file) return null;
-        const verdict = await readCachedRagProbe(vault, file, cache);
+        const verdict = await readCachedSearchProbe(vault, file, cache);
         const input = inputs[index];
         if (input) Object.assign(input, verdict.metadata);
         return { index, readable: verdict.readable, sample: '', textValid: verdict.textValid,
@@ -776,7 +776,7 @@ async function readRagFileTextProbes(
   return probes;
 }
 
-function toRagFileEligibilityInput(file: TFile): RustRagFileEligibilityInput {
+function toSearchFileEligibilityInput(file: TFile): RustSearchFileEligibilityInput {
   return {
     filePath: file.path,
     fileName: file.name,
@@ -785,15 +785,15 @@ function toRagFileEligibilityInput(file: TFile): RustRagFileEligibilityInput {
   };
 }
 
-function localizeRagExcludeRecommendation(
-  recommendation: RagExcludeRecommendation,
-): RagExcludeRecommendation {
+function localizeSearchExcludeRecommendation(
+  recommendation: SearchExcludeRecommendation,
+): SearchExcludeRecommendation {
   return {
     ...recommendation,
     reason:
       recommendation.reason === 'too-large'
-        ? t('ragExcludeTooLargeReason')
-        : t('ragExcludeUnreadableReason'),
+        ? t('searchExcludeTooLargeReason')
+        : t('searchExcludeUnreadableReason'),
   };
 }
 
@@ -832,7 +832,7 @@ export async function writeJsonToVault(
     }
   }
 }export function getEffectiveExcludePaths(
-  ragConfig: RAGConfig,
+  searchConfig: SearchConfig,
   chatConfig: ChatConfig,
   configDir?: string,
 ): string[] {
@@ -841,8 +841,8 @@ export async function writeJsonToVault(
   if (normalizedConfigDir) {
     paths.push(normalizedConfigDir);
   }
-  paths.push(...ragConfig.excludePaths);
-  if (ragConfig.excludeChatFolder && chatConfig.saveFolder) {
+  paths.push(...searchConfig.excludePaths);
+  if (searchConfig.excludeChatFolder && chatConfig.saveFolder) {
     if (!paths.includes(chatConfig.saveFolder)) {
       paths.push(chatConfig.saveFolder);
     }

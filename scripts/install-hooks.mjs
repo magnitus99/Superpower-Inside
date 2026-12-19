@@ -15,8 +15,7 @@ if (git('rev-parse', '--git-dir').status === 0) {
     }
     chmodSync(resolve('.githooks', name), 0o755);
   }
-  chmodSync(resolve('scripts/patina-bin/claude'), 0o755);
   const result = git('config', '--local', 'core.hooksPath', '.githooks');
   if (result.status !== 0) throw new Error(result.stderr);
-  console.log('커밋·푸시 훅을 설치했습니다. 온라인 Patina는 사용자가 명시할 때만 실행합니다.');
+  console.log('커밋·푸시 훅을 설치했습니다.');
 }

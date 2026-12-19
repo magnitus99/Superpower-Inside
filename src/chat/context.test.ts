@@ -317,7 +317,7 @@ describe('buildChatContext RAG 출처 검증', () => {
       const plan = expandVaultSearchPlan(question, previous);
       const context = await buildChatContext(question, {
         app: createApp(new Map()),
-          deferAutoRagToReview: true,
+          deferAutoSearchToReview: true,
         queryExpander: (text) => expandVaultSearchPlan(text, previous),
       });
       expect(context.searchQueries).toEqual([plan.query, ...plan.variants]);
@@ -333,7 +333,7 @@ describe('buildChatContext RAG 출처 검증', () => {
     const context = await buildChatContext('synthetic query', {
       app: createApp(new Map()),
       queryExpander,
-      deferAutoRagToReview: true,
+      deferAutoSearchToReview: true,
     });
     expect(queryExpander).toHaveBeenCalledOnce();
     expect(context.vaultSearchEnabled).toBe(true);
@@ -536,7 +536,7 @@ describe('buildChatContext UX reason metadata', () => {
       mcpRegistry: createMcpRegistry('web'),
     });
 
-    const autoRagAttachment = context.attachments.find(
+    const autoSearchAttachment = context.attachments.find(
       (attachment) => attachment.id === 'rag:auto',
     );
     expect(context.attachments).toEqual(
@@ -545,7 +545,7 @@ describe('buildChatContext UX reason metadata', () => {
           id: 'rag:auto',
           type: 'rag',
           status: 'missing',
-          autoRagReason: 'server-only',
+          autoSearchReason: 'server-only',
         }),
         expect.objectContaining({
           id: 'mcp:web',
@@ -554,7 +554,7 @@ describe('buildChatContext UX reason metadata', () => {
         }),
       ]),
     );
-    expect(typeof autoRagAttachment?.detail).toBe('string');
+    expect(typeof autoSearchAttachment?.detail).toBe('string');
   });
 
   it('folder mention exposes max-files as the partial attachment reason', async () => {

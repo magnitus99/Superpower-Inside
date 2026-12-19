@@ -133,7 +133,7 @@ export function openPromptLibraryModal(options: OpenPromptLibraryModalOptions): 
 
   const saveSettings = async (): Promise<boolean> => {
     try {
-      const result = await options.plugin.saveSettings({ reinitRag: false, reinitMcp: false });
+      const result = await options.plugin.saveSettings({ reinitSearch: false, reinitMcp: false });
       if (!result.success && result.mcpErrors && result.mcpErrors.length > 0) {
         new Notice(t('settingsSaveMcpReconnectFailed', { count: result.mcpErrors.length }), 5000);
       }

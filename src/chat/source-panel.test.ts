@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '../i18n';
-import { planModelContextRust } from '../rag/rust-core';
+import { planModelContextRust } from '../core/rust-core';
 import {
   SourcePanel,
   createCitationSectionView,
@@ -502,7 +502,7 @@ describe('SourcePanel view model contract', () => {
         name: 'auto',
         label: 'Auto RAG',
         status: 'missing',
-        autoRagReason: 'server-only',
+        autoSearchReason: 'server-only',
         detail: 'Auto RAG is disabled for this turn.',
       },
     ];

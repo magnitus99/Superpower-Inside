@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { planIndexedEvidenceRust, verifyIndexedEvidenceRust } from '../rag/rust-core';
+import { planIndexedEvidenceRust, verifyIndexedEvidenceRust } from '../core/rust-core';
 import { searchIndexedVault, type IndexedVaultCorpus } from './indexed-vault-review';
 import { createIndexedSearchPort } from '../search/engine-adapter';
 
-vi.mock('../rag/rust-core', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../rag/rust-core')>();
+vi.mock('../core/rust-core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../core/rust-core')>();
   return {
     ...actual,
     planIndexedEvidenceRust: vi.fn(actual.planIndexedEvidenceRust),
@@ -134,7 +134,7 @@ function fixtureCorpus(): { corpus: IndexedVaultCorpus; requested: string[] } {
       contentHash: 'hash-relevant',
       sourceMtime: 1,
       sourceSize: 10,
-      vectorCount: 1,
+      passageCount: 1,
       updated: 1,
     },
     {
@@ -142,14 +142,13 @@ function fixtureCorpus(): { corpus: IndexedVaultCorpus; requested: string[] } {
       contentHash: 'hash-other',
       sourceMtime: 1,
       sourceSize: 10,
-      vectorCount: 1,
+      passageCount: 1,
       updated: 1,
     },
   ];
   const entries = [
     {
       id: 'entry',
-      vector: [],
       metadata: {
         filePath: 'Synthetic/Relevant.md',
         startLine: 3,
@@ -160,7 +159,6 @@ function fixtureCorpus(): { corpus: IndexedVaultCorpus; requested: string[] } {
     },
     {
       id: 'entry',
-      vector: [],
       metadata: {
         filePath: 'Synthetic/Other.md',
         startLine: 1,
@@ -182,14 +180,13 @@ function fixtureCorpus(): { corpus: IndexedVaultCorpus; requested: string[] } {
 
 describe('색인 엔진 근거 선별', () => {
   it('raw corpus 필드와 1 기반 줄을 실제 엔진의 구절·태그 필터로 연결한다', async () => {
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
     const contentHash = 'hash-relevant';
     const entries = [
       {
         id: 'relevant-intro',
-        vector: [],
         metadata: {
           filePath: RELEVANT,
           heading: 'Intro',
@@ -207,7 +204,6 @@ describe('색인 엔진 근거 선별', () => {
       },
       {
         id: 'relevant-cooling',
-        vector: [],
         metadata: {
           filePath: RELEVANT,
           heading: 'Cooling',
@@ -233,7 +229,7 @@ describe('색인 엔진 근거 선별', () => {
             contentHash,
             sourceMtime: 1,
             sourceSize: 80,
-            vectorCount: entries.length,
+            passageCount: entries.length,
             updated: 1,
           },
         ]),
@@ -287,7 +283,7 @@ describe('색인 엔진 근거 선별', () => {
           (await corpus.getFileIndexRecords()).flatMap((record) => {
             if (record.filePath !== OTHER) return [record];
             if (failure === 'missing-record') return [];
-            return [{ ...record, vectorCount: failure === 'partial' ? 2 : 1 }];
+            return [{ ...record, passageCount: failure === 'partial' ? 2 : 1 }];
           }),
         getEntriesByFilePaths: async (paths) => {
           if (failure === 'read-failure') throw new Error('synthetic read failure');
@@ -332,7 +328,7 @@ describe('색인 엔진 근거 선별', () => {
   it.each(['all', 'candidates'] as const)(
     '%s에서 한 파일의 일부 청크만 payload에 들어가도 미검토를 유지한다',
     async (documentScope) => {
-      const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+      const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
       vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
       vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
       const corpus: IndexedVaultCorpus = {
@@ -340,7 +336,6 @@ describe('색인 엔진 근거 선별', () => {
           Promise.resolve([
             {
               id: 'valid',
-              vector: [],
               metadata: {
                 filePath: RELEVANT,
                 text: 'Quartz cooling cycles',
@@ -350,7 +345,6 @@ describe('색인 엔진 근거 선별', () => {
             },
             {
               id: 'oversize',
-              vector: [],
               metadata: {
                 filePath: RELEVANT,
                 text: 'x'.repeat(2 * 1024 * 1024 + 1),
@@ -366,7 +360,7 @@ describe('색인 엔진 근거 선별', () => {
               contentHash: 'hash',
               sourceMtime: 1,
               sourceSize: 10,
-              vectorCount: 2,
+              passageCount: 2,
               updated: 1,
             },
           ]),
@@ -394,7 +388,6 @@ describe('색인 엔진 근거 선별', () => {
     vi.mocked(planIndexedEvidenceRust).mockClear();
     const entries = Array.from({ length: 5 }, (_, index) => ({
       id: `chunk-${index}`,
-      vector: [],
       metadata: {
         filePath: RELEVANT,
         text: '\\'.repeat(900_000),
@@ -411,7 +404,7 @@ describe('색인 엔진 근거 선별', () => {
             contentHash: 'hash',
             sourceMtime: 1,
             sourceSize: 10,
-            vectorCount: entries.length,
+            passageCount: entries.length,
             updated: 1,
           },
         ]),
@@ -483,12 +476,11 @@ describe('색인 엔진 근거 선별', () => {
       contentHash: `hash-${filePath}`,
       sourceMtime: 1,
       sourceSize: 10,
-      vectorCount: 1,
+      passageCount: 1,
       updated: 1,
     }));
     const entries = reviewPaths.map((filePath) => ({
       id: `entry-${filePath}`,
-      vector: [],
       metadata: {
         filePath,
         startLine: 1,
@@ -584,7 +576,7 @@ describe('색인 엔진 근거 선별', () => {
       getEntriesByFilePaths: (paths) => corpus.getEntriesByFilePaths(paths),
       getFileIndexRecords: () =>
         Promise.resolve([
-          { filePath: RELEVANT, contentHash: 'hash-relevant', vectorCount: 1, updated: 1 },
+          { filePath: RELEVANT, contentHash: 'hash-relevant', passageCount: 1, updated: 1 },
         ]),
     };
     const result = await searchIndexedVault({
@@ -632,7 +624,7 @@ describe('색인 엔진 근거 선별', () => {
   });
 
   it('후보가 일부여도 공통어를 전체 색인에서 평가해 후보 밖 근거를 선택한다', async () => {
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
     const paths = Array.from(
@@ -648,12 +640,11 @@ describe('색인 엔진 근거 선별', () => {
       contentHash: `hash-${filePath}`,
       sourceMtime: 1,
       sourceSize: 10,
-      vectorCount: 1,
+      passageCount: 1,
       updated: 1,
     }));
     const entries = paths.map((filePath) => ({
       id: `entry-${filePath}`,
-      vector: [],
       metadata: {
         filePath,
         ...(filePath === targetPath ? { heading: 'sharedterm' } : {}),
@@ -744,7 +735,7 @@ describe('색인 엔진 근거 선별', () => {
     const getEntriesByFilePaths = vi.fn(() => Promise.resolve([]));
     const getFileIndexRecords = vi.fn(() => Promise.resolve([]));
     const corpus: IndexedVaultCorpus = { getEntriesByFilePaths, getFileIndexRecords };
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
     vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
 
@@ -844,7 +835,7 @@ describe('색인 엔진 근거 선별', () => {
         contentHash: 'a',
         sourceMtime: 1,
         sourceSize: 10,
-        vectorCount: 2049,
+        passageCount: 2049,
         updated: 1,
       },
       {
@@ -852,13 +843,12 @@ describe('색인 엔진 근거 선별', () => {
         contentHash: 'b',
         sourceMtime: 1,
         sourceSize: 10,
-        vectorCount: 2048,
+        passageCount: 2048,
         updated: 1,
       },
     ];
     const entries = Array.from({ length: 4097 }, (_, index) => ({
       id: 'chunk-' + index,
-      vector: [],
       metadata: {
         filePath: index % 2 === 0 ? 'Synthetic/A.md' : 'Synthetic/B.md',
         startLine: index + 1,
@@ -897,12 +887,11 @@ describe('색인 엔진 근거 선별', () => {
       contentHash: `hash-${filePath}`,
       sourceMtime: 1,
       sourceSize: 10,
-      vectorCount: 1,
+      passageCount: 1,
       updated: 1,
     }));
     const entries = paths.map((filePath) => ({
       id: `entry-${filePath}`,
-      vector: [],
       metadata: {
         filePath,
         heading: 'Synthetic Section',
@@ -1032,14 +1021,13 @@ describe('색인 엔진 근거 선별', () => {
         contentHash: 'hash-relevant',
         sourceMtime,
         sourceSize: 10,
-        vectorCount: 1,
+        passageCount: 1,
         updated: 1,
       },
     ];
     const entries = [
       {
         id: 'chunk-relevant',
-        vector: [],
         metadata: {
           filePath: RELEVANT,
           heading: 'Synthetic Section',
@@ -1080,7 +1068,7 @@ describe('색인 엔진 근거 선별', () => {
   });
 
   it('청크 헤딩이 실제 엔진 점수에 반영된다', async () => {
-    const actual = await vi.importActual<typeof import('../rag/rust-core')>('../rag/rust-core');
+    const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
     vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
     const sourceMtime = 1_700_000_000_000;
     const records = [
@@ -1089,13 +1077,12 @@ describe('색인 엔진 근거 선별', () => {
         contentHash: 'hash-relevant',
         sourceMtime,
         sourceSize: 10,
-        vectorCount: 1,
+        passageCount: 1,
         updated: 1,
       },
     ];
     const entry = (heading?: string) => ({
       id: 'chunk-relevant',
-      vector: [],
       metadata: {
         filePath: RELEVANT,
         heading,

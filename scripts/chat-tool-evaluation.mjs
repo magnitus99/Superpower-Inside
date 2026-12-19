@@ -99,7 +99,6 @@ function createNative(runtime, vault) {
         isExplicitReadAllowed: async (file) => vault.files.includes(file),
         isPathVisible: () => true,
       },
-      vault.getQueryEngine ?? (() => null),
     ),
   );
 }
@@ -395,9 +394,8 @@ export async function evaluateObsidianVault(runtime, app, settings, options = {}
   runtime.appLogger.configure({ mirrorToConsole: false, minLevel: 'fatal', maxEntries: 1 });
   if (!options.localOnly) runtime.initializeChatGPTOAuth(app);
   const provider = options.localOnly ? undefined : createEvaluationProvider(runtime, settings);
-  const files = await runtime.getRagCandidateFiles(app.vault, settings.rag, settings.chat);
+  const files = await runtime.getSearchCandidateFiles(app.vault, settings.rag, settings.chat);
   const allowed = new Set(files.map((file) => file.path));
-  const plugin = app.plugins.plugins['superpower-inside'];
   const vault = {
     app,
     files,
@@ -409,7 +407,6 @@ export async function evaluateObsidianVault(runtime, app, settings, options = {}
         value === '' ||
         files.some((file) => file.path === value || file.path.startsWith(`${value}/`)),
     },
-    getQueryEngine: () => plugin?.ragEngine ?? null,
   };
   const tests = await createPrivateVaultCases(vault, options.count ?? 80);
   const jobs = tests.flatMap((test) =>
@@ -519,7 +516,6 @@ export async function evaluateObsidianVault(runtime, app, settings, options = {}
     ),
     {
       candidateFiles: files.length,
-      queryEngineReady: !!plugin?.ragEngine,
     },
   );
 }

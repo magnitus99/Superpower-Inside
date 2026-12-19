@@ -1,6 +1,6 @@
 import { requestUrl } from 'obsidian';
 import { t } from '../i18n';
-import { planGeminiRust } from '../rag/rust-core';
+import { planGeminiRust } from '../core/rust-core';
 import { consumeDesktopStream, desktopFetch } from '../utils/desktop-stream';
 import { prepareProviderRequest } from './request-budget';
 import { buildProviderApiEndpoint } from './provider-api-format';

@@ -4,8 +4,8 @@ import type {
   IndexedEvidenceInventory,
 } from '../agent/indexed-vault-review';
 import type { QueryExpansionMap } from '../agent/query-expansion';
-import type { LexicalIndexService } from '../rag/lexical-index-service';
-import type { RustIndexedEvidenceFilters, RustIndexedSearchFacet } from '../rag/rust-core';
+import type { LexicalIndexService } from '../core/lexical-index-service';
+import type { RustIndexedEvidenceFilters, RustIndexedSearchFacet } from '../core/rust-core';
 import type { SuperpowerInsideSettings } from '../settings';
 import type { IndexedSearchSource } from './engine-adapter';
 import { collectLexicalSearchSource } from './lexical-search-source';

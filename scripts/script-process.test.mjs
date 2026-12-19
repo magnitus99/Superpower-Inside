@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const helper = new URL('./script-process.mjs', import.meta.url).href;
-const scratch = fileURLToPath(new URL('../.thinkrail/context/_script-process/', import.meta.url));
+const scratch = mkdtempSync(join(tmpdir(), 'script-process-'));
 const execute = (source, env) => spawnSync(process.execPath, ['--input-type=module', '-e', `
   import { capture, hasCommand, npm, run } from ${JSON.stringify(helper)};
   ${source}

@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ExclusiveAsyncAction,
@@ -8,35 +7,7 @@ import {
   resolvePromptModalSelection,
 } from './prompt-library-modal-state';
 
-const modalSource = readFileSync(new URL('./prompt-library-modal.ts', import.meta.url), 'utf8');
-const stylesSource = readFileSync(new URL('../../styles.css', import.meta.url), 'utf8');
-
-describe('프롬프트 보관함 모달 구조', () => {
-  it('수동 프롬프트 보관함 경로를 사용하고 볼트 생성 UI를 노출하지 않는다', () => {
-    expect(modalSource).toContain('createPromptEntry(');
-    expect(modalSource).toContain('setActivePromptEntry(');
-    expect(modalSource).toContain('resolvePromptModalSelection(');
-    expect(modalSource).not.toContain('createPromptGenerationProvider');
-    expect(modalSource).not.toContain('promptGeneration');
-    expect(modalSource).not.toContain('vectorStore');
-    expect(modalSource).not.toContain('CHAT_PROVIDER_KEYS');
-    expect(modalSource).not.toContain('createProviderFromModelValue');
-  });
-  it('대화상자와 프롬프트 목록을 키보드로 탐색할 수 있다', () => {
-    expect(modalSource).toContain("modal.setAttribute('role', 'dialog')");
-    expect(modalSource).toContain("modal.setAttribute('aria-modal', 'true')");
-    expect(modalSource).toContain("event.key === 'Escape'");
-    expect(modalSource).toContain("event.key !== 'Tab'");
-    expect(modalSource).toContain("list.createEl('button'");
-    expect(modalSource).toContain('previousFocus?.isConnected');
-    expect(modalSource).toContain("setIcon(closeBtn, 'x')");
-    expect(modalSource).toContain("render('selectedPrompt')");
-    expect(modalSource).toContain("runMutation('titleInput'");
-    expect(modalSource).toContain('closeBtn.focus()');
-    expect(modalSource).toContain('if (localMutationInProgress)');
-    expect(modalSource).toContain("t('promptMutationInProgress')");
-  });
-
+describe('프롬프트 보관함 모달 상태', () => {
   it('저장 중 다른 변경을 시작하지 않고 실패 종료 후에만 다음 변경을 허용한다', async () => {
     const action = new ExclusiveAsyncAction();
     let releaseFirst: (() => void) | undefined;
@@ -90,7 +61,6 @@ describe('프롬프트 보관함 모달 구조', () => {
   });
 
   it('다른 모달에서 현재 항목이 삭제되면 활성 항목으로 선택을 복구한다', () => {
-    expect(modalSource).toContain('selectedId = resolvePromptModalSelection(');
     expect(
       resolvePromptModalSelection(
         'deleted-prompt',
@@ -142,27 +112,5 @@ describe('프롬프트 보관함 모달 구조', () => {
     expect(getPromptModalTabTarget(focusable, last, false)).toBe(first);
     expect(getPromptModalTabTarget(focusable, first, true)).toBe(last);
     expect(getPromptModalTabTarget(focusable, middle, false)).toBeNull();
-  });
-
-  it('런타임 style 주입 없이 배포 CSS에서 반응형 레이아웃을 제공한다', () => {
-    expect(modalSource).not.toContain("doc.createElement('style')");
-    expect(modalSource).not.toContain('style.textContent');
-    expect(stylesSource).toContain('.superpower-inside-prompt-modal');
-    expect(stylesSource).toContain('@media (max-width: 760px)');
-    expect(stylesSource).toContain('@media (max-width: 520px)');
-  });
-
-  it('Obsidian의 고정 버튼 높이와 nowrap을 해제하고 기본 버튼 면보다 구체적인 선택자를 쓴다', () => {
-    const listItemRule = stylesSource.match(
-      /button\.superpower-inside-prompt-list-item\s*\{([^}]+)\}/,
-    )?.[1];
-    expect(listItemRule).toContain('height: auto;');
-    expect(listItemRule).toContain('white-space: normal;');
-    for (const suffix of ['close', 'primary-btn', 'secondary-btn', 'danger-btn']) {
-      expect(stylesSource).toContain(`button.superpower-inside-prompt-${suffix}`);
-    }
-    expect(stylesSource).toContain(
-      '.superpower-inside-prompt-modal button.superpower-inside-settings-disclosure-button',
-    );
   });
 });

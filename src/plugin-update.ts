@@ -7,7 +7,7 @@ const RELEASE_API_URL = 'https://api.github.com/repos/magnitus99/Superpower-Insi
 /** 확인 간격. 확인 결과와 무관하게 하루에 한 번만 조회합니다. */
 export const UPDATE_CHECK_INTERVAL_MS = 86_400_000;
 /** 확인 시각·확인된 태그·알림 시각·알림 사용 여부만 저장합니다. 키·토큰은 저장하지 않습니다. */
-const STORAGE_KEY = 'superpower-inside.update-check';
+const STOSearchE_KEY = 'superpower-inside.update-check';
 
 interface PluginUpdateState {
   /** 마지막 확인 시각(ms). 실패·오프라인도 확인으로 기록해 하루 동안 재시도하지 않습니다. */
@@ -51,7 +51,7 @@ export class PluginUpdateChecker {
 
   setNoticeEnabled(enabled: boolean): void {
     this.state = { ...this.state, noticeEnabled: enabled };
-    this.app.saveLocalStorage(STORAGE_KEY, this.state);
+    this.app.saveLocalStorage(STOSearchE_KEY, this.state);
   }
 
   /**
@@ -118,7 +118,7 @@ export class PluginUpdateChecker {
       Date.now() - next.notifiedAt >= UPDATE_CHECK_INTERVAL_MS;
     if (shouldNotify) next.notifiedAt = Date.now();
     this.state = next;
-    this.app.saveLocalStorage(STORAGE_KEY, next);
+    this.app.saveLocalStorage(STOSearchE_KEY, next);
     if (changed) this.onAvailabilityChange();
     if (shouldNotify) {
       this.logger.notice('A newer release is available.', { source: 'update.check' });
@@ -128,7 +128,7 @@ export class PluginUpdateChecker {
 }
 
 function readStoredState(app: App): PluginUpdateState {
-  const raw: unknown = app.loadLocalStorage(STORAGE_KEY);
+  const raw: unknown = app.loadLocalStorage(STOSearchE_KEY);
   if (typeof raw !== 'object' || raw === null)
     return { checkedAt: 0, latestTag: null, notifiedAt: 0, noticeEnabled: true };
   const { checkedAt, latestTag, notifiedAt, noticeEnabled } = raw as {

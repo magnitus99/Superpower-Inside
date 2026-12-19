@@ -1,7 +1,7 @@
 import { ReviewScopeChangedError } from './review-currentness';
 import { t } from '../i18n';
 import type { SourceCitation } from '../chat/types';
-import { renderIndexedReviewAnswerRust, scopeIndexedDiscoveryRust } from '../rag/rust-core';
+import { renderIndexedReviewAnswerRust, scopeIndexedDiscoveryRust } from '../core/rust-core';
 import type { IndexedVaultReviewOptions, IndexedVaultReviewResult } from './indexed-vault-review';
 
 /** 전체 열거는 전역 상위 k와 분리해 문서별 원문 검증을 끝낸 목록으로 만듭니다. */

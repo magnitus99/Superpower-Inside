@@ -3,7 +3,7 @@ import {
   planSourceReferencesRust,
   planSourceValidationInputsRust,
   planSourceValidationWarningsRust,
-} from '../rag/rust-core';
+} from '../core/rust-core';
 import type { SourceCitation, SourceValidationWarning } from './types';
 
 export interface SourceReferenceResolver {

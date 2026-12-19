@@ -1,4 +1,4 @@
-import { planAssistantResponseClassificationRust } from '../rag/rust-core';
+import { planAssistantResponseClassificationRust } from '../core/rust-core';
 import type { AssistantQuestion } from './types';
 
 export type AssistantResponseClassification =

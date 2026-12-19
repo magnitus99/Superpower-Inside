@@ -11,7 +11,7 @@ import {
   type LexicalIndexCandidate,
   type LexicalIndexHost,
   type LexicalIndexReadResult,
-} from '../rag/lexical-index-service';
+} from '../core/lexical-index-service';
 import { collectLexicalSearchSource } from './lexical-search-source';
 import type { SuperpowerInsideSettings } from '../settings';
 
@@ -70,7 +70,6 @@ describe('lexical search source + indexed review integration', () => {
               return [
                 {
                   id: `${path}::0`,
-                  vector: [],
                   metadata: {
                     filePath: path,
                     startLine: 1,
@@ -165,7 +164,6 @@ describe('lexical search source + indexed review integration', () => {
               return [
                 {
                   id: `${path}::0`,
-                  vector: [],
                   metadata: {
                     filePath: path,
                     startLine: 1,

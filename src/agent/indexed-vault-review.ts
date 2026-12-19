@@ -28,9 +28,9 @@ import {
   type RustIndexedEvidenceVerificationDocument,
   type RustIndexedReviewAnswerPlan,
   type RustIndexedReviewAnswerFailureReason,
-} from '../rag/rust-core';
-import type { FileIndexRecord, VectorEntry } from '../rag/corpus-types';
-import type { SourceMetadata } from '../rag/source-access';
+} from '../core/rust-core';
+import type { FileIndexRecord, PassageEntry } from '../core/corpus-types';
+import type { SourceMetadata } from '../core/source-access';
 import type { SourceCitation, TurnUsageSnapshot } from '../chat/types';
 import type { IndexedEvidenceSourceSnapshot } from '../search/engine-adapter';
 import type { SearchCandidateState } from '../search/engine-port';
@@ -88,7 +88,7 @@ export interface IndexedMatchCount {
 
 /** 색인 저장소의 본문·리비전 조회 계약입니다. */
 export interface IndexedVaultCorpus {
-  getEntriesByFilePaths(paths: readonly string[]): Promise<readonly VectorEntry[]>;
+  getEntriesByFilePaths(paths: readonly string[]): Promise<readonly PassageEntry[]>;
   getFileIndexRecords(): Promise<readonly FileIndexRecord[]>;
 }
 
@@ -148,7 +148,7 @@ function resolveEvidenceBudget(
  * 줄 번호는 청킹 경계에서 이미 1 기반으로 변환되어 그대로 씁니다.
  */
 function planDocument(
-  metadata: VectorEntry['metadata'],
+  metadata: PassageEntry['metadata'],
   revision: string,
 ): RustIndexedEvidenceDocument {
   const heading = metadata.heading;
@@ -232,7 +232,7 @@ interface IndexedEvidenceEngineInput {
   inventory?: IndexedEvidenceInventory;
 }
 
-function evidenceRevision(record: FileIndexRecord | undefined, entry: VectorEntry): string | null {
+function evidenceRevision(record: FileIndexRecord | undefined, entry: PassageEntry): string | null {
   if (!record) return null;
   // 청크 자신의 해시가 없거나 파일 인덱스와 어긋나면 오래된 본문으로 보고 제외합니다.
   const chunkHash = entry.metadata.contentHash;
@@ -505,7 +505,7 @@ export async function searchIndexedVault(
   for (let offset = 0; offset < indexedPaths.length; offset += EVIDENCE_PATH_BATCH) {
     options.signal?.throwIfAborted();
     const paths = indexedPaths.slice(offset, offset + EVIDENCE_PATH_BATCH);
-    let entries: readonly VectorEntry[];
+    let entries: readonly PassageEntry[];
     try {
       entries = await options.corpus.getEntriesByFilePaths(paths);
     } catch (error) {
@@ -535,7 +535,7 @@ export async function searchIndexedVault(
     }
     for (const path of paths) {
       if (
-        (validChunks.get(path)?.size ?? 0) !== byPath.get(path)?.vectorCount ||
+        (validChunks.get(path)?.size ?? 0) !== byPath.get(path)?.passageCount ||
         !validChunks.has(path)
       ) {
         unreviewedPaths.add(path);
@@ -1275,7 +1275,6 @@ async function runIndexedVaultReview(
           ? options.indexedPaths.length
           : Math.max(options.indexedPaths.length, options.inventory?.indexedCount ?? 0);
     if (
-      options.candidatesState === 'initializing' ||
       options.candidatesState === 'unavailable'
     ) {
       appLogger.warn('Hybrid candidates not ready; continuing with full indexed review.', {
@@ -1587,7 +1586,7 @@ async function runIndexedVaultReview(
           const maxPassages = useRanked ? rankedPassageBudget : MAX_DISCOVERY_INSPECTIONS - rankedPassageBudget;
           const inspectedCandidates = useRanked
             ? ranked.flatMap(group => [...new Set(group)].flatMap((path, j) => rankedSet.has(path)
-              ? [{ path, queryIndex: 0, score: 1 / (j + 1), source: 'bm25' as const, rank: j + 1 }] : []))
+              ? [{ path, queryIndex: 0, score: 1 / (j + 1), source: 'lexical' as const, rank: j + 1 }] : []))
             : candidates.filter(candidate => fallbackSet.has(candidate.path));
           if (useRanked) inspectedRankedCandidates = inspectedCandidates;
           else inspectedFallbackCandidates = inspectedCandidates;

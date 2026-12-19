@@ -30,7 +30,7 @@ import {
   getChatFolderExcludeDescription,
   shouldRequireProviderApiKey,
   shouldShowProviderApiKey,
-} from './rag/settings-display';
+} from './core/settings-display';
 import {
   buildSettingsTabs,
   buildMcpJsonEditorValue,
@@ -58,7 +58,7 @@ import { CONTEXT7_MCP_SERVER_NAME, shouldShowPluginAwareContext7Warning } from '
 import { setLanguage, t } from './i18n';
 import { validateMcpJson } from './utils/mcp-json';
 import { resolveSettingsLoadData } from './settings-storage';
-import { migrateStoredMcpServersRust } from './rag/rust-core';
+import { migrateStoredMcpServersRust } from './core/rust-core';
 import { OPENCODE_DEFAULT_BASE_URL, OPENCODE_GO_BASE_URL } from './llm/provider-api-format';
 
 describe('프로바이더 모델 제거', () => {
@@ -109,7 +109,7 @@ describe('프로바이더 모델 제거', () => {
       expect(profile.models.map((model) => model.id)).toEqual(
         modelId === 'chat-sample' ? ['second-sample'] : ['chat-sample'],
       );
-      expect(plugin.saveSettings).toHaveBeenCalledWith({ reinitRag: true, reinitMcp: false });
+      expect(plugin.saveSettings).toHaveBeenCalledWith({ reinitSearch: true, reinitMcp: false });
       expect(plugin.refreshBus.emit).toHaveBeenCalledWith('models', { status: 'success' });
       expect(refresh).toHaveBeenCalledWith(profile.id);
       expect(button.disabled).toBe(false);
@@ -800,7 +800,7 @@ describe('RAG 설정 표시 헬퍼', () => {
     tab.debouncedSave();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(saveSettings).toHaveBeenCalledWith({ reinitRag: false, reinitMcp: false });
+    expect(saveSettings).toHaveBeenCalledWith({ reinitSearch: false, reinitMcp: false });
     expect(saveSettingsLight).not.toHaveBeenCalled();
   });
 
@@ -816,10 +816,10 @@ describe('RAG 설정 표시 헬퍼', () => {
     };
     const tab = new SuperpowerInsideSettingTab({} as never, plugin as never);
 
-    tab.debouncedSave({ reinitRag: true });
+    tab.debouncedSave({ reinitSearch: true });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(saveSettings).toHaveBeenCalledWith({ reinitRag: true, reinitMcp: false });
+    expect(saveSettings).toHaveBeenCalledWith({ reinitSearch: true, reinitMcp: false });
   });
 
   it('여러 자동 저장 요청은 RAG 재초기화 요구를 보존해 한 번으로 병합한다', async () => {
@@ -837,11 +837,11 @@ describe('RAG 설정 표시 헬퍼', () => {
     const tab = new SuperpowerInsideSettingTab({} as never, plugin as never);
 
     tab.debouncedSave();
-    tab.debouncedSave({ reinitRag: true });
+    tab.debouncedSave({ reinitSearch: true });
     await vi.runAllTimersAsync();
 
     expect(saveSettings).toHaveBeenCalledTimes(1);
-    expect(saveSettings).toHaveBeenCalledWith({ reinitRag: true, reinitMcp: false });
+    expect(saveSettings).toHaveBeenCalledWith({ reinitSearch: true, reinitMcp: false });
   });
 
   it('설정 자동 저장 기본 debounce는 1초다', () => {
@@ -857,17 +857,17 @@ describe('RAG 설정 표시 헬퍼', () => {
         saveSettings,
       } as never,
     );
-    tab.debouncedSave({ reinitRag: true });
+    tab.debouncedSave({ reinitSearch: true });
     await new Promise((resolve) => setTimeout(resolve, 0));
     const state = tab as unknown as {
       saveState: string;
-      pendingSaveOptions: { reinitRag: boolean };
-      saveSettingsWithFeedback(options: { reinitRag: boolean; reinitMcp: boolean }): Promise<void>;
+      pendingSaveOptions: { reinitSearch: boolean };
+      saveSettingsWithFeedback(options: { reinitSearch: boolean; reinitMcp: boolean }): Promise<void>;
     };
     expect(state.saveState).toBe('error');
-    expect(state.pendingSaveOptions.reinitRag).toBe(true);
+    expect(state.pendingSaveOptions.reinitSearch).toBe(true);
     saveSettings.mockResolvedValue({ success: true });
-    await state.saveSettingsWithFeedback({ reinitRag: true, reinitMcp: false });
+    await state.saveSettingsWithFeedback({ reinitSearch: true, reinitMcp: false });
     expect(state.saveState).toBe('saved');
   });
 
@@ -882,13 +882,13 @@ describe('RAG 설정 표시 헬퍼', () => {
       { settings: { ...DEFAULT_SETTINGS, autoSaveEnabled: false }, saveSettings } as never,
     );
     tab.debouncedSave();
-    tab.debouncedSave({ reinitRag: true });
+    tab.debouncedSave({ reinitSearch: true });
     await Promise.resolve();
     expect(saveSettings).toHaveBeenCalledTimes(1);
     finishFirst?.();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(saveSettings).toHaveBeenCalledTimes(2);
-    expect(saveSettings.mock.calls[1][0]).toEqual({ reinitRag: true, reinitMcp: false });
+    expect(saveSettings.mock.calls[1][0]).toEqual({ reinitSearch: true, reinitMcp: false });
   });
 
 

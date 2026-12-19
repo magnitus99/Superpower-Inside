@@ -1,4 +1,4 @@
-import { planIndexedEvidenceRust, type RustIndexedSearchFacet } from '../rag/rust-core';
+import { planIndexedEvidenceRust, type RustIndexedSearchFacet } from '../core/rust-core';
 import type { IndexedEvidenceItem } from './indexed-vault-review';
 import { facetWords, matchesSubjectWord } from './facet-retrieval';
 import type { CurrentSourceWindows } from './current-source-windows';

@@ -21,7 +21,7 @@ import { DEFAULT_SETTINGS, SuperpowerInsideSettingTab } from './settings';
 import { t } from './i18n';
 
 function createControlsHarness(overrides: {
-  isRagIndexing?: () => boolean;
+  isSearchIndexing?: () => boolean;
   service?: {
     rebuild: ReturnType<typeof vi.fn>;
     getStatus: () => { state: string; indexedDocuments: number };
@@ -36,24 +36,24 @@ function createControlsHarness(overrides: {
   const plugin = {
     settings: structuredClone(DEFAULT_SETTINGS),
     refreshBus: { emit: vi.fn() },
-    isRagIndexing: overrides.isRagIndexing ?? (() => false),
-    getRagRuntimeState: () => ({
-      ragStatus: null,
+    isSearchIndexing: overrides.isSearchIndexing ?? (() => false),
+    getSearchRuntimeState: () => ({
+      searchStatus: null,
       hasIndexer: service !== null,
       lastInitError: null,
       lastInitSkippedReason: null,
     }),
     getLexicalIndexService: () => service,
-    initRAG: vi.fn(() => Promise.resolve()),
-    ensureRagRuntimeInitialized: vi.fn(() => Promise.resolve(true)),
+    initSearchIndex: vi.fn(() => Promise.resolve()),
+    ensureSearchRuntimeInitialized: vi.fn(() => Promise.resolve(true)),
   };
   const tab = new SuperpowerInsideSettingTab({} as never, plugin as never);
   const access = tab as unknown as {
     runReindexAll(button: unknown): void;
-    updateRagControlStates(): void;
-    getRagStatus(): Promise<unknown>;
+    updateSearchControlStates(): void;
+    getSearchStatus(): Promise<unknown>;
     reindexAllButton: unknown;
-    ragStatusBand: unknown;
+    searchStatusBand: unknown;
   };
   const createButton = () => ({
     disabled: false,
@@ -72,8 +72,8 @@ describe('lexical 색인 제어', () => {
     const harness = createControlsHarness();
     const button = harness.createButton();
     harness.access.reindexAllButton = button;
-    harness.access.ragStatusBand = null;
-    harness.access.updateRagControlStates();
+    harness.access.searchStatusBand = null;
+    harness.access.updateSearchControlStates();
     expect(button.disabled).toBe(false);
     harness.access.runReindexAll(button);
     const result = await (feedback.mock.results[0]?.value as Promise<ActionFeedbackResult>);
@@ -83,13 +83,13 @@ describe('lexical 색인 제어', () => {
 
   it('색인 중에는 재인덱싱 버튼을 비활성화하고 rebuild를 호출하지 않는다', async () => {
     feedback.mockClear();
-    const harness = createControlsHarness({ isRagIndexing: () => true });
+    const harness = createControlsHarness({ isSearchIndexing: () => true });
     const button = harness.createButton();
     harness.access.reindexAllButton = button;
-    harness.access.ragStatusBand = null;
-    harness.access.updateRagControlStates();
+    harness.access.searchStatusBand = null;
+    harness.access.updateSearchControlStates();
     expect(button.disabled).toBe(true);
-    expect(button.title).toBe(t('ragAutoUpdateAlreadyRunning'));
+    expect(button.title).toBe(t('searchAutoUpdateAlreadyRunning'));
     harness.access.runReindexAll(button);
     const result = await (feedback.mock.results[0]?.value as Promise<ActionFeedbackResult>);
     expect(harness.service?.rebuild).not.toHaveBeenCalled();
@@ -98,8 +98,8 @@ describe('lexical 색인 제어', () => {
 
   it('서비스가 없으면 상태 계산 전에 명시 초기화를 시도한다', async () => {
     const harness = createControlsHarness({ service: null });
-    const status = await harness.access.getRagStatus();
-    expect(harness.plugin.ensureRagRuntimeInitialized).toHaveBeenCalledOnce();
+    const status = await harness.access.getSearchStatus();
+    expect(harness.plugin.ensureSearchRuntimeInitialized).toHaveBeenCalledOnce();
     expect(status).toBeNull();
   });
 });

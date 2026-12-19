@@ -91,7 +91,7 @@ export function createIndexingPreviewSummary(name) {
       : { source: 'saved', error: null, stage: null } };
   }
   if (name === 'failed' || name === 'failed-missing')
-    return { ...summary, activity: 'failed', stage: 'settled', lastInitError: name === 'failed' ? 'SyntheticError: PREVIEW_STORAGE_CHANNEL_CLOSED — The storage connection closed before this operation could finish.' : null, lastInitStage: name === 'failed' ? 'opening-storage' : null };
+    return { ...summary, activity: 'failed', stage: 'settled', lastInitError: name === 'failed' ? 'SyntheticError: PREVIEW_STOSearchE_CHANNEL_CLOSED — The storage connection closed before this operation could finish.' : null, lastInitStage: name === 'failed' ? 'opening-storage' : null };
   if (name === 'partial')
     return { ...summary, activity: name, stage: 'settled' };
   if (name.endsWith('-paused'))

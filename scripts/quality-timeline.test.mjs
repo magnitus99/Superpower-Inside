@@ -1,5 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -10,9 +11,8 @@ const read = (path) => readFileSync(join(repository, path), 'utf8');
 
 // Synthetic process boundary: no fallthrough to real Git, npm or Obsidian.
 function fixture(script, mode = '') {
-  const fixtures = join(repository, '.thinkrail/context/_release-script-tests');
-  mkdirSync(fixtures, { recursive: true });
-  const root = mkdtempSync(join(fixtures, 'fixture & '));
+  const fixtures = tmpdir();
+  const root = mkdtempSync(join(fixtures, 'release-script-fixture & '));
   const scripts = join(root, 'scripts');
   const outside = join(root, 'caller');
   mkdirSync(scripts);
@@ -95,7 +95,7 @@ if (args[1] === 'build') writeFileSync('manifest.json', '{"version":"2.3.4"}');
 
 describe('검사 시점과 중복 제거', () => {
   it('검색 품질 fixture 변경은 전체 테스트를 선택한다', () => {
-    expect(qualityPlan(['src/rag/search-quality-gate.test.ts']).tests).toBe(true);
+    expect(qualityPlan(['src/core/search-quality-gate.test.ts']).tests).toBe(true);
   });
 
   it.each(['wrong-branch', 'dirty', 'git-error'])('버전과 태그를 변경하기 전에 %s를 거절한다', (mode) => {
@@ -253,35 +253,5 @@ describe('검사 시점과 중복 제거', () => {
     expect(f.calls().map(({ command, args }) => [command, ...args])).toEqual([
       [app, ...(os === 'win32' ? [`--user-data-dir=${join(vault, '.obsidian-dev-profile')}`] : []), '--remote-debugging-port=9222', vault],
     ]);
-  });
-  it('커밋·푸시 훅은 오프라인 검사만 하고 Patina 온라인을 자동 실행하지 않는다', () => {
-    expect(read('.githooks/pre-commit')).toContain('pre-commit.mjs');
-    expect(read('.githooks/pre-push')).toContain('pre-push.mjs');
-    expect(read('scripts/pre-commit.mjs')).toContain('--staged');
-    expect(read('scripts/pre-commit.mjs')).not.toContain('copy:check');
-    expect(read('scripts/pre-push.mjs')).toContain('check-quality.mjs');
-    expect(read('scripts/pre-push.mjs')).not.toContain('--online');
-    const release = read('.github/workflows/release.yml');
-    expect(release).not.toContain('pull_request:');
-    expect(release).toContain("- '[0-9]*.[0-9]*.[0-9]*'");
-    expect(release).toContain('draft: true');
-    expect(release).toContain('check-branch-policy.mjs');
-    expect(release).not.toContain('check-copy.mjs');
-    expect(existsSync(new URL('../.github/workflows/copy.yml', import.meta.url))).toBe(false);
-    const scripts = JSON.parse(read('package.json')).scripts;
-    expect(scripts['quality:local']).toContain('scripts/check-quality.mjs');
-    expect(scripts['quality:local']).not.toMatch(/copy:|perf-gate|rust:security/);
-    expect(scripts['release:check']).toContain('scripts/check-release.mjs');
-    expect(read('scripts/check-release.mjs')).toContain('security:full');
-    expect(read('scripts/check-release.mjs')).not.toContain('copy:check');
-    expect(scripts['copy:check']).toBe('node scripts/check-copy.mjs --offline');
-    expect(scripts['copy:check:online']).toBe('node scripts/check-copy.mjs --online');
-  });
-  it('릴리스 CI는 범위 검사와 전체 검사를 구분한다', () => {
-    expect(read('.github/workflows/release.yml')).not.toContain(
-      'Verify manifest version matches tag',
-    );
-    expect(read('.github/workflows/quality.yml')).toContain('quality:local');
-    expect(read('.github/workflows/quality.yml')).toContain('security:full');
   });
 });

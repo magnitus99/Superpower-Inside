@@ -7,7 +7,7 @@ import { desktopFetch } from '../utils/desktop-stream';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { Buffer } from 'node:buffer';
 import { t } from '../i18n';
-import { formatMcpConnectionErrorRust } from '../rag/rust-core';
+import { formatMcpConnectionErrorRust } from '../core/rust-core';
 import { redactLogValue } from '../utils/logger';
 
 // 원격 응답과 stderr에는 자격 증명이 있을 수 있어 원래 오류를 cause로 노출하지 않습니다.

@@ -19,7 +19,6 @@ agent-diagnostics-safe-mode.json
 # 시뮬레이션/브라우저 테스트 산출물
 sim-*.png
 simulations/
-.playwright-mcp/
 
 # 임시 백업 파일
 *.bak
@@ -27,34 +26,10 @@ simulations/
 # Command Code 로컬 상태(권한 승인·taste 학습)
 .commandcode/
 
-# 마케팅 자산·코드·도구 산출물은 로컬에 두고 검토한 문서만 공유
+# 마케팅 자산·코드·도구 산출물은 로컬에 두고 지침 문서만 공유
 /marketing/**
 !/marketing/**/
 !/marketing/AGENTS.md
-!/marketing/SPEC.md
-!/marketing/video-plan.md
-!/marketing/visual-tone.md
-!/marketing/scenario.md
-!/marketing/community-listing-2026-10-14/listing-guide.md
-!/marketing/community-listing-2026-10-14/short-desc.txt
-!/marketing/community-listing-2026-10-14/long-desc.txt
-!/marketing/videos/superpower-inside-promo/BRIEF.md
-!/marketing/videos/superpower-inside-promo/frame.md
-!/marketing/videos/superpower-inside-promo/STORYBOARD.md
-!/marketing/videos/superpower-inside-promo/ko/BRIEF.md
-
-# CodeGraph 로컬 인덱스(기기 전용)
-.codegraph/
-
-# ThinkRail 개인별 엔진 설정·이력과 pi 호환 경로
-/.thinkrail/
-/.pi
-/.pi/
-/.codex/
-
-# 프로젝트 로컬 스킬은 전역(~/.agents/skills)에서 관리
-/.agents/skills/
-/skills-lock.json
 
 # 자체 생성물: 캐시·다운로드·개인 상태는 제외하고 배포에 필요한 기존 생성물만 추적
 /.local/*
@@ -63,11 +38,11 @@ simulations/
 !/.local/generated/lexical-worker-source.ts
 !/.local/generated/xlsx-worker-source.ts
 !/.local/generated/pdf-worker-assets.ts
-!/.local/generated/rag-wasm-bytes.ts
-!/.local/generated/rag-wasm/
-/.local/generated/rag-wasm/*
-!/.local/generated/rag-wasm/rag_wasm.js
-!/.local/generated/rag-wasm/rag_wasm.d.ts
+!/.local/generated/core-wasm-bytes.ts
+!/.local/generated/core-wasm/
+/.local/generated/core-wasm/*
+!/.local/generated/core-wasm/core_wasm.js
+!/.local/generated/core-wasm/core_wasm.d.ts
 !/.local/plugin/
 /.local/plugin/*
 !/.local/plugin/main.js

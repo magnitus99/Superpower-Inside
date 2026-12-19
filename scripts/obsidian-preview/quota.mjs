@@ -137,7 +137,7 @@ export async function createQuotaPreview({ app, plugin, params }) {
           plugin.settings.quotaCheckIntervalSeconds === 60 && saves.length === 1,
           '60초 저장 연결',
         );
-        check(!saves[0].reinitRag && !saves[0].reinitMcp, '간격 저장은 RAG·MCP 재초기화 없음');
+        check(!saves[0].reinitSearch && !saves[0].reinitMcp, '간격 저장은 검색·MCP 재초기화 없음');
         plugin.refreshBus.emit('quota', { status: 'error', detail: first.id });
         check(
           root.querySelector('[data-quota-interval]') === input && document.activeElement === input,

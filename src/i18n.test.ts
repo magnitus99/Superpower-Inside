@@ -103,8 +103,8 @@ describe('UI 언어 계약', () => {
       expect(prompt).toContain('documents[].occurrences');
       expect(prompt).toContain(
         lang === 'ko'
-          ? '중첩 청크와 제목·헤딩 필드의 반복 일치'
-          : 'repeated matches in overlapping chunks and title/heading fields',
+          ? '색인 구간과 제목·헤딩 필드의 반복 일치'
+          : 'repeated matches in indexed passages and title/heading fields',
       );
       expect(prompt).toContain(
         lang === 'ko'
@@ -243,8 +243,11 @@ describe('숫자 표시 계약', () => {
   it.each(['ko', 'en'] as const)('%s에서 모든 숫자 변수에 천 단위 쉼표를 넣는다', (lang) => {
     setLanguage(lang);
     expect(
-      t('ragIndexingPhaseWithChunks', { phase: 'phase', completed: 12345, total: 9876543 }),
-    ).toContain('12,345/9,876,543');
+      t('searchIndexingProgressFilesValue', { completed: 12345, total: 9876543 }),
+    ).toContain('12,345');
+    expect(
+      t('searchIndexingProgressFilesValue', { completed: 12345, total: 9876543 }),
+    ).toContain('9,876,543');
     expect(t('providerImportContext', { v0: -12345.6789 })).toContain('-12,345.6789');
     expect(t('providerImportContext', { v0: 0 })).toContain('0');
   });

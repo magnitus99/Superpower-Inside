@@ -6,7 +6,6 @@ import type { RetiredArtifactService } from './storage/retired-artifacts';
 import { buildChatGPTLoginSettings } from './llm/chatgpt-login-ui';
 import { buildGeminiLoginSettings } from './llm/gemini-login-ui';
 import { googleGeminiOAuth } from './llm/google-gemini-oauth';
-import { DEFAULT_SEARCH_QUALITY } from './rag/search-defaults';
 import { DEBUG_TRACE_BUILD_ENABLED } from './debug/build-flags';
 import { providerKeyState, type ProviderSecretConfig } from './secrets/provider-secrets';
 import { renderProviderQuota } from './llm/provider-quota-display';
@@ -38,7 +37,7 @@ import { isMcpStdioAvailable } from './mcp/platform';
 import { RefreshAction } from './utils/refresh-action';
 import { runActionWithFeedback } from './utils/action-feedback';
 import { confirmWithModal } from './utils/modal-prompts';
-import type { RagStatusSummary } from './rag/status-summary';
+import type { SearchStatusSummary } from './core/status-summary';
 import {
   isValidSettingsFolderRust,
   parseSettingsNumberRust,
@@ -50,13 +49,13 @@ import {
   planProviderVerificationResetRust,
   type RustChatModelStatePlan,
   type RustProviderStateInput,
-} from './rag/rust-core';
+} from './core/rust-core';
 import {
   getChatFolderExcludeDescription,
   shouldRequireProviderApiKey,
   shouldShowProviderApiKey,
   type ProviderValidationSnapshot,
-} from './rag/settings-display';
+} from './core/settings-display';
 import {
   createPromptEntry,
   getActivePromptEntry,
@@ -73,13 +72,13 @@ import {
   validateExcludePathInput,
   type ExcludeValidationIssue,
   type ExcludeValidationResult,
-} from './utils/rag-exclude-validation';
+} from './utils/search-exclude-validation';
 import {
   countFilesByExtensions,
   getExcludePathMetadata,
   getFrontmatterExcludedFiles,
   getEffectiveExcludePaths,
-  getRagFileTypeSummary,
+  getSearchFileTypeSummary,
   type ExcludePathMetadata,
 } from './utils/vault';
 import { TOGGLE_DOCUMENT_EXCLUSION_COMMAND_ID } from './utils/document-exclusion';
@@ -548,11 +547,10 @@ export function getCustomOpenAIProviderDisplayName(
 ): string {
   return provider.name.trim() || t('providerCustomDockTitle');
 }
-export interface RAGConfig {
+export interface SearchConfig {
   excludePaths: string[];
   excludeExts: string[];
   excludeChatFolder: boolean;
-  minScore: number;
 }
 export interface ChatConfig {
   saveFolder: string;
@@ -600,7 +598,7 @@ export interface SuperpowerInsideSettings {
   providerProfiles: ProviderProfileConfig[];
   providerValidation: Record<string, ProviderValidationSnapshot>;
   quotaCheckIntervalSeconds: number;
-  rag: RAGConfig;
+  rag: SearchConfig;
   mcpServers: MCPServerConfig[];
   mcpPath: string;
   mcpIncludeWslPath: boolean;
@@ -651,7 +649,6 @@ export const DEFAULT_SETTINGS: SuperpowerInsideSettings = {
     excludePaths: ['.git', 'node_modules', 'attachments'],
     excludeExts: ['png', 'jpg', 'jpeg', 'gif', 'mp4', 'zip'],
     excludeChatFolder: true,
-    minScore: DEFAULT_SEARCH_QUALITY.minScore,
   },
   mcpServers: [createDefaultContext7McpServer()],
   mcpPath: '',
@@ -682,7 +679,7 @@ export const DEFAULT_SETTINGS: SuperpowerInsideSettings = {
 };
 
 /** 저장된 RAG 설정에서 lexical 색인·원문 자격에 필요한 값만 정규화합니다. */
-export function normalizeRagConfig(value: unknown): RAGConfig {
+export function normalizeSearchConfig(value: unknown): SearchConfig {
   const source =
     typeof value === 'object' && value !== null && !Array.isArray(value)
       ? (value as Record<string, unknown>)
@@ -699,10 +696,6 @@ export function normalizeRagConfig(value: unknown): RAGConfig {
       typeof source.excludeChatFolder === 'boolean'
         ? source.excludeChatFolder
         : defaults.excludeChatFolder,
-    minScore:
-      typeof source.minScore === 'number' && Number.isFinite(source.minScore)
-        ? source.minScore
-        : defaults.minScore,
   };
 }
 
@@ -992,32 +985,32 @@ export function migrateLegacyProviderProfiles(
 }
 
 export interface PluginLike {
-  getLexicalIndexService?(): import('./rag/lexical-index-service').LexicalIndexService | null;
+  getLexicalIndexService?(): import('./core/lexical-index-service').LexicalIndexService | null;
   readonly retiredArtifacts?: RetiredArtifactService;
   app: App;
   manifest?: { id?: string; version?: string };
   settings: SuperpowerInsideSettings;
-  getRagRuntimeState(): {
-    ragStatus: RagStatusSummary | null;
+  getSearchRuntimeState(): {
+    searchStatus: SearchStatusSummary | null;
     hasIndexer: boolean;
     lastInitError: string | null;
     lastInitSkippedReason: string | null;
     initRunning?: boolean;
   };
-  saveSettings(options?: { reinitRag?: boolean; reinitMcp?: boolean }): Promise<{
+  saveSettings(options?: { reinitSearch?: boolean; reinitMcp?: boolean }): Promise<{
     success: boolean;
     mcpErrors?: string[];
   }>;
   saveSettingsLight(): Promise<void>;
   reconnectMCP(): Promise<string[]>;
   resetPluginData(): Promise<void>;
-  initRAG(): Promise<void>;
-  ensureRagRuntimeInitialized(): Promise<boolean>;
-  prepareRagForChat(): Promise<boolean>;
-  isRagIndexing(): boolean;
+  initSearchIndex(): Promise<void>;
+  ensureSearchRuntimeInitialized(): Promise<boolean>;
+  prepareSearchForChat(): Promise<boolean>;
+  isSearchIndexing(): boolean;
   getRetrievalReadiness(): ChatRetrievalReadiness;
-  getRagIndexingProgressSummary?(): import('./rag/indexing-progress').RagIndexingProgressSummary | null;
-  getSearchStatusSnapshot?(): import('./rag/search-status').SearchStatusSnapshot;
+  getSearchIndexingProgressSummary?(): import('./core/indexing-progress').SearchIndexingProgressSummary | null;
+  getSearchStatusSnapshot?(): import('./core/search-status').SearchStatusSnapshot;
   createIndexedDbName(kind: string): string;
   mcpRegistry: MCPRegistry | null;
   mcpConnectionState?: MCPConnectionState;
@@ -1036,13 +1029,13 @@ export function buildSettingsTabs(): {
   return [
     { id: 'general', label: t('tabGeneral') },
     { id: 'providers', label: t('tabProviders') },
-    { id: 'rag', label: t('tabRag') },
+    { id: 'rag', label: t('tabSearch') },
     { id: 'chat', label: t('tabChat') },
     { id: 'mcp', label: t('tabMcp') },
   ];
 }
 interface SettingsSaveOptions {
-  reinitRag: boolean;
+  reinitSearch: boolean;
   reinitMcp: boolean;
 }
 interface SettingsStatusBandRefs {
@@ -1057,12 +1050,12 @@ interface SettingsStatusBandRefs {
 }
 
 function createLightSaveOptions(): SettingsSaveOptions {
-  return { reinitRag: false, reinitMcp: false };
+  return { reinitSearch: false, reinitMcp: false };
 }
 
 function normalizeSaveOptions(options: Partial<SettingsSaveOptions>): SettingsSaveOptions {
   return {
-    reinitRag: options.reinitRag ?? false,
+    reinitSearch: options.reinitSearch ?? false,
     reinitMcp: options.reinitMcp ?? false,
   };
 }
@@ -1072,7 +1065,7 @@ function mergeSaveOptions(
   next: SettingsSaveOptions,
 ): SettingsSaveOptions {
   return {
-    reinitRag: current.reinitRag || next.reinitRag,
+    reinitSearch: current.reinitSearch || next.reinitSearch,
     reinitMcp: current.reinitMcp || next.reinitMcp,
   };
 }
@@ -1298,8 +1291,8 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
   private frontmatterExclusionRenderer: (() => void) | null = null;
   private fileScopeRenderer: (() => void) | null = null;
   // RAG 상태 패널의 DOM 참조 (부분 업데이트용)
-  private ragStatusBody: HTMLElement | null = null;
-  private ragStatusBand: SettingsStatusBandRefs | null = null;
+  private searchStatusBody: HTMLElement | null = null;
+  private searchStatusBand: SettingsStatusBandRefs | null = null;
   private reindexAllButton: HTMLButtonElement | null = null;
   private providerStatusBody: HTMLElement | null = null;
   private updateNoticeEl: HTMLElement | null = null;
@@ -1336,14 +1329,14 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       void this.saveSettingsWithFeedback(saveOptions);
     }, this.plugin.settings.autoSaveDebounceMs);
   }
-  private debouncedRagSave(): void {
-    this.debouncedSave({ reinitRag: true });
+  private debouncedSearchSave(): void {
+    this.debouncedSave({ reinitSearch: true });
     this.fileScopeRenderer?.();
     this.excludeCountRenderer?.();
   }
-  private debouncedProviderSave(reinitRag = true): void {
+  private debouncedProviderSave(reinitSearch = true): void {
     this.pendingModelRefresh = true;
-    this.debouncedSave({ reinitRag });
+    this.debouncedSave({ reinitSearch });
   }
   private notifyProviderModelsChanged(): void {
     this.plugin.refreshBus.emit('models', { status: 'success' });
@@ -1459,11 +1452,11 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     this.frontmatterExclusionRenderer = null;
     this.fileScopeRenderer = null;
     this.unregisterRefreshBusSubscriptions();
-    this.resetRagDomReferences();
+    this.resetSearchDomReferences();
     this.flushSave();
     super.hide();
   }
-  private resetRagDomReferences(): void {
+  private resetSearchDomReferences(): void {
     this.excludePathPopover?.destroy();
     this.excludePathPopover = null;
     this.generalStatusBody = null;
@@ -1471,8 +1464,8 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     this.chatStatusBody = null;
     this.chatModelDropdownEl = null;
     this.defaultModelDropdownEl = null;
-    this.ragStatusBody = null;
-    this.ragStatusBand = null;
+    this.searchStatusBody = null;
+    this.searchStatusBand = null;
     this.reindexAllButton = null;
     this.providerStatusBody = null;
     this.providerQuotaElements.clear();
@@ -1486,7 +1479,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.setAttribute('lang', this.plugin.settings.language);
     this.unregisterRefreshBusSubscriptions();
-    this.resetRagDomReferences();
+    this.resetSearchDomReferences();
     this.tabButtons.clear();
     this.tabPanels.clear();
     this.builtTabPanelIds.clear();
@@ -1499,11 +1492,11 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       this.refreshBusUnsubscribers.push(
         bus.on('rag', (result) => {
           this.refreshGeneralStatusSection();
-          if (this.plugin.isRagIndexing() || this.plugin.getSearchStatusSnapshot?.()?.indexing?.work) {
-            this.updateRagIndexingProgress();
+          if (this.plugin.isSearchIndexing() || this.plugin.getSearchStatusSnapshot?.()?.indexing?.work) {
+            this.updateSearchIndexingProgress();
             return;
           }
-          this.updateRagStats(result.detail);
+          this.updateSearchStats(result.detail);
           this.refreshFileTypeSummary();
         }),
       );
@@ -1619,7 +1612,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         this.buildProvidersTab(panel);
         break;
       case 'rag':
-        this.buildRAGTab(panel);
+        this.buildSearchTab(panel);
         break;
       case 'chat':
         this.buildChatTab(panel);
@@ -2021,7 +2014,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     });
     return { button, content };
   }
-  private createRagSection(
+  private createSearchSection(
     containerEl: HTMLElement,
     titleText: string,
     options: {
@@ -2035,7 +2028,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       variantClass: 'superpower-inside-rag-section',
     });
   }
-  private createRagGroup(
+  private createSearchGroup(
     containerEl: HTMLElement,
     titleText: string,
     description?: string,
@@ -2050,7 +2043,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     }
     return group;
   }
-  private createRagDisclosure(
+  private createSearchDisclosure(
     containerEl: HTMLElement,
     id: string,
     titleText: string,
@@ -2109,9 +2102,9 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     } else if (snapshot.retrievalReadiness === 'preparing') {
       this.createSettingsStatusBand(containerEl, {
         tone: 'neutral',
-        headline: t('chatReadinessRagIndexing'),
+        headline: t('chatReadinessSearchIndexing'),
         action: {
-          label: t('tabRag'),
+          label: t('tabSearch'),
           icon: 'scan-search',
           onClick: () => this.switchTab('rag'),
         },
@@ -2176,7 +2169,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
             this.flushSave();
             await this.saveChain;
             this.plugin.settings.language = newLang;
-            const result = await this.plugin.saveSettings({ reinitRag: false, reinitMcp: false });
+            const result = await this.plugin.saveSettings({ reinitSearch: false, reinitMcp: false });
             if (!result.success) throw new Error(t('settingsSaveFailed'));
             setLanguage(newLang);
             this.renderSettingsView();
@@ -2347,17 +2340,17 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
   }
 
   private buildOverviewRuntimeState(): SettingsOverviewRuntimeState {
-    const runtime = this.plugin.getRagRuntimeState();
+    const runtime = this.plugin.getSearchRuntimeState();
     const registry = this.plugin.mcpRegistry;
     return {
-      ragStatus: runtime.ragStatus,
+      searchStatus: runtime.searchStatus,
       mcpConnectionState: this.plugin.mcpConnectionState ?? 'idle',
       mcpServers: this.plugin.settings.mcpServers.map((server) => ({
         name: server.name,
         status: registry?.getConnectionStatus(server.name) ?? 'disconnected',
         error: registry?.getLastError(server.name),
       })),
-      isRagIndexing: this.plugin.isRagIndexing(),
+      isSearchIndexing: this.plugin.isSearchIndexing(),
       retrievalReadiness: resolveSettingsRetrievalReadiness(this.plugin.getRetrievalReadiness()),
     };
   }
@@ -2403,20 +2396,19 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     }
   }
 
-  private buildRAGTab(containerEl: HTMLElement): void {
+  private buildSearchTab(containerEl: HTMLElement): void {
     const workspace = containerEl.createDiv({
       cls: 'superpower-inside-settings-workspace superpower-inside-rag-workspace',
     });
-    this.buildRagStatusPanel(workspace);
-    this.buildRagFoundationSection(workspace);
-    this.buildSearchQualitySection(workspace);
+    this.buildSearchStatusPanel(workspace);
+    this.buildSearchFoundationSection(workspace);
   }
-  private buildRagFoundationSection(containerEl: HTMLElement): void {
-    const section = this.createRagSection(containerEl, t('ragFoundationTitle'), {
+  private buildSearchFoundationSection(containerEl: HTMLElement): void {
+    const section = this.createSearchSection(containerEl, t('searchFoundationTitle'), {
       icon: 'scan-search',
       className: 'superpower-inside-rag-foundation-section',
     });
-    const scope = this.createRagDisclosure(
+    const scope = this.createSearchDisclosure(
       section.body,
       'search-scope',
       t('settingsScopeSummary'),
@@ -2424,9 +2416,9 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     this.buildExcludeOptionsSection(scope.content);
     this.buildTargetFileTypesSection(scope.content);
   }
-  private buildRagStatusPanel(containerEl: HTMLElement): void {
-    this.ragStatusBody = containerEl.createDiv({ cls: 'superpower-inside-rag-status-body' });
-    const band = this.createSettingsStatusBand(this.ragStatusBody, {
+  private buildSearchStatusPanel(containerEl: HTMLElement): void {
+    this.searchStatusBody = containerEl.createDiv({ cls: 'superpower-inside-rag-status-body' });
+    const band = this.createSettingsStatusBand(this.searchStatusBody, {
       tone: 'neutral',
       headline: t('settingsAuto028'),
       meta: '',
@@ -2439,12 +2431,12 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         },
       },
     });
-    this.ragStatusBand = band;
+    this.searchStatusBand = band;
     this.reindexAllButton = band.actionButton;
     if (this.reindexAllButton) this.reindexAllButton.disabled = true;
-    void this.getRagStatus().then(() => this.updateRagControlStates());
-    this.renderRagStatusBody();
-    this.updateRagControlStates();
+    void this.getSearchStatus().then(() => this.updateSearchControlStates());
+    this.renderSearchStatusBody();
+    this.updateSearchControlStates();
   }
 
   private setSettingsBandTone(
@@ -2455,22 +2447,22 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     band.classList.add(`is-${tone}`);
   }
 
-  private renderRagStatusBody(): void {
-    const band = this.ragStatusBand;
+  private renderSearchStatusBody(): void {
+    const band = this.searchStatusBand;
     if (!band?.band.isConnected) return;
     const lexical = this.plugin.getLexicalIndexService?.()?.getStatus() ?? null;
     const readiness = this.plugin.getRetrievalReadiness();
     const statusLabel =
       readiness === 'ready'
-        ? t('ragOverviewReady')
+        ? t('searchOverviewReady')
         : readiness === 'degraded'
-          ? t('chatReadinessRagNotReady')
-          : t('chatReadinessRagIndexing');
+          ? t('chatReadinessSearchNotReady')
+          : t('chatReadinessSearchIndexing');
     const detail =
       readiness === 'degraded'
-        ? t('chatReadinessRagNotReadyDetail')
+        ? t('chatReadinessSearchNotReadyDetail')
         : readiness === 'preparing'
-          ? t('chatReadinessRagIndexingDetail')
+          ? t('chatReadinessSearchIndexingDetail')
           : '';
     const indexed = lexical?.indexedDocuments ?? 0;
     const total = lexical?.totalCandidates ?? 0;
@@ -2490,10 +2482,10 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       refreshBus: this.plugin.refreshBus,
       refreshDomains: ['rag'],
       action: async () => {
-        if (this.plugin.isRagIndexing()) {
-          return { status: 'noop' as const, detail: t('ragAutoUpdateAlreadyRunning') };
+        if (this.plugin.isSearchIndexing()) {
+          return { status: 'noop' as const, detail: t('searchAutoUpdateAlreadyRunning') };
         }
-        if (!this.plugin.getLexicalIndexService?.()) await this.plugin.initRAG();
+        if (!this.plugin.getLexicalIndexService?.()) await this.plugin.initSearchIndex();
         const service = this.plugin.getLexicalIndexService?.() ?? null;
         if (!service) {
           return { status: 'error' as const, notice: t('settingsAuto164') };
@@ -2501,14 +2493,14 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         new Notice(t('settingsAuto170'));
         try {
           await service.rebuild();
-          this.updateRagStats();
+          this.updateSearchStats();
           return {
             status: 'success' as const,
             detail: t('settingsAuto171', { v0: service.getStatus().indexedDocuments }),
           };
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          this.updateRagStats();
+          this.updateSearchStats();
           return {
             status: 'error' as const,
             detail: msg,
@@ -2516,36 +2508,36 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           };
         }
       },
-    }).finally(() => this.updateRagControlStates());
+    }).finally(() => this.updateSearchControlStates());
   }
 
-  private updateRagControlStates(): void {
+  private updateSearchControlStates(): void {
     const button = this.reindexAllButton;
     if (!button) return;
-    const indexing = this.plugin.isRagIndexing();
+    const indexing = this.plugin.isSearchIndexing();
     const hasIndexer = Boolean(this.plugin.getLexicalIndexService?.());
     button.disabled = indexing || !hasIndexer;
     const reason = indexing
-      ? t('ragAutoUpdateAlreadyRunning')
+      ? t('searchAutoUpdateAlreadyRunning')
       : hasIndexer
         ? ''
-        : t('ragIndexerNotInitializedBase');
+        : t('searchIndexerNotInitializedBase');
     button.title = reason;
-    const reasonEl = this.ragStatusBand?.reasonEl;
+    const reasonEl = this.searchStatusBand?.reasonEl;
     if (reasonEl) {
       reasonEl.setText(reason);
       reasonEl.hidden = !reason;
     }
   }
 
-  private async getRagStatus(): Promise<RagStatusSummary | null> {
-    let runtime = this.plugin.getRagRuntimeState();
-    if (runtime.ragStatus) return runtime.ragStatus;
+  private async getSearchStatus(): Promise<SearchStatusSummary | null> {
+    let runtime = this.plugin.getSearchRuntimeState();
+    if (runtime.searchStatus) return runtime.searchStatus;
     if (!runtime.hasIndexer) {
-      await this.plugin.ensureRagRuntimeInitialized();
-      runtime = this.plugin.getRagRuntimeState();
+      await this.plugin.ensureSearchRuntimeInitialized();
+      runtime = this.plugin.getSearchRuntimeState();
     }
-    return runtime.ragStatus;
+    return runtime.searchStatus;
   }
 
   private numericInputSequence = 0;
@@ -2586,15 +2578,15 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
 
   /** RefreshBus 'rag' 이벤트 수신 시 파일 형식 요약을 갱신합니다. */
   private refreshFileTypeSummary(): void {
-    const ragTab = this.tabPanels.get('rag');
-    if (!ragTab) return;
-    const contentEl = ragTab.querySelector<HTMLElement>('.superpower-inside-rag-file-types');
+    const searchTab = this.tabPanels.get('rag');
+    if (!searchTab) return;
+    const contentEl = searchTab.querySelector<HTMLElement>('.superpower-inside-rag-file-types');
     if (!contentEl) return;
     void (async () => {
       contentEl.empty();
       contentEl.setText(t('settingsAuto075'));
       try {
-        const summary = await getRagFileTypeSummary(
+        const summary = await getSearchFileTypeSummary(
           this.app.vault,
           this.plugin.settings.rag,
           this.plugin.settings.chat,
@@ -2618,14 +2610,14 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
   }
 
   private buildTargetFileTypesSection(containerEl: HTMLElement): void {
-    const section = this.createRagGroup(containerEl, t('targetFileTypes'));
+    const section = this.createSearchGroup(containerEl, t('targetFileTypes'));
     const contentEl = section.createDiv({ cls: 'superpower-inside-rag-file-types' });
     let revision = 0;
     const render = async (): Promise<void> => {
       const currentRevision = ++revision;
       contentEl.setText(t('settingsAuto075'));
       try {
-        const summary = await getRagFileTypeSummary(
+        const summary = await getSearchFileTypeSummary(
           this.app.vault,
           this.plugin.settings.rag,
           this.plugin.settings.chat,
@@ -2710,23 +2702,23 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         const normalized = item.extension.trim().toLowerCase();
         if (!this.plugin.settings.rag.excludeExts.includes(normalized)) {
           this.plugin.settings.rag.excludeExts.push(normalized);
-          this.debouncedRagSave();
+          this.debouncedSearchSave();
         }
         new Notice(`${item.label} ${t('addExcludeExtensionDone')}`);
-        this.updateRagStats();
+        this.updateSearchStats();
       });
     }
   }
 
   /** RefreshBus에서 rag 이벤트 수신 시 상태 패널만 갱신합니다. */
-  private updateRagIndexingProgress(): void {
-    this.renderRagStatusBody();
-    this.updateRagControlStates();
+  private updateSearchIndexingProgress(): void {
+    this.renderSearchStatusBody();
+    this.updateSearchControlStates();
   }
 
-  updateRagStats(_indexingDetail?: string): void {
-    this.renderRagStatusBody();
-    this.updateRagControlStates();
+  updateSearchStats(_indexingDetail?: string): void {
+    this.renderSearchStatusBody();
+    this.updateSearchControlStates();
   }
 
   private buildExcludeListSetting(input: {
@@ -2911,7 +2903,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     }
   }
   private buildExcludeOptionsSection(containerEl: HTMLElement): void {
-    const section = this.createRagGroup(containerEl, t('settingsAuto181'));
+    const section = this.createSearchGroup(containerEl, t('settingsAuto181'));
     const rag = this.plugin.settings.rag;
     this.buildExcludeListSetting({
       containerEl: section,
@@ -2926,7 +2918,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         ),
       onChange: (values) => {
         this.plugin.settings.rag.excludePaths = values;
-        this.debouncedRagSave();
+        this.debouncedSearchSave();
       },
       getMetadata: (value) => getExcludePathMetadata(this.app.vault, value),
     });
@@ -2936,7 +2928,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       .addToggle((toggle) =>
         toggle.setValue(this.plugin.settings.rag.excludeChatFolder).onChange((value) => {
           this.plugin.settings.rag.excludeChatFolder = value;
-          this.debouncedRagSave();
+          this.debouncedSearchSave();
         }),
       );
     this.buildExcludeListSetting({
@@ -2949,7 +2941,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       validate: validateExcludeExtensionInput,
       onChange: (values) => {
         this.plugin.settings.rag.excludeExts = values;
-        this.debouncedRagSave();
+        this.debouncedSearchSave();
       },
       countMeta: {
         getCounts: () =>
@@ -3021,50 +3013,6 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       this.refreshBusUnsubscribers.push(() => this.app.vault.offref(ref));
     }
     render();
-  }
-  private buildSearchQualitySection(containerEl: HTMLElement): void {
-    const section = this.createRagSection(containerEl, t('settingsAuto198'), {
-      icon: 'sliders-horizontal',
-      className: 'superpower-inside-rag-search-quality-section',
-    });
-    let minScoreInputEl: HTMLInputElement | null = null;
-    new Setting(section.body)
-      .setName(t('minScore'))
-      .setDesc(
-        `${t('minScoreDesc')} · ${t('searchQualityDefault', { value: DEFAULT_SEARCH_QUALITY.minScore })}`,
-      )
-      .addText((text) => {
-        minScoreInputEl = text.inputEl;
-        text
-          .setValue(String(this.plugin.settings.rag.minScore))
-          .setPlaceholder(String(DEFAULT_SEARCH_QUALITY.minScore))
-          .onChange((value) => {
-            const num = parseSettingsNumberRust(value, 0, 1, false);
-            this.showNumericInputValidation(text.inputEl, num);
-            if (num === null) return;
-            this.plugin.settings.rag.minScore = num;
-            this.debouncedRagSave();
-          });
-        text.inputEl.type = 'number';
-        text.inputEl.min = '0';
-        text.inputEl.max = '1';
-        text.inputEl.step = '0.05';
-      })
-      .addExtraButton((button) => {
-        const resetLabel = t('resetToDefault');
-        button.setIcon('rotate-ccw').setTooltip(resetLabel);
-        button.extraSettingsEl.setAttribute('aria-label', resetLabel);
-        button.extraSettingsEl.addClass('clickable-icon');
-        button.extraSettingsEl.addClass('superpower-inside-icon-button');
-        button.onClick(() => {
-          this.plugin.settings.rag.minScore = DEFAULT_SEARCH_QUALITY.minScore;
-          this.debouncedRagSave();
-          if (minScoreInputEl) {
-            minScoreInputEl.value = String(DEFAULT_SEARCH_QUALITY.minScore);
-            this.showNumericInputValidation(minScoreInputEl, DEFAULT_SEARCH_QUALITY.minScore);
-          }
-        });
-      });
   }
   private buildChatTab(containerEl: HTMLElement): void {
     containerEl.empty();
@@ -3278,7 +3226,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       folderFeedback.setText(valid ? '' : t('settingsChatFolderError'));
       if (!valid) return;
       this.plugin.settings.chat.saveFolder = path;
-      this.debouncedRagSave();
+      this.debouncedSearchSave();
     };
     new Setting(body)
       .setName(t('chatSaveFolder'))
@@ -3478,7 +3426,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           const previous = this.plugin.settings.mcpPath;
           this.plugin.settings.mcpPath = pathText.value.trim();
           try {
-            const result = await this.plugin.saveSettings({ reinitRag: false, reinitMcp: true });
+            const result = await this.plugin.saveSettings({ reinitSearch: false, reinitMcp: true });
             if (!result.success && (result.mcpErrors?.length ?? 0) === 0)
               throw new Error(t('settingsSaveFailed'));
             const detail = result.success
@@ -3660,7 +3608,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           this.flushSave();
           await this.saveChain;
           this.plugin.settings.mcpServers = standardToInternal(result.data as StandardMcpConfig);
-          const saved = await this.plugin.saveSettings({ reinitRag: false, reinitMcp: true });
+          const saved = await this.plugin.saveSettings({ reinitSearch: false, reinitMcp: true });
           if (!saved.success && (saved.mcpErrors?.length ?? 0) === 0)
             throw new Error(t('settingsSaveFailed'));
           if (saved.success || (saved.mcpErrors?.length ?? 0) > 0) {
@@ -4056,7 +4004,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         )
           return;
         this.invalidateProviderProfileVerification(profile);
-        const saved = await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false });
+        const saved = await this.plugin.saveSettings({ reinitSearch: true, reinitMcp: false });
         if (!saved.success) throw new Error(t('settingsApplyFailed'));
         this.notifyProviderModelsChanged();
         this.refreshProvidersTab(profile.id);
@@ -4094,7 +4042,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           )
             return;
           this.invalidateProviderProfileVerification(profile);
-          const saved = await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false });
+          const saved = await this.plugin.saveSettings({ reinitSearch: true, reinitMcp: false });
           if (!saved.success) throw new Error(t('settingsApplyFailed'));
           this.notifyProviderModelsChanged();
           this.refreshProvidersTab(profile.id);
@@ -4406,7 +4354,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           this.expandedProviderProfileId = null;
         }
         try {
-          const saved = await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false });
+          const saved = await this.plugin.saveSettings({ reinitSearch: true, reinitMcp: false });
           if (!saved.success) throw new Error(t('settingsApplyFailed'));
         } catch (err) {
           this.plugin.settings.providerProfiles = previousProfiles;
@@ -4642,7 +4590,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         const previousModels = profile.models;
         profile.models = profile.models.filter((model) => model.id !== modelId);
         try {
-          const saved = await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false });
+          const saved = await this.plugin.saveSettings({ reinitSearch: true, reinitMcp: false });
           if (!saved.success) throw new Error(t('settingsApplyFailed'));
         } catch (err) {
           profile.models = previousModels;
@@ -4673,7 +4621,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           });
         }
         try {
-          const saved = await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false });
+          const saved = await this.plugin.saveSettings({ reinitSearch: true, reinitMcp: false });
           if (!saved.success) throw new Error(t('settingsApplyFailed'));
           new Notice(t('providerImportAdded', { v0: modelIds.length }));
           this.notifyProviderModelsChanged();
@@ -4700,7 +4648,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     const previousModels = profile.models;
     const persistVerification = async (): Promise<void> => {
       try {
-        const saved = await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false });
+        const saved = await this.plugin.saveSettings({ reinitSearch: true, reinitMcp: false });
         if (!saved.success) throw new Error(t('settingsApplyFailed'));
       } catch (err) {
         profile.models = previousModels;
@@ -4766,7 +4714,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
   private getProviderConnectionSetupWarning(profile: ProviderProfileConfig): string | null {
     const tone = resolveProviderProfileTone(profile);
     if (tone === 'disabled') {
-      return t('ragIndexerEnableProvider', {
+      return t('searchIndexerEnableProvider', {
         provider: getProviderProfileDisplayName(profile),
       });
     }

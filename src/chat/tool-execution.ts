@@ -17,7 +17,7 @@ import {
   planToolResultSummaryRust,
   type RustResearchAnswerViolationCode,
   type RustToolCallBlockReason,
-} from '../rag/rust-core';
+} from '../core/rust-core';
 import { getLanguage, t } from '../i18n';
 import {
   executeMcpToolCalls,

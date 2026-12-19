@@ -18,7 +18,7 @@ import {
   planChatSaveMetadataRust,
   planFolderMentionFilesRust,
   type RustChatMessagePlan,
-} from '../rag/rust-core';
+} from '../core/rust-core';
 import { selectByRustIndices } from '../utils/rust-index-plan';
 import { getToolReinjectionPayload } from './tool-execution';
 import {

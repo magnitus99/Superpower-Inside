@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { validateIndexedReviewAnswerRust } from '../rag/rust-core';
+import { validateIndexedReviewAnswerRust } from '../core/rust-core';
 import { decodeAnswerBindings, answerBindings } from './answer-bindings';
 const bindings = answerBindings(['west#L1','east#L4','east#L5'], [
   { id: 'subject-0', sourceIds: ['west#L1'] }, { id: 'subject-1', sourceIds: ['east#L4'] },

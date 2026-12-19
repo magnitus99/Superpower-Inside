@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChatView } from './view';
-import type { RagIndexingProgressSummary } from '../rag/indexing-progress';
+import type { SearchIndexingProgressSummary } from '../core/indexing-progress';
 
 vi.mock('obsidian', () => ({
   ItemView: class {},
@@ -84,19 +84,17 @@ function harness(useSnapshot = true) {
   vi.useFakeTimers();
   const root = new Element();
   const send = new Element('button');
-  const summary: RagIndexingProgressSummary = {
+  const summary: SearchIndexingProgressSummary = {
     phase: 'all',
     activity: 'indexing',
     servingAvailable: true,
     completedFiles: 1200,
     totalFiles: 4000,
     totalFilesKnown: true,
-    currentFileEmbeddedChunks: null,
-    currentFileTotalChunks: null,
     etaRemainingMs: null,
   };
   const state = {
-    indexing: summary as RagIndexingProgressSummary | null,
+    indexing: summary as SearchIndexingProgressSummary | null,
     modelCount: 1,
     providerCount: 1,
   };
@@ -115,7 +113,7 @@ function harness(useSnapshot = true) {
       settings: { chat: { defaultModel: 'example:model' } },
       getSearchStatusSnapshot: useSnapshot ? getSearchStatusSnapshot : undefined,
       getRetrievalReadiness: aliases.retrieval,
-      getRagIndexingProgressSummary: aliases.indexing,
+      getSearchIndexingProgressSummary: aliases.indexing,
     },
   }) as ReadinessView;
   return { view, root, send, state, aliases, getSearchStatusSnapshot };

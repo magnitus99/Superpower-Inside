@@ -26,38 +26,40 @@ export function qualityPlan(
 ) {
   const changed = files.filter((file) => !metadata.has(file));
   const rust = changed.some((file) =>
-    /^(crates\/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|scripts\/(bench-rag-core|build-rag-wasm|check-rust-security|check-rust-local|install-rust-security-tools|rust-tool-versions)\.mjs$)/.test(
+    /^(crates\/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|scripts\/(build-core-wasm|embed-core-wasm|patch-core-wasm-dts|patch-core-wasm-glue|check-rust-security|check-rust-local|install-rust-security-tools|rust-tool-versions)\.mjs$)/.test(
       file,
     ),
   );
   const typescript =
     rust ||
     changed.some((file) =>
-      /^(src\/.*\.(ts|tsx|js|mjs|cjs)$|main\.ts$|tsconfig.*\.json$|eslint\.config\.|vitest\.config\.|\.local\/generated\/.*\.(ts|js)$)/.test(
+      /^(src\/.*\.(ts|tsx|js|mjs|cjs)$|main\.ts$|tsconfig.*\.json$|eslint\.config\.|vitest(\.scripts)?\.config\.|\.local\/generated\/.*\.(ts|js)$)/.test(
         file,
       ),
     ) ||
     (packageDependencies.has('package.json') && changed.includes('package.json'));
+  const scriptsTest = changed.some((file) =>
+    /^(scripts\/.*\.(mjs|ps1)$|\.githooks\/)/.test(file),
+  );
   const tests =
     typescript ||
     changed.some((file) =>
-      /^(src\/.*\.json$|scripts\/.*\.(mjs|ps1)$|\.githooks\/|esbuild\.config\.mjs$|styles\.css$|package\.json$|tests\/fixtures\/)/.test(
-        file,
-      ),
+      /^(src\/.*\.json$|esbuild\.config\.mjs$|styles\.css$|package\.json$|tests\/fixtures\/)/.test(file),
     );
   const contracts = changed.some((file) =>
-    /^(src\/i18n\.ts$|src\/(chat|search)\/.*\.(ts|tsx|css)$|src\/settings(\.ts|-[^/]+\.ts)$|src\/(provider-picker-modal|settings-overview|settings-mcp-modal|settings-exclude-popover|settings-storage|storage\/retired-artifacts-settings|llm\/provider-quota-display|llm\/chatgpt-login-ui|llm\/gemini-login-ui|rag\/settings-display|rag\/indexing-progress-view|utils\/action-feedback|utils\/modal-prompts)\.ts$|main\.ts$|styles\.css$|tests\/fixtures\/chat-ux\/|scripts\/(check-i18n|check-chat-ux-fixtures|evaluate-chat-quality)\.mjs$)/.test(
+    /^(src\/i18n\.ts$|src\/(chat|search)\/.*\.(ts|tsx|css)$|src\/settings(\.ts|-[^/]+\.ts)$|src\/(provider-picker-modal|settings-overview|settings-mcp-modal|settings-exclude-popover|settings-storage|storage\/retired-artifacts-settings|llm\/provider-quota-display|llm\/chatgpt-login-ui|llm\/gemini-login-ui|core\/settings-display|core\/indexing-progress-view|utils\/action-feedback|utils\/modal-prompts)\.ts$|main\.ts$|styles\.css$|scripts\/(check-i18n|evaluate-chat-quality)\.mjs$)/.test(
       file,
     ),
   );
   const ui = changed.some((file) =>
-    /^(styles\.css$|src\/(chat|search)\/.*\.(ts|tsx|css)$|src\/settings(\.ts|-[^/]+\.ts)$|src\/(provider-picker-modal|settings-overview|settings-mcp-modal|settings-exclude-popover|settings-storage|storage\/retired-artifacts-settings|llm\/provider-quota-display|llm\/chatgpt-login-ui|llm\/gemini-login-ui|rag\/settings-display|rag\/indexing-progress-view)\.ts$|main\.ts$|design\.md$|scripts\/obsidian-preview(\.mjs|\/)|scripts\/preview-verify(\.test)?\.mjs$)/.test(
+    /^(styles\.css$|src\/(chat|search)\/.*\.(ts|tsx|css)$|src\/settings(\.ts|-[^/]+\.ts)$|src\/(provider-picker-modal|settings-overview|settings-mcp-modal|settings-exclude-popover|settings-storage|storage\/retired-artifacts-settings|llm\/provider-quota-display|llm\/chatgpt-login-ui|llm\/gemini-login-ui|core\/settings-display|core\/indexing-progress-view)\.ts$|main\.ts$|design\.md$|scripts\/obsidian-preview(\.mjs|\/)|scripts\/preview-verify(\.test)?\.mjs$)/.test(
       file,
     ),
   );
   return {
     typescript,
     tests,
+    scriptsTest,
     contracts,
     ui,
     rust,
@@ -135,12 +137,13 @@ function run() {
   const commands = [];
   if (plan.typescript) commands.push(['npm', ['run', 'lint']], ['npm', ['run', 'typecheck']]);
   if (plan.tests) commands.push(['npm', ['run', 'test:unit']]);
+  if (plan.scriptsTest) commands.push(['npm', ['run', 'test:scripts']]);
   if (plan.contracts) commands.push(['npm', ['run', 'test:contracts']]);
   if (plan.rust) commands.push(['npm', ['run', 'rust:check']]);
   if (plan.review) commands.push(['npm', ['run', 'review']]);
   commands.push(['npm', ['run', 'vault:leak-check']]);
   commands.push(['git', ['diff', '--check']], ['git', ['diff', '--cached', '--check']]);
-  if (!plan.tests && !plan.contracts && !plan.rust)
+  if (!plan.tests && !plan.scriptsTest && !plan.contracts && !plan.rust)
     console.log('문서·메타데이터 변경: 코드·Rust·모델 검사를 생략합니다.');
   if (plan.security)
     console.log('의존성·보안 변경: CI 또는 릴리스 전에 `npm run security:full`을 실행합니다.');

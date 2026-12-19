@@ -8,7 +8,7 @@ import {
 import { appLogger } from '../utils/logger';
 import { t } from '../i18n';
 import { prepareProviderRequest } from './request-budget';
-import { planChatGPTRust, planProviderModelDetailsRust } from '../rag/rust-core';
+import { planChatGPTRust, planProviderModelDetailsRust } from '../core/rust-core';
 import type { ProviderModelInfo } from './validation';
 import { chatGPTOAuth } from './chatgpt-oauth';
 import {

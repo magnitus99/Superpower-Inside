@@ -284,7 +284,7 @@ describe('색인 검색 포트 어댑터', () => {
     });
   });
 
-  it.each(['initializing', 'unavailable'] as const)(
+  it.each(['unavailable'] as const)(
     '%s 후보 상태에서도 all lexical 검토를 계속한다',
     async (candidatesState) => {
       const search = vi.fn<

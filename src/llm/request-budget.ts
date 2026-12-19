@@ -1,6 +1,6 @@
 import { t } from '../i18n';
 import { boundToolTranscript } from '../chat/tool-execution';
-import { planChatRequestRust, planModelContextRust } from '../rag/rust-core';
+import { planChatRequestRust, planModelContextRust } from '../core/rust-core';
 import type { ChatMessage, ToolDefinition } from './providers';
 
 /** 토큰 한도를 알 수 없는 provider에도 적용하는 공통 UTF-8 입력 상한입니다. */

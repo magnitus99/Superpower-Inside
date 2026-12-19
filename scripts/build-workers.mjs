@@ -3,14 +3,14 @@ import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { ARTIFACT_PATHS } from './artifact-paths.mjs';
 import { pdfMaskBuildPlugin } from './pdf-mask-build.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const workers = [
-  ['rag/lexical', 'lexical', 'LEXICAL'],
-  ['rag/xlsx', 'xlsx', 'XLSX'],
+  ['core/lexical', 'lexical', 'LEXICAL'],
+  ['core/xlsx', 'xlsx', 'XLSX'],
 ];
 
 const generated = resolve(root, ARTIFACT_PATHS.generated);
@@ -45,11 +45,15 @@ const browserDefines = { process: 'undefined', 'globalThis.process': 'undefined'
 // OCR 코어는 내장 WASM 빌드, 학습 데이터는 버전 고정 npm 패키지에서 가져옵니다.
 const ocrLanguages = {};
 for (const code of ['kor', 'eng']) {
-  ocrLanguages[code] = gunzipSync(await readFile(resolve(root, `node_modules/@tesseract.js-data/${code}/4.0.0_best_int/${code}.traineddata.gz`))).toString('base64');
+  const raw = gunzipSync(await readFile(resolve(root, `node_modules/@tesseract.js-data/${code}/4.0.0_best_int/${code}.traineddata.gz`)));
+  const compressed = gzipSync(raw, { level: 9 });
+  compressed.writeUInt32LE(0, 4);
+  compressed[9] = 255;
+  ocrLanguages[code] = compressed.toString('base64');
 }
 const ocrCore = await readFile(resolve(root, 'node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js'), 'utf8');
 const ocr = await build({
-  entryPoints: [resolve(root, 'src/rag/pdf-ocr-worker-entry.ts')],
+  entryPoints: [resolve(root, 'src/core/pdf-ocr-worker-entry.ts')],
   bundle: true, write: false, format: 'iife', platform: 'browser', target: 'es2022',
   define: { ...browserDefines, global: 'globalThis' },
   banner: { js: `${ocrCore}\nglobalThis.TesseractCore = TesseractCore;\nglobalThis.PDF_OCR_LANGUAGES = ${JSON.stringify(ocrLanguages)};` },
@@ -65,8 +69,8 @@ for (const directory of ['cmaps', 'standard_fonts']) {
   }
 }
 const pdf = await build({
-  entryPoints: [resolve(root, 'src/rag/pdf-worker-entry.ts')],
-  plugins: [pdfMaskBuildPlugin(resolve(root, 'src/rag/pdf-mask.ts')), { name: 'pdf-render-assets', setup(builder) {
+  entryPoints: [resolve(root, 'src/core/pdf-worker-entry.ts')],
+  plugins: [pdfMaskBuildPlugin(resolve(root, 'src/core/pdf-mask.ts')), { name: 'pdf-render-assets', setup(builder) {
     builder.onResolve({ filter: /^pdf-render-assets$/ }, () => ({ path: 'assets', namespace: 'pdf-assets' }));
     builder.onLoad({ filter: /.*/, namespace: 'pdf-assets' }, () => ({ contents: `export const renderAssets = ${JSON.stringify(renderAssets)};`, loader: 'js' }));
   } }],

@@ -31,7 +31,6 @@ describe('보관함 탐색 저장 계약', () => {
             chat: { saveFolder: 'Chats' },
             chatDebugTrace: { enabled: true },
             rag: {
-              minScore: 0.3,
               excludePaths: [],
               excludeExts: [],
               excludeChatFolder: true,

@@ -71,7 +71,7 @@ for (const args of [
   ['deny', '--workspace', '--locked', 'check'],
   ['audit', '-D', 'warnings'],
   ['vet', '--locked'],
-  ['geiger', '--manifest-path', join(root, 'crates/rag-wasm/Cargo.toml'), '--all-features', '--all-targets', '--locked', '--forbid-only', '--output-format', 'Ratio'],
+  ['geiger', '--manifest-path', join(root, 'crates/core-wasm/Cargo.toml'), '--all-features', '--all-targets', '--locked', '--forbid-only', '--output-format', 'Ratio'],
 ]) {
   console.log(`==> cargo-${args[0]}`);
   run(rustup, [...cargoPrefix, ...args]);
@@ -103,21 +103,21 @@ const cleanup = () => rmSync(snapshot, { recursive: true, force: true });
 // run()은 자식 실패 시 즉시 종료하므로 exit에서도 이번 스냅샷만 정리합니다.
 process.once('exit', cleanup);
 try {
-  const generated = `${ARTIFACT_PATHS.generated}/rag-wasm`;
+  const generated = `${ARTIFACT_PATHS.generated}/core-wasm`;
   const before = join(snapshot, generated);
   const after = join(root, generated);
   mkdirSync(dirname(before), { recursive: true });
   if (existsSync(after)) cpSync(after, before, { recursive: true, verbatimSymlinks: true });
 
   console.log('==> wasm bindings');
-  run(process.execPath, ['scripts/build-rag-wasm.mjs']);
+  run(process.execPath, ['scripts/build-core-wasm.mjs']);
   let count = 0;
   for (const file of differences(before, after, generated)) {
     console.log(`Different bindings: ${file}`);
     if (++count === 240) break;
   }
   if (count) {
-    console.error('ERROR: Rust/WASM generated bindings are out of date. Run npm run wasm:build and commit .local/generated/rag-wasm.');
+    console.error('ERROR: Rust/WASM generated bindings are out of date. Run npm run wasm:build and commit .local/generated/core-wasm.');
     process.exitCode = 1;
   }
 } finally {

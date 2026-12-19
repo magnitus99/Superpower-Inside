@@ -1,4 +1,4 @@
-import { planResearchCandidateSelectionRust } from '../rag/rust-core';
+import { planResearchCandidateSelectionRust } from '../core/rust-core';
 
 const MAX_EXPANDED_QUERY_CHARS = 240;
 const MAX_ADDITIONAL_TERMS = 16;

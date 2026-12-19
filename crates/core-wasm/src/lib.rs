@@ -1,0 +1,8528 @@
+//! `search` 인덱싱과 검색을 위한 `Rust WebAssembly` 코어.
+//!
+//! `JavaScript`는 `Obsidian UI`와 호스트 `I/O`만 담당한다. 이 크레이트는
+//! `WebAssembly`에서 실행 가능한 이식성 있는 결정적 계산 커널을 담당한다.
+
+#![forbid(unsafe_code)]
+
+use regex::Regex;
+use serde_json::{Map as JsonMap, Number as JsonNumber, Value as JsonValue};
+use std::borrow::{Borrow, Cow};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use unicode_normalization::UnicodeNormalization;
+use wasm_bindgen::prelude::wasm_bindgen;
+
+mod plugin_aware;
+pub use plugin_aware::{plan_plugin_aware_indices_json, select_plugin_context7_library_id};
+
+mod text_decode;
+pub use text_decode::decode_source_bytes_json;
+pub mod literal_inventory;
+mod source_preparation;
+pub use source_preparation::{prepare_source_bytes_json, prepare_source_text_json};
+mod source_extract;
+mod source_metadata;
+pub use source_extract::{
+    XlsxSourceText, extract_source_text_json, is_extractable_source_extension,
+};
+pub use source_metadata::{
+    plan_native_vault_source_citation_indices_json, plan_source_metadata_json,
+};
+
+/// 제외 경로 항목의 팝오버 메타데이터 planner.
+mod exclude_path_metadata;
+pub use exclude_path_metadata::plan_exclude_path_metadata_json;
+
+mod settings_ui;
+pub use settings_ui::{find_reusable_prompt, is_valid_settings_folder, parse_settings_number};
+
+/// 지원이 끝난 생성물의 소유권·삭제 가능 여부·용량 정책입니다.
+mod retired_artifacts;
+pub use retired_artifacts::{plan_retired_artifacts_json, update_generated_artifact_registry_json};
+/// 볼트별 저장소 세대와 현행 레코드의 유지보수 정책입니다.
+mod storage_lifecycle;
+pub use storage_lifecycle::{
+    plan_indexed_db_storage_layout_json, plan_plugin_owned_file_maintenance_json,
+};
+
+mod chat_input;
+mod evidence_collection;
+pub use evidence_collection::{plan_evidence_collection_json, plan_indexed_search_queries_json};
+mod lexical_index;
+pub use lexical_index::LexicalVaultIndex;
+mod indexed_discovery;
+pub use indexed_discovery::{page_indexed_discovery_json, scope_indexed_discovery_json};
+mod indexed_evidence;
+pub use indexed_evidence::{
+    merge_indexed_evidence_plans_json, plan_indexed_evidence_json, verify_indexed_evidence_json,
+};
+mod indexed_review;
+pub use indexed_review::{
+    plan_indexed_followup_json, plan_indexed_review_answer_plan_json,
+    plan_indexed_review_inventory_json, plan_indexed_review_segments_json,
+    render_indexed_review_answer_json, score_indexed_review_segments_json,
+    validate_indexed_review_answer_json, validate_indexed_review_json,
+    validate_indexed_review_screen_json,
+};
+/// 완료된 채팅 세션의 제목 요약 입력과 정규화.
+mod session_title;
+pub use session_title::plan_session_title_json;
+mod tag_mentions;
+pub use tag_mentions::plan_tag_mentions_json;
+mod model_context;
+pub use model_context::{plan_model_context_json, plan_provider_model_details_json};
+mod chatgpt;
+/// 공식 제공자의 구독 한도와 크레딧 정규화·선택입니다.
+mod provider_quota;
+/// 공급자별 토큰 보고의 안전한 정규화입니다.
+mod provider_usage;
+pub use provider_quota::plan_provider_quota_json;
+/// 응답별 공급자 토큰 보고의 누적과 요청 간 집계입니다.
+mod turn_usage;
+pub use chat_input::{
+    plan_chat_evidence_json, plan_chat_request_json, plan_tool_result_summary_json,
+    plan_vault_query_expansion_json,
+};
+pub use provider_usage::normalize_provider_usage_json;
+pub use turn_usage::plan_turn_usage_json;
+/// 프로바이더 연결 상태와 채팅 모델 선택 정책.
+mod provider_state;
+pub use chatgpt::plan_chatgpt_json;
+mod gemini;
+pub use gemini::plan_gemini_json;
+pub use provider_state::{
+    plan_chat_model_state_json, plan_provider_profile_state_json,
+    plan_provider_verification_reset_json,
+};
+
+/// 네이티브 읽기 전용 볼트 도구의 요청 검증과 제한된 실행 정책.
+mod native_vault_tool;
+pub use native_vault_tool::{
+    plan_native_vault_link_paths_json, plan_native_vault_list_json,
+    plan_native_vault_read_range_json, plan_native_vault_search_rrf_json,
+    plan_native_vault_stats_json, plan_native_vault_tool_request_json,
+};
+
+/// Native lexical search evidence-location policy.
+mod native_lexical_hit;
+pub use native_lexical_hit::plan_native_vault_lexical_hit_json;
+mod native_search;
+pub use native_search::{
+    plan_native_vault_filtered_indices_json, plan_native_vault_lexical_batch_json,
+};
+
+/// Compact persisted tool-result resume policy.
+mod tool_result_resume;
+pub use tool_result_resume::plan_tool_result_source_references_json;
+
+/// Whole-vault research intent and hierarchical reduce batching policy.
+mod research_agent;
+pub use research_agent::{
+    is_scoped_vault_research_intent, is_whole_vault_research_intent,
+    plan_repeated_tool_call_indices_json, plan_research_citation_indices_json,
+    plan_research_request_failure_json, plan_research_summary_batches_json,
+};
+
+/// Evidence-bounded research planning, coverage, and answer-claim policy.
+mod research_contract;
+pub use research_contract::{
+    derive_native_tool_coverage_receipt_json, derive_research_coverage_receipt_json,
+    plan_research_answer_contract_json, plan_research_candidate_selection_json,
+    plan_research_provider_ledger_transition_json, plan_research_provider_request_budget_json,
+};
+
+/// Model-neutral tool-call fallback protocol.
+mod tool_protocol;
+pub use tool_protocol::{plan_compatibility_tool_calls_json, strip_compatibility_tool_calls};
+
+/// Provider-neutral proactive chat tool orchestration policy.
+mod agentic_tool_policy;
+pub use agentic_tool_policy::plan_agentic_tool_turn_json;
+
+/// Provider-neutral native-tool compatibility downgrade policy.
+mod native_tool_fallback;
+pub use native_tool_fallback::plan_native_tool_compatibility_fallback_json;
+
+/// 기존 `TypeScript` 해시가 쓰는 `FNV-1a` 32비트 오프셋 기준값.
+const FNV_OFFSET_BASIS: u32 = 0x811c_9dc5;
+/// 기존 `TypeScript` 해시가 쓰는 `FNV-1a` 32비트 소수.
+const FNV_PRIME: u32 = 0x0100_0193;
+/// Unknown formats above this size are not read in full merely to guess whether they are text.
+const MAX_RAG_UNKNOWN_TEXT_PROBE_BYTES: u64 = text_decode::SOURCE_BYTE_BUDGET;
+/// Extractable document containers above this size are not read in full during indexing.
+const MAX_RAG_EXTRACTABLE_SOURCE_BYTES: u64 = 128 * 1024 * 1024;
+/// BM25 점수 계산의 `k1` 상수.
+const BM25_K1: f64 = 1.2;
+/// BM25 점수 계산의 `b` 상수.
+const BM25_B: f64 = 0.75;
+/// RRF 순위 융합의 rank smoothing 상수.
+const RRF_K: f64 = 60.0;
+/// 마크다운 문서 확장자로 제외/차단을 금지할 대상 목록.
+const PROTECTED_RAG_DOCUMENT_EXTENSIONS: [&str; 2] = ["md", "markdown"];
+
+/// 작은 token part에서는 `HashSet` 준비 비용보다 선형 스캔이 싸다.
+const DEDUPE_LINEAR_SCAN_LIMIT: usize = 32;
+
+/// 현재 `TypeScript` 경로와 같은 32비트 `FNV-1a` 콘텐츠 해시를 만든다.
+#[must_use]
+#[wasm_bindgen]
+pub fn create_content_hash(content: &str) -> String {
+    let mut hash = FNV_OFFSET_BASIS;
+    for unit in content.encode_utf16() {
+        hash ^= u32::from(unit);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    format!("{hash:08x}")
+}
+
+/// 텍스트를 `NFC`로 정규화한다.
+///
+/// macOS 한글 입력은 같은 글자를 `NFD`(자모 분해)로 보내므로, 정규화 없이
+/// 토큰화하면 `NFC` 문서와 자모 `n-gram`이 어긋나 교집합이 사라진다.
+/// 이미 `NFC`인 텍스트는 복사하지 않는다.
+#[must_use]
+pub(crate) fn normalize_nfc(text: &str) -> Cow<'_, str> {
+    if unicode_normalization::is_nfc(text) {
+        Cow::Borrowed(text)
+    } else {
+        Cow::Owned(text.nfc().collect::<String>())
+    }
+}
+
+/// 원문 보존용 `NFC`와 분리한 검색 비교용 `NFKC`입니다.
+#[must_use]
+pub(crate) fn normalize_search_text(text: &str) -> Cow<'_, str> {
+    if text.is_ascii() || unicode_normalization::is_nfkc(text) {
+        Cow::Borrowed(text)
+    } else {
+        Cow::Owned(text.nfkc().collect())
+    }
+}
+
+/// 검색 토큰 규칙의 버전입니다.
+///
+/// 토큰 규칙이 바뀌면 올립니다. 저장된 색인은 이 값이 다르면 다시 만들어집니다.
+pub const TOKENIZER_VERSION: u32 = 4;
+
+/// 현재 검색 토큰 규칙 버전을 반환합니다.
+///
+// `TypeScript`가 버전을 복제하지 않고 이 값을 읽어 단일 출처를 유지합니다.
+#[must_use]
+#[expect(
+    clippy::missing_const_for_fn,
+    reason = "wasm_bindgen은 const fn 내보내기를 지원하지 않습니다"
+)]
+#[wasm_bindgen]
+pub fn tokenizer_version() -> u32 {
+    TOKENIZER_VERSION
+}
+
+/// 현재 `TypeScript BM25` 경로와 같은 검색 토큰 규칙으로 텍스트를 토큰화한다.
+#[must_use]
+pub fn tokenize(text: &str) -> Vec<String> {
+    let text = normalize_search_text(text);
+    let mut tokens = Vec::new();
+    let mut start = 0;
+    for (offset, character) in text.char_indices() {
+        if !is_token_part_character(character) {
+            if let Some(part) = text.get(start..offset) {
+                append_tokenized_part(part, &mut tokens);
+            }
+            start = offset.saturating_add(character.len_utf8());
+        }
+    }
+    if let Some(part) = text.get(start..) {
+        append_tokenized_part(part, &mut tokens);
+    }
+    tokens
+}
+
+/// 텍스트를 토큰화하고 `JavaScript` 호스트 브리지를 위한 `JSON` 문자열로 반환한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn tokenize_json(text: &str) -> String {
+    let tokens = tokenize(text);
+    let body = tokens
+        .iter()
+        .map(|token| format!("\"{}\"", escape_json_string(token)))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("[{body}]")
+}
+
+/// query token 목록과 텍스트에서 substring 매칭 수를 계산한다.
+#[must_use]
+pub fn count_keyword_matches(query_tokens: &str, text: &str) -> u32 {
+    if query_tokens.is_empty() || text.is_empty() {
+        return 0;
+    }
+
+    let haystack = normalize_search_text(text).to_lowercase();
+    let matches = query_tokens
+        .split('\u{1f}')
+        .filter(|token| haystack.contains(&normalize_search_text(token).to_lowercase()))
+        .count();
+    u32::try_from(matches).unwrap_or(u32::MAX)
+}
+
+/// 용어별 IDF를 재사용해 BM25 점수를 계산한다.
+fn bm25_score_value(idf: f64, term_frequency: f64, doc_length: f64, avg_doc_length: f64) -> f64 {
+    if !idf.is_finite()
+        || !term_frequency.is_finite()
+        || !doc_length.is_finite()
+        || !avg_doc_length.is_finite()
+        || idf <= 0.0
+        || term_frequency <= 0.0
+        || doc_length <= 0.0
+        || avg_doc_length <= 0.0
+    {
+        return 0.0;
+    }
+    let denominator = BM25_K1.mul_add(
+        BM25_B.mul_add(doc_length / avg_doc_length, 1.0 - BM25_B),
+        term_frequency,
+    );
+    if denominator <= 0.0 {
+        return 0.0;
+    }
+    idf * ((term_frequency * (BM25_K1 + 1.0)) / denominator)
+}
+
+/// MCP 연결 상태를 계산한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn get_mcp_connection_state_rust(
+    total_count: usize,
+    connected_count: usize,
+    failed_count: usize,
+    is_connecting: bool,
+) -> String {
+    if total_count == 0 {
+        return "idle".to_owned();
+    }
+    if is_connecting {
+        return "connecting".to_owned();
+    }
+    if failed_count == 0 {
+        return "connected".to_owned();
+    }
+    if connected_count > 0 {
+        return "partial-error".to_owned();
+    }
+    "error".to_owned()
+}
+
+/// MCP 시작 오류와 stderr를 합치고 환경 변수 값을 숨긴 뒤 표시 길이를 제한한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn format_mcp_connection_error(message: &str, stderr: &str, secrets_json: &str) -> String {
+    let Some(mut secrets) = parse_raw_string_array_json(secrets_json) else {
+        return String::new();
+    };
+    secrets.retain(|secret| !secret.is_empty());
+    secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+    let mut diagnostic = if stderr.trim().is_empty() {
+        message.to_owned()
+    } else {
+        format!("{message}\n{}", stderr.trim())
+    };
+    for secret in secrets {
+        diagnostic = diagnostic.replace(&secret, "[REDACTED]");
+    }
+    diagnostic
+        .chars()
+        .filter(|ch| !ch.is_control() || *ch == '\n' || *ch == '\t')
+        .take(4096)
+        .collect()
+}
+
+/// MCP 경로 힌트가 필요한지 판정한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn should_append_mcp_path_hint_rust(command: &str, error_message: &str) -> bool {
+    if !error_message.contains("ENOENT") {
+        return false;
+    }
+    if command.is_empty() || command.contains('/') || command.contains('\\') {
+        return false;
+    }
+    true
+}
+
+/// search file type summary의 집계/정렬 plan을 `JSON` 문자열로 만든다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_rag_file_type_summary_json(files_json: &str, no_extension_label: &str) -> String {
+    let Some(files) = parse_rag_file_type_inputs_json(files_json) else {
+        return String::new();
+    };
+
+    let mut target_counts = BTreeMap::<String, usize>::new();
+    let mut recommendation_counts = BTreeMap::<String, RagExcludeRecommendationPlan>::new();
+    for file in files {
+        let extension = normalize_file_extension(
+            file.extension
+                .filter(|extension| !extension.trim().is_empty())
+                .as_deref()
+                .unwrap_or_else(|| get_path_extension(&file.file_path)),
+        );
+        let key = if extension.is_empty() {
+            "(none)".to_owned()
+        } else {
+            extension
+        };
+
+        if file.indexable {
+            *target_counts.entry(key).or_insert(0) += 1;
+            continue;
+        }
+        if key != "(none)" && !is_recommendable_exclude_extension(&key) {
+            continue;
+        }
+
+        let Some(reason) = file
+            .recommendation_reason
+            .as_deref()
+            .filter(|reason| is_actionable_rag_exclude_reason(reason))
+        else {
+            continue;
+        };
+        let entry = recommendation_counts.entry(key.clone()).or_insert_with(|| {
+            RagExcludeRecommendationPlan {
+                extension: key,
+                label: String::new(),
+                count: 0,
+                reason: String::new(),
+            }
+        });
+        entry.count = entry.count.saturating_add(1);
+        reason.clone_into(&mut entry.reason);
+    }
+
+    let mut target_types = target_counts
+        .into_iter()
+        .map(|(extension, count)| RagFileTypeCountPlan {
+            label: file_type_label(&extension, no_extension_label),
+            extension,
+            count,
+        })
+        .collect::<Vec<_>>();
+    target_types.sort_by(compare_file_type_counts);
+
+    let mut recommendations = recommendation_counts
+        .into_values()
+        .map(|mut recommendation| {
+            recommendation.label = file_type_label(&recommendation.extension, no_extension_label);
+            recommendation
+        })
+        .collect::<Vec<_>>();
+    recommendations.sort_by(compare_recommendation_counts);
+
+    let total_target_files = target_types.iter().map(|item| item.count).sum::<usize>();
+    serialize_rag_file_type_summary_json(&target_types, &recommendations, total_target_files)
+}
+
+/// search 후보 파일 판정 전에 host content read가 필요한 file index를 계산한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_rag_file_content_probe_indices_json(
+    files_json: &str,
+    exclude_paths_json: &str,
+    exclude_exts_json: &str,
+) -> String {
+    let Some(files) = parse_rag_file_eligibility_inputs_json(files_json) else {
+        return String::new();
+    };
+    let Some(exclude_paths) = parse_string_array_json(exclude_paths_json) else {
+        return String::new();
+    };
+    let Some(exclude_exts) = parse_string_array_json(exclude_exts_json) else {
+        return String::new();
+    };
+
+    serialize_usize_array_json(&plan_rag_file_content_probe_indices(
+        &files,
+        &exclude_paths,
+        &exclude_exts,
+    ))
+}
+
+/// search 후보 file index와 file type summary 입력 row를 함께 계산한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_rag_file_indexability_json(
+    files_json: &str,
+    exclude_paths_json: &str,
+    exclude_exts_json: &str,
+    text_probes_json: &str,
+) -> String {
+    let Some(files) = parse_rag_file_eligibility_inputs_json(files_json) else {
+        return String::new();
+    };
+    let Some(exclude_paths) = parse_string_array_json(exclude_paths_json) else {
+        return String::new();
+    };
+    let Some(exclude_exts) = parse_string_array_json(exclude_exts_json) else {
+        return String::new();
+    };
+    let Some(text_probes) = parse_rag_file_text_probe_inputs_json(text_probes_json) else {
+        return String::new();
+    };
+
+    let plan = plan_rag_file_indexability(&files, &exclude_paths, &exclude_exts, &text_probes);
+    serialize_rag_file_indexability_plan_json(&plan)
+}
+
+/// assistant 답변에서 출처 참조와 path alias plan을 `JSON` 문자열로 만든다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_source_references_json(content: &str) -> String {
+    serialize_source_references_json(&extract_source_references(content))
+}
+
+/// source validation에 필요한 verified citation과 vault alias probe 입력을 `JSON` 문자열로 만든다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_source_validation_inputs_json(
+    references_json: &str,
+    citation_ids_json: &str,
+    citation_paths_json: &str,
+    citation_statuses_json: &str,
+) -> String {
+    let Some(references) = parse_source_references_json(references_json) else {
+        return String::new();
+    };
+    let Some(citation_ids) = parse_raw_string_array_json(citation_ids_json) else {
+        return String::new();
+    };
+    let Some(citation_paths) = parse_raw_string_array_json(citation_paths_json) else {
+        return String::new();
+    };
+    let Some(citation_statuses) = parse_raw_string_array_json(citation_statuses_json) else {
+        return String::new();
+    };
+    let Some(plan) = plan_source_validation_inputs(
+        &references,
+        &citation_ids,
+        &citation_paths,
+        &citation_statuses,
+    ) else {
+        return String::new();
+    };
+
+    serialize_source_validation_input_plan_json(&plan)
+}
+
+/// 출처 참조 plan과 host boundary 검증 결과를 warning key plan으로 합친다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_source_validation_warnings_json(
+    references_json: &str,
+    verified_citation_ids_json: &str,
+    verified_paths_json: &str,
+    existing_aliases_json: &str,
+) -> String {
+    let Some(references) = parse_source_references_json(references_json) else {
+        return String::new();
+    };
+    let Some(verified_citation_ids) = parse_string_array_json(verified_citation_ids_json) else {
+        return String::new();
+    };
+    let Some(verified_paths) = parse_string_array_json(verified_paths_json) else {
+        return String::new();
+    };
+    let Some(existing_aliases) = parse_string_array_json(existing_aliases_json) else {
+        return String::new();
+    };
+
+    let verified_citation_ids = verified_citation_ids.into_iter().collect::<BTreeSet<_>>();
+    let existing_aliases = existing_aliases.into_iter().collect::<BTreeSet<_>>();
+    let verified_path_aliases = verified_paths
+        .iter()
+        .flat_map(|path| source_path_aliases(path))
+        .collect::<BTreeSet<_>>();
+
+    let mut seen = BTreeSet::<String>::new();
+    let mut warnings = Vec::<SourceValidationWarningPlan>::new();
+    for reference in references {
+        if reference.kind == SourceReferenceKind::SourceId {
+            if verified_citation_ids.contains(&reference.target) {
+                continue;
+            }
+            let id = format!("source:{}", reference.target);
+            if seen.insert(id.clone()) {
+                warnings.push(SourceValidationWarningPlan {
+                    id,
+                    label: reference.label,
+                    kind: SourceWarningKind::UnverifiedSource,
+                });
+            }
+            continue;
+        }
+
+        let is_verified = reference
+            .aliases
+            .iter()
+            .any(|alias| verified_path_aliases.contains(alias));
+        let exists = reference
+            .aliases
+            .iter()
+            .any(|alias| existing_aliases.contains(alias));
+        if is_verified || exists {
+            continue;
+        }
+
+        let id = format!("link:{}", reference.target);
+        if seen.insert(id.clone()) {
+            warnings.push(SourceValidationWarningPlan {
+                id,
+                label: reference.label,
+                kind: SourceWarningKind::MissingLink,
+            });
+        }
+    }
+
+    serialize_source_validation_warnings_json(&warnings)
+}
+
+/// assistant 응답을 일반 답변 또는 사용자 질문 plan으로 분류한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_assistant_response_classification_json(content: &str, reasoning: &str) -> String {
+    let trimmed_content = content.trim();
+    let trimmed_reasoning = reasoning.trim();
+
+    if let Some(question) =
+        detect_assistant_question(trimmed_content, AssistantQuestionSource::Answer)
+    {
+        return serialize_assistant_question_classification_json(
+            "",
+            trimmed_reasoning,
+            &question,
+            content,
+        );
+    }
+
+    if trimmed_content.is_empty() {
+        let leaked_block = extract_last_assistant_question_block(trimmed_reasoning);
+        if let Some(question) =
+            detect_assistant_question(&leaked_block, AssistantQuestionSource::ReasoningLeak)
+        {
+            return serialize_assistant_question_classification_json(
+                "",
+                trimmed_reasoning,
+                &question,
+                content,
+            );
+        }
+    }
+
+    serialize_assistant_answer_classification_json(trimmed_content, trimmed_reasoning)
+}
+
+/// 저장된 chat session markdown body에서 current-format message plan을 만든다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_chat_messages_json(
+    body: &str,
+    now_timestamp: f64,
+    now_iso: &str,
+    decode_failure_label: &str,
+) -> String {
+    serialize_json_array(&parse_chat_message_plans(
+        body,
+        now_timestamp,
+        now_iso,
+        decode_failure_label,
+    ))
+}
+
+/// 저장된 chat session markdown에서 list metadata plan을 만든다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_chat_meta_json(
+    content: &str,
+    fallback_title: &str,
+    fallback_created_iso: &str,
+) -> String {
+    serialize_chat_meta_plan_json(&plan_chat_meta(
+        content,
+        fallback_title,
+        fallback_created_iso,
+    ))
+}
+
+/// 저장할 chat session metadata plan을 만든다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_chat_save_metadata_json(
+    messages_json: &str,
+    existing_created: &str,
+    option_title: &str,
+    now_iso: &str,
+) -> String {
+    serialize_chat_save_metadata_plan_json(&plan_chat_save_metadata(
+        messages_json,
+        existing_created,
+        option_title,
+        now_iso,
+    ))
+}
+
+/// Context budget append 결과를 Rust에서 계산한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_context_budget_append_json(remaining_chars: usize, text: &str) -> String {
+    serialize_context_budget_append_plan_json(&plan_context_budget_append(remaining_chars, text))
+}
+
+/// Chat context mention type별 index와 auto-search policy를 계산한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_chat_context_mentions_json(mention_types_json: &str) -> String {
+    let Some(mention_types) = parse_raw_string_array_json(mention_types_json) else {
+        return String::new();
+    };
+    let Some(plan) = plan_chat_context_mentions(&mention_types) else {
+        return String::new();
+    };
+
+    serialize_chat_context_mention_plan_json(&plan)
+}
+
+/// MCP server 후보 순서를 Rust에서 계산한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_mcp_server_candidates_json(
+    preferred_server_names_json: &str,
+    enabled_server_names_json: &str,
+    connection_statuses_json: &str,
+) -> String {
+    let Some(preferred_server_names) = parse_raw_string_array_json(preferred_server_names_json)
+    else {
+        return String::new();
+    };
+    let Some(enabled_server_names) = parse_raw_string_array_json(enabled_server_names_json) else {
+        return String::new();
+    };
+    let Some(connection_statuses) = parse_string_string_object_json(connection_statuses_json)
+    else {
+        return String::new();
+    };
+
+    serialize_string_array_json(&plan_mcp_server_candidates(
+        &preferred_server_names,
+        &enabled_server_names,
+        &connection_statuses,
+    ))
+}
+
+/// MCP tool 목록에 요청 tool name이 있는지 Rust에서 판정한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn is_mcp_tool_name_available(tool_name: &str, tool_names_json: &str) -> bool {
+    let Some(tool_names) = parse_raw_string_array_json(tool_names_json) else {
+        return false;
+    };
+    tool_names.iter().any(|name| name == tool_name)
+}
+
+/// MCP tool 실행 인자 문자열을 TypeScript 호스트 경계 계약으로 정규화한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn parse_mcp_tool_arguments_json(arguments_text: &str) -> String {
+    let trimmed = arguments_text.trim();
+    if trimmed.is_empty() {
+        return "{}".to_owned();
+    }
+
+    let Ok(parsed) = serde_json::from_str::<JsonValue>(trimmed) else {
+        let mut fallback = JsonMap::new();
+        fallback.insert(
+            "input".to_owned(),
+            JsonValue::String(arguments_text.to_owned()),
+        );
+        return JsonValue::Object(fallback).to_string();
+    };
+
+    if parsed.is_object() {
+        return parsed.to_string();
+    }
+
+    let mut wrapped = JsonMap::new();
+    wrapped.insert("input".to_owned(), parsed);
+    JsonValue::Object(wrapped).to_string()
+}
+
+/// MCP tool 실행 결과에서 표시/모델 텍스트 추출 계약을 계산한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn normalize_mcp_tool_result_json(result_json: &str) -> String {
+    let result = serde_json::from_str::<JsonValue>(result_json)
+        .unwrap_or_else(|_| JsonValue::String(result_json.to_owned()));
+
+    let text = collect_mcp_tool_result_text_from_json(&result);
+    let structured = result
+        .get("structuredContent")
+        .filter(|value| mcp_structured_content_is_meaningful(value))
+        .and_then(stringify_json_compact);
+    // 표시용 텍스트와 구조화된 원문이 다르면 양쪽을 보존해 모델 입력의 사실 누락을 막습니다.
+    let extracted = match (text, structured) {
+        (Some(text), Some(structured)) if text != structured => {
+            Some(format!("{text}\n\n{structured}"))
+        }
+        (Some(text), _) => Some(text),
+        (None, structured) => structured,
+    }
+    .unwrap_or_else(|| {
+        if result
+            .get("content")
+            .and_then(JsonValue::as_array)
+            .is_some_and(Vec::is_empty)
+        {
+            "[]".to_owned()
+        } else {
+            stringify_json_compact(&result).unwrap_or_else(|| "{}".to_owned())
+        }
+    });
+
+    let mut output = JsonMap::new();
+    output.insert(
+        "displayText".to_owned(),
+        JsonValue::String(extracted.clone()),
+    );
+    output.insert("modelText".to_owned(), JsonValue::String(extracted));
+    JsonValue::Object(output).to_string()
+}
+
+/// MCP tool 결과가 빈 응답으로 간주되는지 계산한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn is_mcp_tool_result_empty_json(
+    result_json: &str,
+    display_text: &str,
+    model_text: &str,
+) -> bool {
+    if display_text.trim().is_empty() || model_text.trim().is_empty() {
+        return true;
+    }
+
+    let Ok(result) = serde_json::from_str::<JsonValue>(result_json) else {
+        return false;
+    };
+
+    result
+        .get("content")
+        .and_then(JsonValue::as_array)
+        .is_some_and(|content| !mcp_tool_has_meaningful_content(content))
+        && !result
+            .get("structuredContent")
+            .is_some_and(mcp_structured_content_is_meaningful)
+}
+
+/// MCP의 구조화 결과가 모델에 전달할 실제 값을 포함하는지 판정한다.
+fn mcp_structured_content_is_meaningful(value: &JsonValue) -> bool {
+    match value {
+        JsonValue::Null => false,
+        JsonValue::String(text) => !text.trim().is_empty(),
+        JsonValue::Array(items) => !items.is_empty(),
+        JsonValue::Object(object) => !object.is_empty(),
+        JsonValue::Bool(_) | JsonValue::Number(_) => true,
+    }
+}
+
+/// MCP 에러 메시지를 분류해 TS i18n 렌더링에 필요한 키 계약을 만든다.
+#[must_use]
+#[wasm_bindgen]
+pub fn classify_mcp_tool_error_json(raw_msg: &str) -> String {
+    let message = raw_msg.trim();
+
+    let mut output = JsonMap::new();
+    if message.contains("Input validation error") {
+        if let Some(pattern) = extract_quoted_after(message, "does not match '") {
+            output.insert(
+                "kind".to_owned(),
+                JsonValue::String("validation-pattern".to_owned()),
+            );
+            output.insert("pattern".to_owned(), JsonValue::String(pattern));
+            return JsonValue::Object(output).to_string();
+        }
+
+        if let Some(field) = extract_first_quoted(message) {
+            output.insert(
+                "kind".to_owned(),
+                JsonValue::String("validation-field".to_owned()),
+            );
+            output.insert("field".to_owned(), JsonValue::String(field));
+            return JsonValue::Object(output).to_string();
+        }
+
+        output.insert(
+            "kind".to_owned(),
+            JsonValue::String("validation-generic".to_owned()),
+        );
+        return JsonValue::Object(output).to_string();
+    }
+
+    if message.contains("required") {
+        output.insert(
+            "kind".to_owned(),
+            JsonValue::String("validation-required".to_owned()),
+        );
+        return JsonValue::Object(output).to_string();
+    }
+
+    output.insert("kind".to_owned(), JsonValue::String("raw".to_owned()));
+    output.insert("message".to_owned(), JsonValue::String(message.to_owned()));
+    JsonValue::Object(output).to_string()
+}
+
+/// MCP 툴 응답에서 text-only/복합 컨텐츠 항목을 추출해 표시 문자열로 정규화한다.
+/// text 항목은 trim 이후 값이 있는 경우만 반영한다.
+fn collect_mcp_tool_result_text_from_json(result: &JsonValue) -> Option<String> {
+    let content_items = result.get("content")?.as_array()?;
+    let mut parts: Vec<String> = Vec::new();
+
+    for item in content_items {
+        let Some(item_obj) = item.as_object() else {
+            continue;
+        };
+
+        if item_obj.get("type").and_then(JsonValue::as_str) == Some("text") {
+            let text = item_obj.get("text").and_then(JsonValue::as_str);
+            if let Some(text) = text {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    parts.push(text.to_owned());
+                }
+            }
+            continue;
+        }
+
+        parts
+            .push(stringify_json_compact(&JsonValue::Object(item_obj.clone())).unwrap_or_default());
+    }
+
+    if parts.is_empty() {
+        return None;
+    }
+
+    Some(parts.join("\n\n"))
+}
+
+/// MCP content 배열에서 실질적으로 의미 있는 항목이 있는지 판별한다.
+/// text 항목은 빈 문자열을 거르고, 비-text 항목은 빈 객체를 제외한다.
+fn mcp_tool_has_meaningful_content(items: &[JsonValue]) -> bool {
+    items.iter().any(|item| {
+        let Some(item_obj) = item.as_object() else {
+            return false;
+        };
+
+        if item_obj.get("type").and_then(JsonValue::as_str) == Some("text") {
+            return item_obj
+                .get("text")
+                .and_then(JsonValue::as_str)
+                .is_some_and(|text| !text.trim().is_empty());
+        }
+
+        !item_obj.is_empty()
+    })
+}
+
+/// 문자열에서 특정 패턴 뒤에 오는 첫 번째 작은따옴표로 감싼 값에서 내용을 추출한다.
+fn extract_quoted_after(text: &str, needle: &str) -> Option<String> {
+    let rest = text.find(needle)?;
+    let value = &text[rest + needle.len()..];
+    let end = value.find('\'')?;
+    Some(value[..end].to_owned())
+}
+
+/// 문자열에서 첫 번째 작은따옴표로 감싸인 값을 추출한다.
+fn extract_first_quoted(text: &str) -> Option<String> {
+    let start = text.find('\'')?;
+    let value = &text[start + 1..];
+    let end = value.find('\'')?;
+    Some(value[..end].to_owned())
+}
+
+/// compact JSON 문자열화를 수행한다.
+fn stringify_json_compact(value: &JsonValue) -> Option<String> {
+    serde_json::to_string(value).ok()
+}
+
+/// context source preview를 만든다.
+#[must_use]
+#[wasm_bindgen]
+pub fn create_context_preview(text: &str) -> String {
+    build_context_preview(text)
+}
+
+/// 비동기 처리 결과가 현재 원문 revision에 속하는지 판정합니다.
+#[must_use]
+#[wasm_bindgen]
+pub fn source_revision_matches(
+    expected_path: &str,
+    current_path: &str,
+    expected_hash: &str,
+    current_hash: &str,
+    revision_numbers: &[f64],
+) -> bool {
+    let [expected_mtime, current_mtime, expected_size, current_size] = revision_numbers else {
+        return false;
+    };
+    !expected_path.is_empty()
+        && expected_path == current_path
+        && revision_numbers
+            .iter()
+            .all(|value| value.is_finite() && *value >= 0.0)
+        && expected_mtime.total_cmp(current_mtime).is_eq()
+        && expected_size.total_cmp(current_size).is_eq()
+        && !expected_hash.is_empty()
+        && expected_hash == current_hash
+}
+
+/// vault 내부 참조 링크를 추출하고 `JSON` 문자열로 반환한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn extract_vault_links_json(content: &str) -> String {
+    let links = extract_vault_links(content);
+    serialize_string_array_json(&links)
+}
+
+/// 도구 입력 경로에서 `[[...]]` 표기와 별칭·heading·URL 인코딩을 벗겨낸 `JSON` 문자열을 반환한다.
+///
+/// 모델과 사용자가 넘기는 경로는 Obsidian 링크 표기, `%20` 인코딩, 별칭이 섞여 들어온다.
+#[must_use]
+#[wasm_bindgen]
+pub fn normalize_vault_link_target_json(raw: &str) -> String {
+    let target = normalize_vault_link_target_input(raw);
+    format!("\"{}\"", escape_json_string(&target))
+}
+
+/// vault link target의 path candidate와 basename fallback을 `JSON` 문자열로 반환한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_vault_link_candidates_json(source_path: &str, raw_target: &str) -> String {
+    let target = normalize_vault_path(raw_target);
+    let candidates = create_vault_link_path_candidates(source_path, raw_target, &target);
+    let fallback_basename = target
+        .rsplit('/')
+        .next()
+        .map_or_default(strip_markdown_extension);
+    serialize_vault_link_candidate_plan_json(&candidates, fallback_basename)
+}
+
+/// vault link basename fallback으로 선택할 markdown file index를 `JSON` 문자열로 반환한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_vault_link_fallback_index_json(
+    fallback_basename: &str,
+    basenames_json: &str,
+) -> String {
+    let Some(basenames) = parse_raw_string_array_json(basenames_json) else {
+        return String::new();
+    };
+    serialize_optional_index_plan_json(plan_vault_link_fallback_index(
+        fallback_basename,
+        &basenames,
+    ))
+}
+
+/// folder mention에 포함할 markdown file index와 partial 여부를 `JSON` 문자열로 반환한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_folder_mention_file_indices_json(
+    folder_path: &str,
+    file_paths_json: &str,
+    max_files: usize,
+) -> String {
+    let Some(file_paths) = parse_raw_string_array_json(file_paths_json) else {
+        return String::new();
+    };
+    serialize_folder_mention_file_plan_json(&plan_folder_mention_file_indices(
+        folder_path,
+        &file_paths,
+        max_files,
+    ))
+}
+
+/// 참조 확장 대상으로 사용할 resolved file path index를 계산한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_reference_file_indices_json(source_path: &str, file_paths_json: &str) -> String {
+    let Some(file_paths) = parse_raw_string_array_json(file_paths_json) else {
+        return String::new();
+    };
+    serialize_usize_array_json(&plan_reference_file_indices(source_path, &file_paths))
+}
+
+/// 채팅 입력의 raw mention 후보를 추출하고 `JSON` 문자열로 반환한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn parse_mention_candidates_json(content: &str) -> String {
+    let candidates = parse_mention_candidates(content);
+    serialize_mention_candidates_json(&candidates)
+}
+
+/// 자연어 질문에서 직접 또는 한글 로마자 표기와 가까운 vault folder path를 고른다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_implicit_folder_query_paths_json(question: &str, folder_paths_json: &str) -> String {
+    let Some(folder_paths) = parse_raw_string_array_json(folder_paths_json) else {
+        return String::new();
+    };
+    let tokens = question
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>();
+    let romanized_tokens = tokens
+        .iter()
+        .map(|token| romanize_hangul(token))
+        .filter(|token| token.len() >= 4)
+        .collect::<Vec<_>>();
+    let normalized_question = question.to_lowercase();
+    let selected = folder_paths
+        .into_iter()
+        .filter(|folder_path| {
+            let folder_name = folder_path
+                .rsplit('/')
+                .next()
+                .unwrap_or(folder_path)
+                .to_lowercase();
+            let normalized_folder = folder_name
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .collect::<String>();
+            if normalized_folder.len() < 4 {
+                return false;
+            }
+            if normalized_question.contains(&folder_name)
+                || tokens.iter().any(|token| token == &normalized_folder)
+            {
+                return true;
+            }
+            romanized_tokens.iter().any(|token| {
+                let max_len = token.len().max(normalized_folder.len());
+                levenshtein_distance(token, &normalized_folder)
+                    <= max_len.saturating_mul(3).div_euclid(7).max(2)
+            })
+        })
+        .collect::<Vec<_>>();
+    serialize_string_array_json(&selected)
+}
+
+/// 확장 query keyword가 많이 나타나는 folder file sample index를 관련도 순으로 고른다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_folder_lexical_evidence_indices_json(
+    query: &str,
+    samples_json: &str,
+    top_k: usize,
+    match_mode: &str,
+) -> String {
+    let Some(samples) = parse_raw_string_array_json(samples_json) else {
+        return String::new();
+    };
+    if !matches!(match_mode, "all" | "any" | "phrase") {
+        return String::new();
+    }
+    let Some(query) = prepare_folder_lexical_query(query) else {
+        return "[]".to_owned();
+    };
+    let mut scored = samples
+        .iter()
+        .enumerate()
+        .filter_map(|(index, sample)| {
+            let (path, content) = sample.split_once('\n').unwrap_or((sample, ""));
+            score_folder_lexical_sample(&query, path, content, match_mode)
+                .map(|score| (index, score))
+        })
+        .collect::<Vec<_>>();
+    scored.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
+    serialize_usize_array_json(
+        &scored
+            .into_iter()
+            .take(top_k)
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// 파일 수와 무관하게 질의 정규화는 검색당 한 번만 수행한다.
+struct FolderLexicalQuery {
+    /// 토큰 비교에 사용하는 구분자로 연결된 어휘.
+    joined_tokens: String,
+    /// 일치해야 하는 서로 다른 어휘 수.
+    term_count: usize,
+    /// 대소문자를 정규화한 구절.
+    phrase: String,
+}
+
+/// 폴더 검색과 묶음 검색이 공유하는 어휘 질의를 준비한다.
+fn prepare_folder_lexical_query(query: &str) -> Option<FolderLexicalQuery> {
+    let tokens = native_lexical_hit::primary_query_terms(query);
+    if tokens.is_empty() {
+        return None;
+    }
+    Some(FolderLexicalQuery {
+        joined_tokens: tokens.join("\u{1f}"),
+        term_count: tokens.len(),
+        phrase: normalize_search_text(query).trim().to_lowercase(),
+    })
+}
+
+/// 묶음 검색과 폴더 근거 선택이 같은 어휘 점수를 사용하도록 한다.
+fn score_folder_lexical_sample(
+    query: &FolderLexicalQuery,
+    file_path: &str,
+    content: &str,
+    match_mode: &str,
+) -> Option<u32> {
+    let combined = normalize_search_text(&format!("{file_path}\n{content}")).to_lowercase();
+    let path_score = count_keyword_matches(&query.joined_tokens, file_path);
+    let content_score = count_keyword_matches(&query.joined_tokens, content).min(9_999);
+    let matched_tokens = count_keyword_matches(&query.joined_tokens, &combined);
+    let is_match = match match_mode {
+        "all" => usize::try_from(matched_tokens).ok() == Some(query.term_count),
+        "any" => matched_tokens > 0,
+        "phrase" => combined.contains(&query.phrase),
+        _ => false,
+    };
+    let score = path_score
+        .saturating_mul(10_000)
+        .saturating_add(content_score);
+    is_match.then_some(score)
+}
+
+/// Context7를 암묵적으로 제공할 만큼 programming intent가 분명한지 판정한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn should_offer_context7_for_prompt(prompt: &str) -> bool {
+    let normalized = prompt.to_lowercase();
+    [
+        "api",
+        "sdk",
+        "code",
+        "coding",
+        "programming",
+        "typescript",
+        "javascript",
+        "python",
+        "rust",
+        "react",
+        "angular",
+        "vue",
+        "svelte",
+        "library",
+        "framework",
+        "코드",
+        "코딩",
+        "프로그래밍",
+        "라이브러리",
+        "프레임워크",
+        "개발",
+    ]
+    .iter()
+    .any(|marker| normalized.contains(marker))
+}
+
+/// 한글 음절을 folder name fuzzy matching용 ASCII 표기로 바꾼다.
+fn romanize_hangul(value: &str) -> String {
+    const INITIALS: [&str; 19] = [
+        "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t",
+        "p", "h",
+    ];
+    const VOWELS: [&str; 21] = [
+        "a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo",
+        "we", "wi", "yu", "eu", "ui", "i",
+    ];
+    const FINALS: [&str; 28] = [
+        "", "k", "k", "ks", "n", "nj", "nh", "t", "l", "lk", "lm", "lb", "ls", "lt", "lp", "lh",
+        "m", "p", "ps", "t", "t", "ng", "t", "t", "k", "t", "p", "h",
+    ];
+
+    let mut output = String::new();
+    for character in value.chars() {
+        let code = u32::from(character);
+        if (0xAC00..=0xD7A3).contains(&code) {
+            let offset = code - 0xAC00;
+            let initial = usize::try_from(offset.div_euclid(588)).unwrap_or_default();
+            let vowel = usize::try_from((offset % 588).div_euclid(28)).unwrap_or_default();
+            let final_index = usize::try_from(offset % 28).unwrap_or_default();
+            output.push_str(INITIALS.get(initial).copied().unwrap_or_default());
+            output.push_str(VOWELS.get(vowel).copied().unwrap_or_default());
+            output.push_str(FINALS.get(final_index).copied().unwrap_or_default());
+        } else if character.is_ascii_alphanumeric() {
+            output.push(character.to_ascii_lowercase());
+        }
+    }
+    output
+}
+
+/// 두 ASCII folder alias의 편집 거리를 panic 없는 row DP로 계산한다.
+fn levenshtein_distance(left: &str, right: &str) -> usize {
+    let right_chars = right.chars().collect::<Vec<_>>();
+    let mut previous = (0..=right_chars.len()).collect::<Vec<_>>();
+    for (left_index, left_character) in left.chars().enumerate() {
+        let mut current = Vec::with_capacity(right_chars.len() + 1);
+        current.push(left_index + 1);
+        for (right_index, right_character) in right_chars.iter().enumerate() {
+            let substitution = previous
+                .get(right_index)
+                .copied()
+                .unwrap_or(usize::MAX)
+                .saturating_add(usize::from(left_character != *right_character));
+            let insertion = current
+                .get(right_index)
+                .copied()
+                .unwrap_or(usize::MAX)
+                .saturating_add(1);
+            let deletion = previous
+                .get(right_index + 1)
+                .copied()
+                .unwrap_or(usize::MAX)
+                .saturating_add(1);
+            current.push(substitution.min(insertion).min(deletion));
+        }
+        previous = current;
+    }
+    previous.last().copied().unwrap_or_default()
+}
+
+/// vault path가 제외 pattern 목록에 매칭되는지 확인한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn is_excluded_path(file_path: &str, patterns: &str) -> bool {
+    is_vault_path_excluded(file_path, patterns.split('\0'))
+}
+
+/// 파일 확장자 목록 기준 카운트를 계산한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn count_files_by_extensions_json(
+    file_extensions_json: &str,
+    extension_keys_json: &str,
+) -> String {
+    let Some(file_extensions) = parse_raw_string_array_json(file_extensions_json) else {
+        return String::new();
+    };
+    let Some(extension_keys) = parse_raw_string_array_json(extension_keys_json) else {
+        return String::new();
+    };
+
+    serialize_string_number_map_json(&count_file_extensions_by_keys(
+        &file_extensions,
+        &extension_keys,
+    ))
+}
+
+/// 파일 경로 확장자가 제외 대상 목록에 있으면 `true`를 반환한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn is_excluded_ext_json(file_path: &str, extension_keys_json: &str) -> bool {
+    let Some(extension_keys) = parse_raw_string_array_json(extension_keys_json) else {
+        return false;
+    };
+
+    is_vault_file_extension_excluded(file_path, &extension_keys)
+}
+
+/// 파일 확장자 목록을 기준으로 카운트를 계산한다.
+fn count_file_extensions_by_keys(
+    file_extensions: &[String],
+    extension_keys: &[String],
+) -> BTreeMap<String, f64> {
+    let target_extensions = normalized_extension_set(extension_keys);
+    let mut output = target_extensions
+        .into_iter()
+        .map(|extension| (extension, 0_f64))
+        .collect::<BTreeMap<String, f64>>();
+
+    for extension in file_extensions {
+        let normalized_extension = normalize_file_extension(extension);
+        if normalized_extension.is_empty() {
+            continue;
+        }
+        if let Some(count) = output.get_mut(&normalized_extension) {
+            *count += 1.0;
+        }
+    }
+
+    output
+}
+
+/// 파일 경로의 확장자가 제외 목록에 있으면 true를 반환한다.
+fn is_vault_file_extension_excluded(file_path: &str, extension_keys: &[String]) -> bool {
+    let file_extension = normalize_file_extension(get_path_extension(file_path));
+    if file_extension.is_empty() {
+        return false;
+    }
+
+    let excluded_extensions = normalized_extension_set(extension_keys);
+    excluded_extensions.contains(&file_extension)
+}
+
+/// 확장자 문자열을 search 제외 설정 계약에 맞게 정규화한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn normalize_exclude_extension_json(extension: &str) -> String {
+    normalize_file_extension(extension)
+}
+
+/// Markdown 문서 확장자 제외를 막는지 확인한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn is_protected_rag_document_extension_json(extension: &str) -> bool {
+    is_protected_rag_document_extension(extension)
+}
+
+/// search 제외 가능한 확장자인지 확인한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn is_recommendable_exclude_extension_json(extension: &str) -> bool {
+    is_recommendable_rag_exclude_extension_for_validation(extension)
+}
+
+/// search 제외 경로 입력을 정규화하고 유효성 이슈를 JSON으로 반환한다.
+/// `path-missing` 경고는 host(상태 검사 필요)에서 처리한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn validate_exclude_path_input_json(input: &str, existing_paths_json: &str) -> String {
+    let Some(existing_paths) = parse_raw_string_array_json(existing_paths_json) else {
+        return String::new();
+    };
+
+    let normalized = input.trim();
+    let issues = analyze_exclude_path_issues(normalized, input, &existing_paths);
+    serialize_exclude_validation_result(normalized, &issues)
+}
+
+/// search 제외 확장자 입력을 정규화하고 유효성 이슈를 JSON으로 반환한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn validate_exclude_extension_input_json(input: &str, existing_exts_json: &str) -> String {
+    let Some(existing_exts) = parse_raw_string_array_json(existing_exts_json) else {
+        return String::new();
+    };
+
+    let trimmed = input.trim();
+    let normalized = normalize_file_extension(trimmed);
+    let issues = analyze_exclude_extension_issues(trimmed, &normalized, &existing_exts);
+    serialize_exclude_validation_result(&normalized, &issues)
+}
+
+/// search 제외 경로 입력을 위한 문제 목록을 계산한다.
+fn analyze_exclude_path_issues(
+    normalized: &str,
+    original: &str,
+    existing_paths: &[String],
+) -> Vec<ExcludeInputValidationIssue> {
+    let mut issues = Vec::new();
+
+    if normalized.is_empty() {
+        issues.push(ExcludeInputValidationIssue {
+            level: ExcludeValidationLevel::Error,
+            code: ExcludeValidationCode::Empty,
+        });
+        return issues;
+    }
+
+    if normalized != original {
+        issues.push(ExcludeInputValidationIssue {
+            level: ExcludeValidationLevel::Warning,
+            code: ExcludeValidationCode::Trimmed,
+        });
+    }
+
+    if normalized.contains(',') {
+        issues.push(ExcludeInputValidationIssue {
+            level: ExcludeValidationLevel::Error,
+            code: ExcludeValidationCode::Comma,
+        });
+    }
+
+    if normalized.contains('\\') {
+        issues.push(ExcludeInputValidationIssue {
+            level: ExcludeValidationLevel::Error,
+            code: ExcludeValidationCode::PathBackslash,
+        });
+    }
+
+    if normalized.starts_with('/') {
+        issues.push(ExcludeInputValidationIssue {
+            level: ExcludeValidationLevel::Error,
+            code: ExcludeValidationCode::PathLeadingSlash,
+        });
+    }
+
+    if existing_paths
+        .iter()
+        .any(|existing| normalize_exclude_path(existing) == normalize_exclude_path(normalized))
+    {
+        issues.push(ExcludeInputValidationIssue {
+            level: ExcludeValidationLevel::Error,
+            code: ExcludeValidationCode::Duplicate,
+        });
+    }
+
+    issues
+}
+
+/// search 제외 확장자 입력을 위한 문제 목록을 계산한다.
+fn analyze_exclude_extension_issues(
+    trimmed: &str,
+    normalized: &str,
+    existing_exts: &[String],
+) -> Vec<ExcludeInputValidationIssue> {
+    let mut issues = Vec::new();
+
+    if normalized.is_empty() {
+        issues.push(ExcludeInputValidationIssue {
+            level: ExcludeValidationLevel::Error,
+            code: ExcludeValidationCode::Empty,
+        });
+        return issues;
+    }
+
+    if normalized != trimmed {
+        issues.push(ExcludeInputValidationIssue {
+            level: ExcludeValidationLevel::Warning,
+            code: ExcludeValidationCode::Trimmed,
+        });
+    }
+
+    if trimmed.contains(',') {
+        issues.push(ExcludeInputValidationIssue {
+            level: ExcludeValidationLevel::Error,
+            code: ExcludeValidationCode::Comma,
+        });
+    }
+
+    if trimmed.starts_with('.') {
+        issues.push(ExcludeInputValidationIssue {
+            level: ExcludeValidationLevel::Warning,
+            code: ExcludeValidationCode::ExtensionLeadingDot,
+        });
+    }
+
+    if !is_valid_exclude_extension(normalized) {
+        issues.push(ExcludeInputValidationIssue {
+            level: ExcludeValidationLevel::Error,
+            code: ExcludeValidationCode::ExtensionInvalid,
+        });
+    }
+
+    if existing_exts
+        .iter()
+        .any(|existing| existing.trim().to_lowercase() == normalized.to_lowercase())
+    {
+        issues.push(ExcludeInputValidationIssue {
+            level: ExcludeValidationLevel::Error,
+            code: ExcludeValidationCode::Duplicate,
+        });
+    }
+
+    if is_protected_rag_document_extension(normalized) {
+        issues.push(ExcludeInputValidationIssue {
+            level: ExcludeValidationLevel::Error,
+            code: ExcludeValidationCode::ExtensionProtectedDocument,
+        });
+    }
+
+    issues
+}
+
+/// 주어진 확장자가 마크다운 핵심 문서 확장자인지 판별한다.
+fn is_protected_rag_document_extension(extension: &str) -> bool {
+    PROTECTED_RAG_DOCUMENT_EXTENSIONS
+        .iter()
+        .any(|candidate| candidate.eq_ignore_ascii_case(extension))
+}
+
+/// 제외 확장자 추천에서 제안 가능한 값인지 판별한다.
+fn is_recommendable_rag_exclude_extension_for_validation(extension: &str) -> bool {
+    is_recommendable_exclude_extension(extension)
+}
+
+/// 제외 확장자 입력이 유효한 토큰 형식인지 판별한다.
+fn is_valid_exclude_extension(value: &str) -> bool {
+    if value.is_empty() {
+        return false;
+    }
+
+    if !value
+        .chars()
+        .next()
+        .is_some_and(|character| character.is_ascii_alphanumeric())
+    {
+        return false;
+    }
+
+    value
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '-')
+}
+
+/// 제외 입력 검증 결과의 심각도 레벨.
+#[derive(Clone, Copy)]
+enum ExcludeValidationLevel {
+    /// 처리 중단을 요구하는 에러.
+    Error,
+    /// 경고성 제안만 남기는 경고.
+    Warning,
+}
+
+impl ExcludeValidationLevel {
+    /// JSON 직렬화용 문자열 토큰을 반환한다.
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warning => "warning",
+        }
+    }
+}
+
+/// 제외 입력 검증 결과의 코드.
+#[derive(Clone, Copy)]
+enum ExcludeValidationCode {
+    /// 공백 입력.
+    Empty,
+    /// 앞뒤 공백 정리 제안.
+    Trimmed,
+    /// 구분자 오염.
+    Comma,
+    /// 경로 백슬래시 사용 경고.
+    PathBackslash,
+    /// 선행 경로 구분자 경고.
+    PathLeadingSlash,
+    /// 중복 값.
+    Duplicate,
+    /// 확장자 선행 점 경고.
+    ExtensionLeadingDot,
+    /// 유효하지 않은 확장자 규칙.
+    ExtensionInvalid,
+    /// 마크다운 핵심 확장자 제외 차단.
+    ExtensionProtectedDocument,
+}
+
+impl ExcludeValidationCode {
+    /// JSON 직렬화용 문자열 토큰을 반환한다.
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Empty => "empty",
+            Self::Trimmed => "trimmed",
+            Self::Comma => "comma",
+            Self::PathBackslash => "path-backslash",
+            Self::PathLeadingSlash => "path-leading-slash",
+            Self::Duplicate => "duplicate",
+            Self::ExtensionLeadingDot => "extension-leading-dot",
+            Self::ExtensionInvalid => "extension-invalid",
+            Self::ExtensionProtectedDocument => "extension-protected-document",
+        }
+    }
+}
+
+/// `validate_exclude_*` 경로/확장자 계약에 쓰이는 단건 이슈.
+#[derive(Clone, Copy)]
+struct ExcludeInputValidationIssue {
+    /// 이슈 심각도.
+    level: ExcludeValidationLevel,
+    /// 이슈 코드.
+    code: ExcludeValidationCode,
+}
+
+impl ExcludeInputValidationIssue {
+    /// JSON 값으로 변환한다.
+    fn to_json_value(self) -> JsonValue {
+        let mut issue = JsonMap::new();
+        issue.insert(
+            "level".to_owned(),
+            JsonValue::String(self.level.as_str().to_owned()),
+        );
+        issue.insert(
+            "code".to_owned(),
+            JsonValue::String(self.code.as_str().to_owned()),
+        );
+        JsonValue::Object(issue)
+    }
+}
+
+/// 제외 입력 검증 결과를 JSON 문자열로 직렬화한다.
+fn serialize_exclude_validation_result(
+    normalized: &str,
+    issues: &[ExcludeInputValidationIssue],
+) -> String {
+    let valid = issues
+        .iter()
+        .all(|issue| !matches!(issue.level, ExcludeValidationLevel::Error));
+    let mut output = JsonMap::new();
+    output.insert(
+        "normalized".to_owned(),
+        JsonValue::String(normalized.to_owned()),
+    );
+    output.insert(
+        "issues".to_owned(),
+        JsonValue::Array(issues.iter().map(|issue| issue.to_json_value()).collect()),
+    );
+    output.insert("valid".to_owned(), JsonValue::Bool(valid));
+
+    JsonValue::Object(output).to_string()
+}
+
+/// `delta` 객체의 구조화 reasoning 필드를 추출한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn extract_structured_reasoning(delta_json: &str) -> String {
+    let Ok(delta) = serde_json::from_str::<JsonValue>(delta_json) else {
+        return String::new();
+    };
+    let Some(delta_object) = delta.as_object() else {
+        return String::new();
+    };
+
+    for key in ["reasoning", "reasoning_content", "thinking"] {
+        let Some(value) = delta_object.get(key).and_then(JsonValue::as_str) else {
+            continue;
+        };
+        if !value.is_empty() {
+            return value.to_owned();
+        }
+    }
+    String::new()
+}
+
+/// `<think>`류 태그를 reasoning/content로 분할한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn split_reasoning_tags_json(content: &str) -> String {
+    serialize_reasoning_chunk_parts(&split_reasoning_chunks(content))
+}
+
+/// 구조화 reasoning과 태그 reasoning을 병합해 content/reasoning을 만들고 JSON으로 반환한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn normalize_reasoning_chunk_json(content: &str, reasoning: &str) -> String {
+    let split = split_reasoning_chunks(content);
+    let mut merged_reasoning = Vec::<String>::new();
+    let normalized_reasoning = reasoning.trim();
+    if !normalized_reasoning.is_empty() {
+        merged_reasoning.push(normalized_reasoning.to_owned());
+    }
+    if !split.reasoning.is_empty() {
+        merged_reasoning.push(split.reasoning);
+    }
+    let reasoning_text = if merged_reasoning.is_empty() {
+        String::new()
+    } else {
+        merged_reasoning.join("\n\n")
+    };
+
+    serialize_reasoning_chunk_content(split.content, reasoning_text)
+}
+
+/// 스트림 간 미완성 태그만 보관하며 공백과 Unicode를 그대로 전달한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn normalize_reasoning_stream_json(
+    state: &str,
+    content: &str,
+    reasoning: &str,
+    done: bool,
+) -> String {
+    let Ok(state) = serde_json::from_str::<JsonValue>(state) else {
+        return String::new();
+    };
+    let Some(pending) = state.get("pending").and_then(JsonValue::as_str) else {
+        return String::new();
+    };
+    let Some(mut thinking) = state.get("thinking").and_then(JsonValue::as_bool) else {
+        return String::new();
+    };
+    let mut pending = pending.to_owned();
+    let mut answer = String::new();
+    let mut thoughts = String::new();
+    for character in content.chars() {
+        if pending.is_empty() && character != '<' {
+            if thinking {
+                thoughts.push(character);
+            } else {
+                answer.push(character);
+            }
+            continue;
+        }
+        pending.push(character);
+        let lower = pending.to_ascii_lowercase();
+        let mut matched = false;
+        let mut partial = false;
+        for name in ["think", "thinking", "reasoning", "thought"] {
+            for closing in [false, true] {
+                let root = format!("<{}{name}", if closing { "/" } else { "" });
+                let tag = format!("{root}>");
+                if lower == tag || (lower.starts_with(&format!("{root} ")) && lower.ends_with('>'))
+                {
+                    thinking = !closing;
+                    matched = true;
+                }
+                partial |= tag.starts_with(&lower) || lower.starts_with(&format!("{root} "));
+            }
+        }
+        if matched {
+            pending.clear();
+        } else if !partial || pending.len() > 256 {
+            if thinking {
+                thoughts.push_str(&pending);
+            } else {
+                answer.push_str(&pending);
+            }
+            pending.clear();
+        }
+    }
+    if done {
+        if thinking {
+            thoughts.push_str(&pending);
+        } else {
+            answer.push_str(&pending);
+        }
+        pending.clear();
+    }
+    let thoughts = if reasoning.is_empty() {
+        thoughts
+    } else if thoughts.is_empty() {
+        reasoning.to_owned()
+    } else {
+        format!("{reasoning}\n\n{thoughts}")
+    };
+    serde_json::json!({"content":answer, "reasoning":thoughts, "state":{"pending":pending, "thinking":thinking}}).to_string()
+}
+
+/// reasoning 태그를 분할한 결과.
+#[derive(Debug)]
+struct ReasoningChunk {
+    /// 태그에서 제외된 사용자에게 표시될 메시지 본문.
+    content: String,
+    /// reasoning 태그에서 추출된 추론 텍스트.
+    reasoning: String,
+}
+
+/// 문자열 전체에서 `<think>`류 태그를 제거하고 reasoning 본문을 분리한다.
+fn split_reasoning_chunks(content: &str) -> ReasoningChunk {
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return ReasoningChunk {
+            content: String::new(),
+            reasoning: String::new(),
+        };
+    }
+
+    if let Some(chunk) = split_reasoning_chunks_with_paired_tags(trimmed) {
+        return chunk;
+    }
+    if let Some(chunk) = split_reasoning_chunks_with_closing_only(trimmed) {
+        return chunk;
+    }
+    if let Some(chunk) = split_reasoning_chunks_with_opening_only(trimmed) {
+        return chunk;
+    }
+
+    ReasoningChunk {
+        content: content.to_owned(),
+        reasoning: String::new(),
+    }
+}
+
+/// paired open/close reasoning 태그를 처리한다.
+fn split_reasoning_chunks_with_paired_tags(trimmed: &str) -> Option<ReasoningChunk> {
+    let open_tag_pattern = Regex::new(r"(?i)<(think|thinking|reasoning|thought)\b[^>]*>");
+    let Ok(open_tags) = open_tag_pattern else {
+        return None;
+    };
+
+    let mut reasoning_parts = Vec::<String>::new();
+    let mut content_parts = Vec::<String>::new();
+    let mut last_index = 0usize;
+    for capture in open_tags.captures_iter(trimmed) {
+        let Some(open_full) = capture.get(0) else {
+            continue;
+        };
+        if open_full.start() < last_index {
+            continue;
+        }
+
+        let Some(tag_name_match) = capture.get(1) else {
+            continue;
+        };
+        let close_pattern = format!(r"(?i)</{}>", tag_name_match.as_str());
+        let Ok(close_tags) = Regex::new(&close_pattern) else {
+            continue;
+        };
+        let Some(close_match) = close_tags.find(&trimmed[open_full.end()..]) else {
+            continue;
+        };
+        let close_start = open_full.end() + close_match.start();
+        let close_end = open_full.end() + close_match.end();
+
+        if let Some(before_raw) = trimmed.get(last_index..open_full.start()) {
+            let before = before_raw.trim();
+            if !before.is_empty() {
+                content_parts.push(before.to_owned());
+            }
+        }
+        let reasoning = trimmed[open_full.end()..close_start].trim();
+        if !reasoning.is_empty() {
+            reasoning_parts.push(reasoning.to_owned());
+        }
+        last_index = close_end;
+    }
+
+    if reasoning_parts.is_empty() {
+        return None;
+    }
+    if let Some(remaining_raw) = trimmed
+        .get(last_index..)
+        .filter(|tail| !tail.trim().is_empty())
+    {
+        content_parts.push(remaining_raw.trim().to_owned());
+    }
+    Some(ReasoningChunk {
+        content: content_parts.join("\n\n"),
+        reasoning: reasoning_parts.join("\n\n"),
+    })
+}
+
+/// 닫는 태그만 들어왔을 때 앞쪽 텍스트를 reasoning으로 이동한다.
+fn split_reasoning_chunks_with_closing_only(trimmed: &str) -> Option<ReasoningChunk> {
+    let mut content = String::new();
+
+    let closing_pattern = Regex::new("(?is)([\\s\\S]*?)</(think|thinking|reasoning|thought)>");
+    let Ok(closing_tag) = closing_pattern else {
+        return None;
+    };
+    if let Some(capture) = closing_tag.captures(trimmed) {
+        let reasoning = capture.get(1).map_or("", |m| m.as_str()).trim().to_owned();
+        if let Some(reasoning_match) = capture.get(0)
+            && let Some(tail) = trimmed.get(reasoning_match.end()..)
+        {
+            let after = tail.trim();
+            if !after.is_empty() {
+                content.push_str(after);
+            }
+        }
+        return Some(ReasoningChunk { content, reasoning });
+    }
+    None
+}
+
+/// 여는 태그만 있을 때 본문 뒤쪽을 content로 이동한다.
+fn split_reasoning_chunks_with_opening_only(trimmed: &str) -> Option<ReasoningChunk> {
+    let mut content = String::new();
+    let opening_pattern =
+        Regex::new("(?is)<(think|thinking|reasoning|thought)\\b[^>]*>([\\s\\S]*)");
+    let Ok(opening_tag) = opening_pattern else {
+        return None;
+    };
+    if let Some(capture) = opening_tag.captures(trimmed) {
+        let reasoning = capture
+            .get(2)
+            .map_or(String::new(), |m| m.as_str().trim().to_owned());
+        if let Some(opening_match) = capture.get(0)
+            && let Some(prefix) = trimmed.get(..opening_match.start())
+        {
+            let prefix = prefix.trim();
+            if !prefix.is_empty() {
+                content.push_str(prefix);
+            }
+        }
+        return Some(ReasoningChunk { content, reasoning });
+    }
+    None
+}
+
+/// reasoning 분할 결과를 JSON 직렬화한다.
+fn serialize_reasoning_chunk_parts(chunk: &ReasoningChunk) -> String {
+    let mut fields: Vec<String> = Vec::new();
+    fields.push(format!(
+        "\"content\":\"{}\"",
+        escape_json_string(&chunk.content)
+    ));
+    if !chunk.reasoning.is_empty() {
+        fields.push(format!(
+            "\"reasoning\":\"{}\"",
+            escape_json_string(&chunk.reasoning),
+        ));
+    }
+    format!("{{{}}}", fields.join(","))
+}
+
+/// content/reasoning pair를 JSON 문자열로 직렬화한다.
+fn serialize_reasoning_chunk_content(content: String, reasoning: String) -> String {
+    serialize_reasoning_chunk_parts(&ReasoningChunk { content, reasoning })
+}
+
+/// MCP JSON 검증/포맷 처리의 결과를 직렬화 가능한 계약으로 보관한다.
+struct McpJsonValidationPlan {
+    /// 입력 JSON이 유효한 MCP 설정인지 나타낸다.
+    valid: bool,
+    /// 검증 성공 시 사용자 입력을 정규화해 보존한다.
+    data: Option<JsonValue>,
+    /// 실패 시 UI/로그에서 매핑할 오류 코드를 담는다.
+    error_code: Option<String>,
+    /// 실패한 서버 단위 검증에서 서버 이름을 추적한다.
+    server_name: Option<String>,
+    /// 파싱 오류의 경우 원본 메시지를 보존한다.
+    parse_error: Option<String>,
+}
+
+/// MCP stdio server 설정 JSON을 스키마 기반으로 검증한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn validate_mcp_json(mcp_json_text: &str) -> String {
+    let plan = analyze_mcp_json(mcp_json_text);
+    serialize_mcp_json_validation_plan(&plan)
+}
+
+/// MCP stdio server 설정 JSON의 검증 계약을 계산한다.
+fn analyze_mcp_json(mcp_json_text: &str) -> McpJsonValidationPlan {
+    let parsed = match serde_json::from_str::<JsonValue>(mcp_json_text) {
+        Ok(value) => value,
+        Err(error) => {
+            return McpJsonValidationPlan {
+                valid: false,
+                data: None,
+                error_code: Some("parse-error".to_owned()),
+                server_name: None,
+                parse_error: Some(error.to_string()),
+            };
+        }
+    };
+
+    let Some(config) = parsed.as_object() else {
+        return McpJsonValidationPlan {
+            valid: false,
+            data: None,
+            error_code: Some("invalid-object".to_owned()),
+            server_name: None,
+            parse_error: None,
+        };
+    };
+
+    let Some(mcp_servers) = config.get("mcpServers") else {
+        return McpJsonValidationPlan {
+            valid: false,
+            data: None,
+            error_code: Some("missing-mcp-servers".to_owned()),
+            server_name: None,
+            parse_error: None,
+        };
+    };
+    let Some(mcp_servers) = mcp_servers.as_object() else {
+        return McpJsonValidationPlan {
+            valid: false,
+            data: None,
+            error_code: Some("invalid-mcp-servers".to_owned()),
+            server_name: None,
+            parse_error: None,
+        };
+    };
+
+    for (name, server) in mcp_servers {
+        let Some(server_obj) = server.as_object() else {
+            return mcp_server_validation_error(name, "invalid-server-value");
+        };
+
+        let remote = server_obj.contains_key("url");
+        let transport = server_obj.get("transport").and_then(JsonValue::as_str);
+        if remote {
+            if invalid_remote_mcp_config(server_obj, name) {
+                return mcp_server_validation_error(name, "invalid-remote-server");
+            }
+            continue;
+        }
+        if server_obj
+            .get("transport")
+            .is_some_and(|value| !value.is_string())
+            || !matches!(transport, None | Some("stdio"))
+            || name.trim().is_empty()
+            || server_obj
+                .get("command")
+                .and_then(JsonValue::as_str)
+                .is_none_or(|command| command.trim().is_empty())
+        {
+            return mcp_server_validation_error(name, "server-needs-command");
+        }
+
+        if let Some(args) = server_obj.get("args")
+            && args
+                .as_array()
+                .is_none_or(|args| args.iter().any(|arg| !arg.is_string()))
+        {
+            return mcp_server_validation_error(name, "invalid-args");
+        }
+
+        if let Some(env) = server_obj.get("env")
+            && env
+                .as_object()
+                .is_none_or(|env| env.values().any(|value| !value.is_string()))
+        {
+            return mcp_server_validation_error(name, "invalid-env");
+        }
+    }
+
+    McpJsonValidationPlan {
+        valid: true,
+        data: Some(parsed),
+        error_code: None,
+        server_name: None,
+        parse_error: None,
+    }
+}
+
+/// MCP JSON 검증 계획을 외부 바인딩이 소비할 수 있는 JSON 문자열로 직렬화한다.
+/// 원격 MCP의 주소·연결 방식·비밀값 참조 계약을 검사한다.
+fn invalid_remote_mcp_config(server_obj: &JsonMap<String, JsonValue>, name: &str) -> bool {
+    let transport = server_obj.get("transport").and_then(JsonValue::as_str);
+    let valid_url = server_obj
+        .get("url")
+        .and_then(JsonValue::as_str)
+        .is_some_and(|url| {
+            let authority = url
+                .strip_prefix("https://")
+                .or_else(|| url.strip_prefix("http://"))
+                .and_then(|rest| rest.split(['/', '?', '#']).next());
+            authority.is_some_and(|host| !host.is_empty() && !host.contains('@'))
+                && !url.chars().any(char::is_whitespace)
+        });
+    let valid_secret = server_obj.get("authTokenSecret").is_none_or(|value| {
+        value.as_str().is_some_and(|id| {
+            !id.is_empty()
+                && id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        })
+    });
+    !valid_url
+        || !valid_secret
+        || name.trim().is_empty()
+        || server_obj
+            .get("transport")
+            .is_some_and(|value| !value.is_string())
+        || !matches!(transport, None | Some("http" | "sse"))
+        || ["command", "args", "env", "headers", "apiKey", "token"]
+            .iter()
+            .any(|key| server_obj.contains_key(*key))
+}
+
+/// 서버별 실패를 공통 wire 계약으로 반환한다.
+fn mcp_server_validation_error(name: &str, code: &str) -> McpJsonValidationPlan {
+    McpJsonValidationPlan {
+        valid: false,
+        data: None,
+        error_code: Some(code.to_owned()),
+        server_name: Some(name.to_owned()),
+        parse_error: None,
+    }
+}
+
+/// MCP JSON 검증 계획을 외부 바인딩이 소비할 수 있는 JSON 문자열로 직렬화한다.
+fn serialize_mcp_json_validation_plan(plan: &McpJsonValidationPlan) -> String {
+    let mut output = JsonMap::new();
+    output.insert("valid".to_owned(), JsonValue::Bool(plan.valid));
+
+    if plan.valid {
+        if let Some(data) = &plan.data {
+            output.insert("data".to_owned(), data.clone());
+        }
+    } else {
+        output.insert(
+            "errorCode".to_owned(),
+            JsonValue::String(
+                plan.error_code
+                    .clone()
+                    .unwrap_or_else(|| "invalid-json".to_owned()),
+            ),
+        );
+        if let Some(server_name) = &plan.server_name {
+            output.insert(
+                "serverName".to_owned(),
+                JsonValue::String(server_name.clone()),
+            );
+        }
+        if let Some(parse_error) = &plan.parse_error {
+            output.insert("message".to_owned(), JsonValue::String(parse_error.clone()));
+        }
+    }
+
+    JsonValue::Object(output).to_string()
+}
+
+/// normalized text가 후보 keyword 중 하나를 포함하는지 확인한다.
+fn contains_any(normalized_text: &str, candidates: &[&str]) -> bool {
+    candidates
+        .iter()
+        .any(|candidate| normalized_text.contains(candidate))
+}
+
+/// search file type summary 입력 row.
+struct RagFileTypeInput {
+    /// vault file path.
+    file_path: String,
+    /// Obsidian file extension 값.
+    extension: Option<String>,
+    /// TS host boundary가 판단한 search indexable 여부.
+    indexable: bool,
+    /// indexable이 아닐 때 UI에 표시할 제외 추천 사유.
+    recommendation_reason: Option<String>,
+}
+
+/// search 후보 판정에 필요한 vault file metadata snapshot.
+struct RagFileEligibilityInput {
+    /// 입력 배열 내 원본 index.
+    index: usize,
+    /// vault file path.
+    file_path: String,
+    /// vault file name.
+    file_name: String,
+    /// Obsidian file extension 값.
+    extension: String,
+    /// file size in bytes.
+    size: u64,
+    /// Obsidian이 읽은 YAML의 명시적인 제외 여부.
+    frontmatter_excluded: bool,
+    /// 읽기 또는 YAML 파싱 실패 시 내용을 노출하지 않는다.
+    frontmatter_unreadable: bool,
+}
+
+/// 최상위 YAML 속성이 있으면 false 외에는 제외한다.
+#[wasm_bindgen]
+pub fn is_rag_frontmatter_excluded_json(frontmatter_json: &str) -> bool {
+    serde_json::from_str::<JsonValue>(frontmatter_json)
+        .ok()
+        .as_ref()
+        .is_some_and(is_rag_frontmatter_excluded)
+}
+
+/// 속성 삭제와 false만 YAML 제외를 해제한다.
+fn is_rag_frontmatter_excluded(frontmatter: &JsonValue) -> bool {
+    frontmatter
+        .get("superpower-inside-exclude")
+        .is_some_and(|value| value != false && value != "false")
+}
+
+/// TS host boundary가 읽은 unknown file text sample.
+struct RagFileTextProbeInput {
+    /// `RagFileEligibilityInput` 원본 index.
+    index: usize,
+    /// host read 성공 여부.
+    readable: bool,
+    /// file 시작 부분 text sample.
+    sample: String,
+    /// 단일 byte decoder의 전체 검증 결과. 기존 sample wire도 유지한다.
+    text_valid: Option<bool>,
+    /// 디코딩·호스트 읽기 실패 원인. 본문은 보존하지 않는다.
+    reason: Option<String>,
+}
+
+/// 단일 스캔의 후보·실패·정책 제외·확정 바이너리 원장.
+#[derive(Default)]
+struct RagFileIndexabilityPlan {
+    /// 본문 추출에 넘길 파일.
+    candidate_indices: Vec<usize>,
+    /// 기존 확장자 요약 API 입력.
+    summary_inputs: Vec<RagFileTypeInput>,
+    /// 지원 텍스트 또는 미판별 자료의 읽기·디코딩 실패.
+    failures: Vec<(usize, String)>,
+    /// 사용자 정책·민감 파일 제외.
+    policy_excluded_indices: Vec<usize>,
+    /// 원본 크기 0: 정책 제외나 추출 실패가 아니다.
+    empty_indices: Vec<usize>,
+    /// 바이트 판별로 확인된 미지원 바이너리.
+    unsupported_indices: Vec<usize>,
+}
+
+/// search file type count 출력 row.
+struct RagFileTypeCountPlan {
+    /// normalized extension key.
+    extension: String,
+    /// UI 표시 label.
+    label: String,
+    /// file count.
+    count: usize,
+}
+
+/// search exclude recommendation 출력 row.
+struct RagExcludeRecommendationPlan {
+    /// normalized extension key.
+    extension: String,
+    /// UI 표시 label.
+    label: String,
+    /// file count.
+    count: usize,
+    /// UI 표시 reason.
+    reason: String,
+}
+
+/// assistant 답변에서 추출한 source reference 종류.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SourceReferenceKind {
+    /// Obsidian `[[path]]` wikilink 참조.
+    Wikilink,
+    /// Markdown `[label](path.md)` 링크 참조.
+    MarkdownLink,
+    /// `Source rag-1` 같은 source id 참조.
+    SourceId,
+}
+
+impl SourceReferenceKind {
+    /// TS wire format에 쓰는 kind 문자열을 반환한다.
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Wikilink => "wikilink",
+            Self::MarkdownLink => "markdown-link",
+            Self::SourceId => "source-id",
+        }
+    }
+}
+
+/// assistant 답변의 source reference와 vault path alias plan.
+struct SourceReferencePlan {
+    /// 답변에 나온 원문 label.
+    label: String,
+    /// 검증할 source id 또는 vault path target.
+    target: String,
+    /// 참조 종류.
+    kind: SourceReferenceKind,
+    /// vault path alias 후보.
+    aliases: Vec<String>,
+}
+
+/// source validation warning 종류.
+enum SourceWarningKind {
+    /// vault에 없는 링크 참조.
+    MissingLink,
+    /// verified citation 목록에 없는 source id 참조.
+    UnverifiedSource,
+}
+
+impl SourceWarningKind {
+    /// TS wire format에 쓰는 kind 문자열을 반환한다.
+    const fn as_str(&self) -> &'static str {
+        match self {
+            Self::MissingLink => "missing-link",
+            Self::UnverifiedSource => "unverified-source",
+        }
+    }
+}
+
+/// source validation warning의 deterministic key/label/kind plan.
+struct SourceValidationWarningPlan {
+    /// warning dedupe key.
+    id: String,
+    /// UI에 표시할 원문 label.
+    label: String,
+    /// warning 종류.
+    kind: SourceWarningKind,
+}
+
+/// source validation wrapper가 host boundary에 넘길 deterministic 입력 plan.
+struct SourceValidationInputPlan {
+    /// verified citation id 목록.
+    verified_citation_ids: Vec<String>,
+    /// verified citation file path 목록.
+    verified_paths: Vec<String>,
+    /// vault 존재 확인을 수행할 alias 후보.
+    alias_candidates: Vec<String>,
+}
+
+/// assistant question 출처.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AssistantQuestionSource {
+    /// answer content에서 직접 감지한 질문.
+    Answer,
+    /// reasoning leak에서 감지한 질문.
+    ReasoningLeak,
+}
+
+impl AssistantQuestionSource {
+    /// TS wire format에 쓰는 source 문자열을 반환한다.
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Answer => "answer",
+            Self::ReasoningLeak => "reasoning-leak",
+        }
+    }
+}
+
+/// assistant question 선택 모드.
+enum AssistantSelectionMode {
+    /// 단일 선택.
+    Single,
+    /// 다중 선택.
+    Multiple,
+}
+
+impl AssistantSelectionMode {
+    /// TS wire format에 쓰는 selectionMode 문자열을 반환한다.
+    const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Single => "single",
+            Self::Multiple => "multiple",
+        }
+    }
+}
+
+/// assistant question 선택지.
+struct AssistantChoicePlan {
+    /// choice id.
+    id: String,
+    /// 사용자 표시 label.
+    label: String,
+}
+
+/// assistant 응답에서 감지한 질문 plan.
+struct AssistantQuestionPlan {
+    /// 사용자에게 표시할 prompt.
+    prompt: String,
+    /// 선택지 목록.
+    choices: Vec<AssistantChoicePlan>,
+    /// 선택 모드.
+    selection_mode: AssistantSelectionMode,
+    /// 자유 입력 허용 여부.
+    allow_free_text: bool,
+    /// 질문 출처.
+    source: AssistantQuestionSource,
+}
+
+/// 채팅 mention 후보.
+struct MentionCandidate {
+    /// 원문 mention 문자열.
+    raw: String,
+    /// resolver에 넘길 mention 이름.
+    name: String,
+    /// 작업공간 별칭은 브래킷으로 지정한 실제 경로와 구분한다.
+    workspace: Option<&'static str>,
+    /// 명시적인 태그 문법은 실제 경로와 구분한다.
+    tag: Option<String>,
+    /// Obsidian `[[...]]` 링크는 실제 경로 해석을 host에 맡긴다.
+    link: bool,
+}
+
+/// file type count를 count 내림차순, label 오름차순으로 정렬한다.
+fn compare_file_type_counts(
+    left: &RagFileTypeCountPlan,
+    right: &RagFileTypeCountPlan,
+) -> std::cmp::Ordering {
+    right
+        .count
+        .cmp(&left.count)
+        .then_with(|| compare_file_type_extension_keys(&left.extension, &right.extension))
+        .then_with(|| left.label.cmp(&right.label))
+}
+
+/// exclude recommendation을 count 내림차순, label 오름차순으로 정렬한다.
+fn compare_recommendation_counts(
+    left: &RagExcludeRecommendationPlan,
+    right: &RagExcludeRecommendationPlan,
+) -> std::cmp::Ordering {
+    right
+        .count
+        .cmp(&left.count)
+        .then_with(|| compare_file_type_extension_keys(&left.extension, &right.extension))
+        .then_with(|| left.label.cmp(&right.label))
+}
+
+/// file type 동률 정렬에서 no-extension row를 먼저 둔다.
+fn compare_file_type_extension_keys(left: &str, right: &str) -> std::cmp::Ordering {
+    match (left == "(none)", right == "(none)") {
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        _ => std::cmp::Ordering::Equal,
+    }
+}
+
+/// search file type summary plan을 JSON 문자열로 serialize한다.
+fn serialize_rag_file_type_summary_json(
+    target_types: &[RagFileTypeCountPlan],
+    recommendations: &[RagExcludeRecommendationPlan],
+    total_target_files: usize,
+) -> String {
+    format!(
+        "{{\"targetTypes\":{},\"excludeRecommendations\":{},\"totalTargetFiles\":{}}}",
+        serialize_rag_file_type_counts_json(target_types),
+        serialize_rag_exclude_recommendations_json(recommendations),
+        total_target_files,
+    )
+}
+
+/// search file type count rows를 JSON 문자열로 serialize한다.
+fn serialize_rag_file_type_counts_json(rows: &[RagFileTypeCountPlan]) -> String {
+    let body = rows
+        .iter()
+        .map(|row| {
+            format!(
+                "{{\"extension\":\"{}\",\"label\":\"{}\",\"count\":{}}}",
+                escape_json_string(&row.extension),
+                escape_json_string(&row.label),
+                row.count,
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("[{body}]")
+}
+
+/// search exclude recommendation rows를 JSON 문자열로 serialize한다.
+fn serialize_rag_exclude_recommendations_json(rows: &[RagExcludeRecommendationPlan]) -> String {
+    let body = rows
+        .iter()
+        .map(|row| {
+            format!(
+                "{{\"extension\":\"{}\",\"label\":\"{}\",\"count\":{},\"reason\":\"{}\"}}",
+                escape_json_string(&row.extension),
+                escape_json_string(&row.label),
+                row.count,
+                escape_json_string(&row.reason),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("[{body}]")
+}
+
+/// search 후보 판정 plan을 JSON object로 serialize한다.
+fn serialize_rag_file_indexability_plan_json(plan: &RagFileIndexabilityPlan) -> String {
+    let failures: Vec<JsonValue> = plan
+        .failures
+        .iter()
+        .map(|(index, reason)| serde_json::json!({"index":index,"reason":reason}))
+        .collect();
+    format!(
+        "{{\"candidateIndices\":{},\"summaryInputs\":{},\"failures\":{},\"policyExcludedIndices\":{},\"unsupportedIndices\":{},\"emptyIndices\":{}}}",
+        serialize_usize_array_json(&plan.candidate_indices),
+        serialize_rag_file_type_inputs_json(&plan.summary_inputs),
+        serde_json::json!(failures),
+        serialize_usize_array_json(&plan.policy_excluded_indices),
+        serialize_usize_array_json(&plan.unsupported_indices),
+        serialize_usize_array_json(&plan.empty_indices),
+    )
+}
+
+/// search file type input rows를 JSON 문자열로 serialize한다.
+fn serialize_rag_file_type_inputs_json(rows: &[RagFileTypeInput]) -> String {
+    let body = rows
+        .iter()
+        .map(|row| {
+            let extension = row.extension.as_deref().unwrap_or_default();
+            let reason_suffix =
+                row.recommendation_reason
+                    .as_deref()
+                    .map_or_else(String::new, |reason| {
+                        format!(
+                            ",\"recommendationReason\":\"{}\"",
+                            escape_json_string(reason)
+                        )
+                    });
+            format!(
+                "{{\"filePath\":\"{}\",\"extension\":\"{}\",\"indexable\":{}{}}}",
+                escape_json_string(&row.file_path),
+                escape_json_string(extension),
+                row.indexable,
+                reason_suffix,
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("[{body}]")
+}
+
+/// source reference plan rows를 JSON 문자열로 serialize한다.
+fn serialize_source_references_json(rows: &[SourceReferencePlan]) -> String {
+    let body = rows
+        .iter()
+        .map(|row| {
+            format!(
+                "{{\"label\":\"{}\",\"target\":\"{}\",\"kind\":\"{}\",\"aliases\":{}}}",
+                escape_json_string(&row.label),
+                escape_json_string(&row.target),
+                row.kind.as_str(),
+                serialize_string_array_json(&row.aliases),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("[{body}]")
+}
+
+/// source validation warning plan rows를 JSON 문자열로 serialize한다.
+fn serialize_source_validation_warnings_json(rows: &[SourceValidationWarningPlan]) -> String {
+    let body = rows
+        .iter()
+        .map(|row| {
+            format!(
+                "{{\"id\":\"{}\",\"label\":\"{}\",\"kind\":\"{}\"}}",
+                escape_json_string(&row.id),
+                escape_json_string(&row.label),
+                row.kind.as_str(),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("[{body}]")
+}
+
+/// source validation input plan을 TS wire format JSON 문자열로 serialize한다.
+fn serialize_source_validation_input_plan_json(plan: &SourceValidationInputPlan) -> String {
+    format!(
+        "{{\"verifiedCitationIds\":{},\"verifiedPaths\":{},\"aliasCandidates\":{}}}",
+        serialize_string_array_json(&plan.verified_citation_ids),
+        serialize_string_array_json(&plan.verified_paths),
+        serialize_string_array_json(&plan.alias_candidates),
+    )
+}
+
+/// assistant answer classification을 JSON 문자열로 serialize한다.
+fn serialize_assistant_answer_classification_json(content: &str, reasoning: &str) -> String {
+    format!(
+        "{{\"type\":\"answer\",\"content\":\"{}\",\"reasoning\":\"{}\"}}",
+        escape_json_string(content),
+        escape_json_string(reasoning),
+    )
+}
+
+/// assistant question classification을 JSON 문자열로 serialize한다.
+fn serialize_assistant_question_classification_json(
+    content: &str,
+    reasoning: &str,
+    question: &AssistantQuestionPlan,
+    original_content: &str,
+) -> String {
+    format!(
+        "{{\"type\":\"question\",\"content\":\"{}\",\"reasoning\":\"{}\",\"question\":{},\"originalContent\":\"{}\"}}",
+        escape_json_string(content),
+        escape_json_string(reasoning),
+        serialize_assistant_question_json(question),
+        escape_json_string(original_content),
+    )
+}
+
+/// assistant question plan을 JSON 문자열로 serialize한다.
+fn serialize_assistant_question_json(question: &AssistantQuestionPlan) -> String {
+    format!(
+        "{{\"prompt\":\"{}\",\"choices\":{},\"selectionMode\":\"{}\",\"allowFreeText\":{},\"source\":\"{}\"}}",
+        escape_json_string(&question.prompt),
+        serialize_assistant_choices_json(&question.choices),
+        question.selection_mode.as_str(),
+        question.allow_free_text,
+        question.source.as_str(),
+    )
+}
+
+/// assistant question choices를 JSON 문자열로 serialize한다.
+fn serialize_assistant_choices_json(choices: &[AssistantChoicePlan]) -> String {
+    let body = choices
+        .iter()
+        .map(|choice| {
+            format!(
+                "{{\"id\":\"{}\",\"label\":\"{}\"}}",
+                escape_json_string(&choice.id),
+                escape_json_string(&choice.label),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("[{body}]")
+}
+
+/// JSON value array를 문자열로 serialize한다.
+fn serialize_json_array(values: &[JsonValue]) -> String {
+    serde_json::to_string(values).unwrap_or_default()
+}
+
+/// JSON number로 안전하게 직렬화할 수 있는 finite number만 문자열로 반환한다.
+fn finite_json_number(value: f64) -> Option<String> {
+    if !value.is_finite() {
+        return None;
+    }
+    Some(value.to_string())
+}
+
+/// LLM 응답에서 JSON object slice를 찾는다.
+fn extract_json_object(raw_response: &str) -> Option<&str> {
+    let trimmed = raw_response.trim();
+    if trimmed.starts_with('{') && trimmed.ends_with('}') {
+        return Some(trimmed);
+    }
+    if let Some(fenced) = extract_fenced_json_object(trimmed) {
+        return Some(fenced);
+    }
+
+    let start = trimmed.find('{')?;
+    let end = trimmed.rfind('}')?;
+    if end <= start {
+        return None;
+    }
+    trimmed.get(start..=end)
+}
+
+/// Markdown fenced block에서 JSON object slice를 찾는다.
+fn extract_fenced_json_object(trimmed: &str) -> Option<&str> {
+    let fence_start = trimmed.find("```")?;
+    let after_fence = trimmed.get(fence_start.saturating_add(3)..)?;
+    let after_tag = strip_optional_json_fence_tag(after_fence).trim_start();
+    let fence_end = after_tag.find("```")?;
+    let fenced = after_tag.get(..fence_end)?.trim();
+    if fenced.starts_with('{') && fenced.ends_with('}') {
+        Some(fenced)
+    } else {
+        None
+    }
+}
+
+/// fenced code block의 선택적 `json` 태그를 제거한다.
+fn strip_optional_json_fence_tag(after_fence: &str) -> &str {
+    if after_fence
+        .get(..4)
+        .is_some_and(|tag| tag.eq_ignore_ascii_case("json"))
+    {
+        after_fence.get(4..).unwrap_or_default()
+    } else {
+        after_fence
+    }
+}
+
+/// Markdown chunk metadata.
+#[derive(Clone)]
+struct ChunkMetadata {
+    /// Markdown heading title.
+    heading: Option<String>,
+    /// chunk 시작 line.
+    start_line: usize,
+    /// chunk 종료 line.
+    end_line: usize,
+}
+
+/// search text chunk.
+#[derive(Clone)]
+struct Chunk {
+    /// chunk text.
+    text: String,
+    /// chunk metadata.
+    metadata: ChunkMetadata,
+}
+
+/// line-preserving text segment.
+struct TextSegment {
+    /// segment text.
+    text: String,
+    /// segment 시작 line.
+    start_line: usize,
+    /// segment 종료 line.
+    end_line: usize,
+}
+
+/// 닫는 구분자를 찾은 YAML 머리말만 내용에서 제외한다.
+/// 그 블록의 행을 빈 행으로 바꿔 본문의 원래 행 번호는 유지한다.
+fn strip_frontmatter_lines(content: &str) -> Option<String> {
+    const MAX_FRONTMATTER_LINES: usize = 120;
+    let mut lines = content.split('\n').collect::<Vec<_>>();
+    if lines.first().map(|line| line.trim_end()) != Some("---") {
+        return None;
+    }
+    let end = lines
+        .iter()
+        .enumerate()
+        .skip(1)
+        .take(MAX_FRONTMATTER_LINES)
+        .find(|(_, line)| matches!(line.trim_end(), "---" | "..."))
+        .map(|(index, _)| index)?;
+    for line in lines.iter_mut().take(end.saturating_add(1)) {
+        *line = "";
+    }
+    Some(lines.join("\n"))
+}
+
+/// 제목과 코드 펜스의 구조를 고려해 Markdown 본문을 구간으로 나눈다.
+fn chunk_markdown(content: &str, max_chunk_size: usize) -> Vec<Chunk> {
+    let body = strip_frontmatter_lines(content);
+    let content = body.as_deref().unwrap_or(content);
+    let lines = content.split('\n').map(str::to_owned).collect::<Vec<_>>();
+    let mut chunks = Vec::new();
+    let mut current_lines = Vec::new();
+    let mut current_length = 0_usize;
+    let mut current_heading = None;
+    let mut start_line = 0_usize;
+    let mut in_code_block = false;
+
+    for (index, line) in lines.iter().enumerate() {
+        // 선두 빈 줄(frontmatter 자리)은 chunk에 쌓지 않고 시작 줄만 실제 본문으로 옮깁니다.
+        if !in_code_block
+            && line.trim().is_empty()
+            && current_lines
+                .iter()
+                .all(|item: &String| item.trim().is_empty())
+        {
+            current_lines.clear();
+            current_length = 0;
+            start_line = index.saturating_add(1);
+            continue;
+        }
+        if line.starts_with("```") {
+            in_code_block = !in_code_block;
+            push_chunk_line(&mut current_lines, &mut current_length, line);
+            if !in_code_block && current_length > max_chunk_size {
+                flush_chunk(
+                    &mut chunks,
+                    &mut current_lines,
+                    current_heading.as_ref(),
+                    start_line,
+                    index,
+                );
+                current_length = 0;
+                start_line = index.saturating_add(1);
+            }
+            continue;
+        }
+
+        if !in_code_block && line.starts_with('#') {
+            if !current_lines.is_empty() {
+                flush_chunk(
+                    &mut chunks,
+                    &mut current_lines,
+                    current_heading.as_ref(),
+                    start_line,
+                    index.saturating_sub(1),
+                );
+                current_length = 0;
+            }
+            current_heading = Some(normalize_heading(line));
+            start_line = index;
+            set_chunk_lines(&mut current_lines, &mut current_length, vec![line.clone()]);
+            continue;
+        }
+
+        push_chunk_line(&mut current_lines, &mut current_length, line);
+
+        if !in_code_block && current_length >= max_chunk_size {
+            let last_para_break = last_paragraph_break_len(&current_lines);
+            if last_para_break
+                .is_some_and(|break_index| break_index.saturating_mul(2) > max_chunk_size)
+            {
+                split_at_paragraph_break(
+                    &mut chunks,
+                    &mut current_lines,
+                    &mut current_length,
+                    current_heading.as_ref(),
+                    &mut start_line,
+                    index,
+                    last_para_break.unwrap_or_default(),
+                );
+            } else {
+                flush_chunk(
+                    &mut chunks,
+                    &mut current_lines,
+                    current_heading.as_ref(),
+                    start_line,
+                    index,
+                );
+                current_length = 0;
+                start_line = index.saturating_add(1);
+            }
+        }
+    }
+
+    if !current_lines.is_empty() {
+        flush_chunk(
+            &mut chunks,
+            &mut current_lines,
+            current_heading.as_ref(),
+            start_line,
+            lines.len().saturating_sub(1),
+        );
+    }
+
+    finalize_chunks(chunks, max_chunk_size)
+}
+
+/// Obsidian wikilink와 Markdown link에서 vault 내부 target을 추출한다.
+fn extract_vault_links(content: &str) -> Vec<String> {
+    let mut links = Vec::<String>::new();
+    extract_wiki_link_targets(content, &mut links);
+    extract_markdown_link_targets(content, &mut links);
+    links
+}
+
+/// assistant 답변에서 출처 참조를 추출한다.
+fn extract_source_references(content: &str) -> Vec<SourceReferencePlan> {
+    let mut references = Vec::<SourceReferencePlan>::new();
+    collect_source_wiki_references(content, &mut references);
+    collect_source_markdown_references(content, &mut references);
+    collect_source_id_references(content, &mut references);
+    references
+}
+
+/// `[[...]]` 출처 참조를 label/target/path alias plan으로 추출한다.
+fn collect_source_wiki_references(content: &str, references: &mut Vec<SourceReferencePlan>) {
+    let mut offset = 0_usize;
+    while let Some(start) = content.get(offset..).and_then(|text| text.find("[[")) {
+        let label_start = offset.saturating_add(start);
+        let target_start = label_start.saturating_add(2);
+        let Some(end) = content.get(target_start..).and_then(|text| text.find("]]")) else {
+            break;
+        };
+        let target_end = target_start.saturating_add(end);
+        let label_end = target_end.saturating_add(2);
+        if let (Some(label), Some(raw_target)) = (
+            content.get(label_start..label_end),
+            content.get(target_start..target_end),
+        ) {
+            let target = normalize_vault_link_target(raw_target);
+            if !target.is_empty() {
+                references.push(SourceReferencePlan {
+                    label: label.to_owned(),
+                    aliases: source_path_aliases(&target),
+                    target,
+                    kind: SourceReferenceKind::Wikilink,
+                });
+            }
+        }
+        offset = label_end;
+    }
+}
+
+/// `[label](target.md#heading)` 출처 참조를 label/target/path alias plan으로 추출한다.
+fn collect_source_markdown_references(content: &str, references: &mut Vec<SourceReferencePlan>) {
+    let mut offset = 0_usize;
+    while let Some(start) = content.get(offset..).and_then(|text| text.find('[')) {
+        let label_start = offset.saturating_add(start);
+        let label_end_start = label_start.saturating_add(1);
+        let Some(label_end_offset) = content
+            .get(label_end_start..)
+            .and_then(|text| text.find(']'))
+        else {
+            break;
+        };
+        let label_end = label_end_start.saturating_add(label_end_offset);
+        let open_paren = label_end.saturating_add(1);
+        if content.get(open_paren..open_paren.saturating_add(1)) != Some("(") {
+            offset = label_end.saturating_add(1);
+            continue;
+        }
+
+        let target_start = open_paren.saturating_add(1);
+        let Some(target_end_offset) = content.get(target_start..).and_then(|text| text.find(')'))
+        else {
+            break;
+        };
+        let target_end = target_start.saturating_add(target_end_offset);
+        let label_close = target_end.saturating_add(1);
+        if let (Some(label), Some(raw_target)) = (
+            content.get(label_start..label_close),
+            content.get(target_start..target_end),
+        ) && let Some(target) = normalize_source_markdown_target(raw_target)
+        {
+            references.push(SourceReferencePlan {
+                label: label.to_owned(),
+                aliases: source_path_aliases(&target),
+                target,
+                kind: SourceReferenceKind::MarkdownLink,
+            });
+        }
+        offset = label_close;
+    }
+}
+
+/// `Source rag-1` 같은 source id 참조를 추출한다.
+fn collect_source_id_references(content: &str, references: &mut Vec<SourceReferencePlan>) {
+    let mut offset = 0_usize;
+    while let Some(relative_start) = content
+        .get(offset..)
+        .and_then(|text| find_ascii_case_insensitive(text, "source"))
+    {
+        let source_start = offset.saturating_add(relative_start);
+        let source_end = source_start.saturating_add("source".len());
+        if !is_source_word_boundary(content, source_start, source_end) {
+            offset = source_end;
+            continue;
+        }
+
+        let id_start = skip_whitespace(content, source_end);
+        let Some(id_end) = parse_source_reference_id_end(content, id_start) else {
+            offset = source_end;
+            continue;
+        };
+        if !is_word_boundary_at(content, id_end) {
+            offset = id_end;
+            continue;
+        }
+        if let (Some(label), Some(target)) = (
+            content.get(source_start..id_end),
+            content.get(id_start..id_end),
+        ) {
+            references.push(SourceReferencePlan {
+                label: label.to_owned(),
+                target: target.to_owned(),
+                kind: SourceReferenceKind::SourceId,
+                aliases: Vec::new(),
+            });
+        }
+        offset = id_end;
+    }
+}
+
+/// Markdown source link target을 기존 `TypeScript` 계약과 같이 정규화한다.
+fn normalize_source_markdown_target(raw_target: &str) -> Option<String> {
+    if raw_target.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let without_heading = raw_target.split('#').next().unwrap_or_default();
+    if !without_heading.to_lowercase().ends_with(".md") {
+        return None;
+    }
+    let decoded =
+        decode_uri_component(without_heading).unwrap_or_else(|| without_heading.to_owned());
+    let target = decoded.trim().to_owned();
+    if target.is_empty() {
+        None
+    } else {
+        Some(target)
+    }
+}
+
+/// 출처 검증용 path alias를 기존 UI 계약과 같은 순서로 만든다.
+fn source_path_aliases(path: &str) -> Vec<String> {
+    let without_heading = path.split('#').next().unwrap_or(path);
+    let normalized = without_heading.trim_start_matches('/');
+    let without_extension = strip_markdown_extension_case_insensitive(normalized);
+    let file_name = normalized.rsplit('/').next().unwrap_or(normalized);
+    let basename = strip_markdown_extension_case_insensitive(file_name);
+    let mut aliases = Vec::<String>::new();
+    push_unique_non_empty_string(&mut aliases, normalized.to_owned());
+    push_unique_non_empty_string(&mut aliases, format!("{normalized}.md"));
+    push_unique_non_empty_string(&mut aliases, without_extension.to_owned());
+    push_unique_non_empty_string(&mut aliases, file_name.to_owned());
+    push_unique_non_empty_string(&mut aliases, basename.to_owned());
+    aliases
+}
+
+/// `.md` suffix를 case-insensitive로 제거한다.
+fn strip_markdown_extension_case_insensitive(path: &str) -> &str {
+    if path.len() >= 3
+        && path
+            .get(path.len().saturating_sub(3)..)
+            .is_some_and(|suffix| suffix.eq_ignore_ascii_case(".md"))
+    {
+        &path[..path.len().saturating_sub(3)]
+    } else {
+        path
+    }
+}
+
+/// ASCII case-insensitive substring 위치를 찾는다.
+fn find_ascii_case_insensitive(haystack: &str, needle: &str) -> Option<usize> {
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .position(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
+}
+
+/// `Source` token 양쪽이 JS `\b` word boundary에 맞는지 확인한다.
+fn is_source_word_boundary(content: &str, start: usize, end: usize) -> bool {
+    is_word_boundary_at(content, start) && is_word_boundary_at(content, end)
+}
+
+/// byte offset이 ASCII word boundary인지 확인한다.
+fn is_word_boundary_at(content: &str, offset: usize) -> bool {
+    let previous = content
+        .get(..offset)
+        .and_then(|prefix| prefix.chars().next_back())
+        .is_some_and(is_ascii_word_char);
+    let next = content
+        .get(offset..)
+        .and_then(|suffix| suffix.chars().next())
+        .is_some_and(is_ascii_word_char);
+    previous != next
+}
+
+/// JS regex의 word char와 같은 ASCII 범위만 사용한다.
+const fn is_ascii_word_char(character: char) -> bool {
+    character.is_ascii_alphanumeric() || character == '_'
+}
+
+/// source token 뒤 공백을 건너뛴다.
+fn skip_whitespace(content: &str, offset: usize) -> usize {
+    let mut cursor = offset;
+    while cursor < content.len() {
+        let Some(character) = content.get(cursor..).and_then(|tail| tail.chars().next()) else {
+            break;
+        };
+        if !character.is_whitespace() {
+            break;
+        }
+        cursor = cursor.saturating_add(character.len_utf8());
+    }
+    cursor
+}
+
+/// source id token 끝 byte offset을 반환한다.
+fn parse_source_reference_id_end(content: &str, offset: usize) -> Option<usize> {
+    let remaining = content.get(offset..)?;
+    let prefix_len = ["rag-", "file-", "folder-"].iter().find_map(|prefix| {
+        remaining
+            .get(..prefix.len())
+            .filter(|candidate| candidate.eq_ignore_ascii_case(prefix))
+            .map(|_| prefix.len())
+    })?;
+    let digit_start = offset.saturating_add(prefix_len);
+    let mut digit_end = digit_start;
+    while digit_end < content.len() {
+        let Some(byte) = content.as_bytes().get(digit_end).copied() else {
+            break;
+        };
+        if !byte.is_ascii_digit() {
+            break;
+        }
+        digit_end = digit_end.saturating_add(1);
+    }
+    if digit_end == digit_start {
+        None
+    } else {
+        Some(digit_end)
+    }
+}
+
+/// assistant 응답에서 질문 여부와 선택지 plan을 감지한다.
+fn detect_assistant_question(
+    text: &str,
+    source: AssistantQuestionSource,
+) -> Option<AssistantQuestionPlan> {
+    let normalized = text.trim();
+    if normalized.is_empty() {
+        return None;
+    }
+    if source == AssistantQuestionSource::Answer && is_assistant_follow_up_suggestion(normalized) {
+        return None;
+    }
+
+    let choices = extract_assistant_choices(normalized);
+    let prompt = extract_assistant_prompt(normalized, &choices);
+    if source == AssistantQuestionSource::Answer
+        && is_structured_assistant_answer(normalized, &prompt, &choices)
+    {
+        return None;
+    }
+
+    let has_question_signal = has_assistant_question_signal(&prompt);
+    if choices.is_empty() && !has_question_signal {
+        return None;
+    }
+    if !choices.is_empty()
+        && !has_question_signal
+        && !has_assistant_question_word_signal(normalized)
+    {
+        return None;
+    }
+
+    let selection_mode =
+        if !choices.is_empty() && has_assistant_multiple_selection_signal(normalized) {
+            AssistantSelectionMode::Multiple
+        } else {
+            AssistantSelectionMode::Single
+        };
+
+    Some(AssistantQuestionPlan {
+        prompt: if prompt.is_empty() {
+            normalized.to_owned()
+        } else {
+            prompt
+        },
+        choices,
+        selection_mode,
+        allow_free_text: true,
+        source,
+    })
+}
+
+/// assistant 답변의 선택지 행을 추출한다.
+fn extract_assistant_choices(text: &str) -> Vec<AssistantChoicePlan> {
+    let mut choices = Vec::<AssistantChoicePlan>::new();
+    for line in text.lines() {
+        let Some(label) = assistant_choice_label(line.trim()) else {
+            continue;
+        };
+        if label.is_empty() {
+            continue;
+        }
+        choices.push(AssistantChoicePlan {
+            id: format!("choice-{}", choices.len().saturating_add(1)),
+            label: label.to_owned(),
+        });
+    }
+    choices
+}
+
+/// 선택지 목록 앞의 prompt block을 추출한다.
+fn extract_assistant_prompt(text: &str, choices: &[AssistantChoicePlan]) -> String {
+    if choices.is_empty() {
+        return text.trim().to_owned();
+    }
+
+    let mut prompt_lines = Vec::<&str>::new();
+    for line in text.lines() {
+        if assistant_choice_label(line.trim()).is_some() {
+            break;
+        }
+        prompt_lines.push(line);
+    }
+    prompt_lines.join("\n").trim().to_owned()
+}
+
+/// 선택지 marker를 제거한 label을 반환한다.
+fn assistant_choice_label(trimmed: &str) -> Option<&str> {
+    let mut chars = trimmed.char_indices();
+    let (_first_index, first) = chars.next()?;
+    if matches!(first, '-' | '*' | '•') {
+        return trimmed
+            .get(first.len_utf8()..)
+            .and_then(strip_required_leading_whitespace);
+    }
+
+    if first.is_ascii_alphabetic() {
+        let (marker_index, marker) = chars.next()?;
+        if matches!(marker, '.' | ')') {
+            return trimmed
+                .get(marker_index.saturating_add(marker.len_utf8())..)
+                .and_then(strip_required_leading_whitespace);
+        }
+        return None;
+    }
+
+    if first.is_ascii_digit() {
+        for (index, character) in trimmed.char_indices().skip(1) {
+            if character.is_ascii_digit() {
+                continue;
+            }
+            if matches!(character, '.' | ')') {
+                return trimmed
+                    .get(index.saturating_add(character.len_utf8())..)
+                    .and_then(strip_required_leading_whitespace);
+            }
+            return None;
+        }
+    }
+
+    None
+}
+
+/// 선택지 marker 뒤에 필수 공백이 있으면 label을 반환한다.
+fn strip_required_leading_whitespace(value: &str) -> Option<&str> {
+    let first = value.chars().next()?;
+    if !first.is_whitespace() {
+        return None;
+    }
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
+
+/// assistant prompt에 질문 신호가 있는지 확인한다.
+fn has_assistant_question_signal(prompt: &str) -> bool {
+    let trimmed = prompt.trim();
+    trimmed.ends_with('?')
+        || trimmed.ends_with('？')
+        || contains_any(
+            trimmed,
+            &[
+                "주세요",
+                "할까요",
+                "인가요",
+                "일까요",
+                "필요합니다",
+                "필요해요",
+                "확인해 주세요",
+                "선택해 주세요",
+                "선택하세요",
+                "확인하세요",
+                "please confirm",
+                "please select",
+                "please choose",
+                "let me know",
+            ],
+        )
+}
+
+/// 선택지가 있는 assistant prompt에서 입력 요청 표현이 있는지 확인한다.
+fn has_assistant_question_word_signal(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let compact = lower.split_whitespace().collect::<String>();
+    let has_english_request_word = lower
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .any(|word| matches!(word, "select" | "choose" | "which" | "what" | "confirm"));
+    contains_any(
+        &lower,
+        &[
+            "무엇",
+            "어떤",
+            "어느",
+            "어떻게",
+            "선택해",
+            "선택하세요",
+            "골라",
+            "확인해",
+            "확인하세요",
+            "진행할까요",
+        ],
+    ) || compact.contains("알려주")
+        || has_english_request_word
+}
+
+/// assistant 다중 선택 표현이 있는지 확인한다.
+fn has_assistant_multiple_selection_signal(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    contains_any(
+        &lower,
+        &[
+            "여러",
+            "복수",
+            "해당되는",
+            "모두",
+            "전부",
+            "다중",
+            "2개 이상",
+            "여러 개",
+            "select all",
+            "all that apply",
+            "choose multiple",
+            "multiple",
+        ],
+    )
+}
+
+/// 일반 답변 끝의 후속 제안 질문인지 확인한다.
+fn is_assistant_follow_up_suggestion(text: &str) -> bool {
+    if text.chars().count() <= 30 {
+        return false;
+    }
+    let triggers = ["원하면", "원하시면", "필요하면", "괜찮다면", "추가로"];
+    let endings = ["해드릴까요", "드릴까요", "할까요"];
+    triggers.iter().any(|trigger| {
+        let Some(start) = text.find(trigger) else {
+            return false;
+        };
+        let tail = text.get(start..).unwrap_or_default().trim_end_matches('?');
+        tail.chars().count() <= trigger.chars().count().saturating_add(35)
+            && endings.iter().any(|ending| tail.ends_with(ending))
+    })
+}
+
+/// answer content가 구조화된 긴 답변인지 확인한다.
+fn is_structured_assistant_answer(
+    text: &str,
+    prompt: &str,
+    choices: &[AssistantChoicePlan],
+) -> bool {
+    if choices.len() > 12 {
+        return true;
+    }
+    if prompt.chars().count() > 800 {
+        return true;
+    }
+    if text.lines().any(is_markdown_heading_line) {
+        return true;
+    }
+    if contains_markdown_table(text) {
+        return true;
+    }
+    text.contains("```")
+}
+
+/// Markdown heading line인지 확인한다.
+fn is_markdown_heading_line(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    let heading_marks = trimmed
+        .chars()
+        .take_while(|character| *character == '#')
+        .count();
+    (1..=6).contains(&heading_marks)
+        && trimmed
+            .chars()
+            .nth(heading_marks)
+            .is_some_and(char::is_whitespace)
+}
+
+/// Markdown table과 separator가 함께 있는지 확인한다.
+fn contains_markdown_table(text: &str) -> bool {
+    let has_row = text.lines().any(|line| {
+        let trimmed = line.trim();
+        trimmed.starts_with('|') && trimmed.ends_with('|')
+    });
+    let has_separator = text
+        .lines()
+        .any(|line| is_markdown_table_separator(line.trim()));
+    has_row && has_separator
+}
+
+/// Markdown table separator line인지 확인한다.
+fn is_markdown_table_separator(line: &str) -> bool {
+    if !line.starts_with('|') || !line.ends_with('|') {
+        return false;
+    }
+    line.split('|')
+        .filter(|part| !part.trim().is_empty())
+        .all(|part| {
+            let trimmed = part.trim();
+            let without_left = trimmed.strip_prefix(':').unwrap_or(trimmed);
+            let without_right = without_left.strip_suffix(':').unwrap_or(without_left);
+            !without_right.is_empty() && without_right.chars().all(|character| character == '-')
+        })
+}
+
+/// reasoning에서 마지막 질문 block을 추출한다.
+fn extract_last_assistant_question_block(reasoning: &str) -> String {
+    let lines = reasoning
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>();
+    let Some(start_index) = lines.iter().rposition(|line| {
+        line.ends_with('?') || line.ends_with('？') || has_assistant_question_word_signal(line)
+    }) else {
+        return String::new();
+    };
+    let Some(first_line) = lines.get(start_index).copied() else {
+        return String::new();
+    };
+    let first_question = assistant_question_sentence_suffix(first_line);
+    let mut block = Vec::<String>::new();
+    block.push(first_question);
+    block.extend(
+        lines
+            .iter()
+            .skip(start_index.saturating_add(1))
+            .map(|line| (*line).to_owned()),
+    );
+    block.join("\n")
+}
+
+/// 한 줄 끝의 마지막 질문 문장을 추출한다.
+fn assistant_question_sentence_suffix(line: &str) -> String {
+    let trimmed = line.trim();
+    if !(trimmed.ends_with('?') || trimmed.ends_with('？')) {
+        return trimmed.to_owned();
+    }
+    let final_question_offset = trimmed
+        .char_indices()
+        .next_back()
+        .map_or(trimmed.len(), |(index, _character)| index);
+    let mut start = 0_usize;
+    for (index, character) in trimmed
+        .get(..final_question_offset)
+        .unwrap_or(trimmed)
+        .char_indices()
+    {
+        if matches!(character, '.' | '!' | '?' | '。' | '！' | '？') {
+            start = index.saturating_add(character.len_utf8());
+        }
+    }
+    trimmed.get(start..).unwrap_or(trimmed).trim().to_owned()
+}
+
+/// current-format chat message comment block을 모두 plan으로 파싱한다.
+fn parse_chat_message_plans(
+    body: &str,
+    now_timestamp: f64,
+    now_iso: &str,
+    decode_failure_label: &str,
+) -> Vec<JsonValue> {
+    let mut messages = Vec::<JsonValue>::new();
+    let mut offset = 0_usize;
+
+    while let Some(marker) = find_next_chat_message_marker(body, offset) {
+        let meta_start = marker.start.saturating_add(marker.open_marker.len());
+        let Some(meta_end_relative) = body.get(meta_start..).and_then(|tail| tail.find("-->"))
+        else {
+            break;
+        };
+        let meta_end = meta_start.saturating_add(meta_end_relative);
+        let block_start = meta_end.saturating_add("-->".len());
+        let Some(close) = find_next_chat_message_close(body, block_start) else {
+            break;
+        };
+
+        if let (Some(meta_raw), Some(block)) = (
+            body.get(meta_start..meta_end),
+            body.get(block_start..close.start),
+        ) && let Some(message) = parse_chat_message_plan(
+            meta_raw,
+            block,
+            now_timestamp,
+            now_iso,
+            decode_failure_label,
+        ) {
+            messages.push(message);
+        }
+        offset = close.end;
+    }
+
+    messages
+}
+
+/// chat list metadata plan.
+struct ChatMetaPlan {
+    /// 표시 title.
+    title: String,
+    /// 생성 시각 ISO 문자열.
+    created: String,
+    /// 수정 시각 ISO 문자열.
+    updated: Option<String>,
+    /// 메시지 수.
+    message_count: usize,
+    /// 첫 user message preview.
+    preview: Option<String>,
+    /// provider label/key.
+    provider: Option<String>,
+    /// model name.
+    model: Option<String>,
+}
+
+/// 저장할 chat session metadata plan.
+struct ChatSaveMetadataPlan {
+    /// 저장 title.
+    title: String,
+    /// 생성 시각 ISO 문자열.
+    created: String,
+    /// citation 총합.
+    source_count: usize,
+    /// 마지막 provider label/key.
+    provider: Option<String>,
+    /// 마지막 model name.
+    model: Option<String>,
+    /// 저장 summary.
+    summary: Option<String>,
+}
+
+/// Context budget append plan.
+struct ContextBudgetAppendPlan {
+    /// 실제 append할 text.
+    text: String,
+    /// append 이후 남은 UTF-16 char budget.
+    remaining_chars: usize,
+    /// 원문 전체가 append됐는지 여부.
+    complete: bool,
+    /// block을 추가해야 하는지 여부.
+    appended: bool,
+}
+
+/// Chat context mention type별 index와 auto-search policy plan.
+struct ChatContextMentionPlan {
+    /// file mention index 목록.
+    file_indices: Vec<usize>,
+    /// folder mention index 목록.
+    folder_indices: Vec<usize>,
+    /// 태그 지목 index 목록.
+    tag_indices: Vec<usize>,
+    /// server mention index 목록.
+    server_indices: Vec<usize>,
+    /// 자동 search 실행 여부.
+    use_auto_search: bool,
+    /// 자동 search 실행/비실행 machine-readable reason.
+    auto_search_reason: &'static str,
+}
+
+/// context block append 결과를 UTF-16 budget 기준으로 계산한다.
+fn plan_context_budget_append(remaining_chars: usize, text: &str) -> ContextBudgetAppendPlan {
+    if remaining_chars == 0 {
+        return ContextBudgetAppendPlan {
+            text: String::new(),
+            remaining_chars: 0,
+            complete: false,
+            appended: false,
+        };
+    }
+
+    let text_units = text.encode_utf16().count();
+    if text_units <= remaining_chars {
+        return ContextBudgetAppendPlan {
+            text: text.to_owned(),
+            remaining_chars: remaining_chars.saturating_sub(text_units),
+            complete: true,
+            appended: true,
+        };
+    }
+
+    let (truncated, consumed_units) = truncate_utf16_scalar_boundary(text, remaining_chars);
+    ContextBudgetAppendPlan {
+        text: truncated.to_owned(),
+        remaining_chars: 0,
+        complete: false,
+        appended: consumed_units > 0,
+    }
+}
+
+/// UTF-16 unit budget 안에서 Unicode scalar boundary를 보존해 자른다.
+fn truncate_utf16_scalar_boundary(text: &str, max_units: usize) -> (&str, usize) {
+    let mut end_index = 0usize;
+    let mut consumed_units = 0usize;
+    for (index, character) in text.char_indices() {
+        let next_units = character.len_utf16();
+        if consumed_units.saturating_add(next_units) > max_units {
+            break;
+        }
+        consumed_units += next_units;
+        end_index = index + character.len_utf8();
+    }
+    (&text[..end_index], consumed_units)
+}
+
+/// chat context mention type별 index와 auto-search policy를 계산한다.
+fn plan_chat_context_mentions(mention_types: &[String]) -> Option<ChatContextMentionPlan> {
+    let mut file_indices = Vec::<usize>::new();
+    let mut folder_indices = Vec::<usize>::new();
+    let mut tag_indices = Vec::<usize>::new();
+    let mut server_indices = Vec::<usize>::new();
+    let mut has_server_mention = false;
+    let mut has_vault_mention = false;
+
+    for (index, mention_type) in mention_types.iter().enumerate() {
+        match mention_type.as_str() {
+            "file" => {
+                file_indices.push(index);
+                has_vault_mention = true;
+            }
+            "folder" => {
+                folder_indices.push(index);
+                has_vault_mention = true;
+            }
+            "server" => {
+                server_indices.push(index);
+                has_server_mention = true;
+            }
+            "tag" => {
+                tag_indices.push(index);
+                has_vault_mention = true;
+            }
+            _ => return None,
+        }
+    }
+
+    let use_auto_search = (!has_server_mention || has_vault_mention) && tag_indices.is_empty();
+    let auto_search_reason = if !tag_indices.is_empty() {
+        "disabled"
+    } else if mention_types.is_empty() {
+        "no-mentions"
+    } else if has_server_mention && !has_vault_mention {
+        "server-only"
+    } else if has_server_mention && has_vault_mention {
+        "server-and-vault"
+    } else if has_vault_mention {
+        "vault-mention"
+    } else if use_auto_search {
+        "implicit"
+    } else {
+        "disabled"
+    };
+    Some(ChatContextMentionPlan {
+        file_indices,
+        folder_indices,
+        tag_indices,
+        server_indices,
+        use_auto_search,
+        auto_search_reason,
+    })
+}
+
+/// MCP server 후보 순서를 preferred/fallback 정책으로 계산한다.
+fn plan_mcp_server_candidates(
+    preferred_server_names: &[String],
+    enabled_server_names: &[String],
+    connection_statuses: &BTreeMap<String, String>,
+) -> Vec<String> {
+    let mut candidates = Vec::<String>::new();
+    let mut seen = BTreeSet::<String>::new();
+    for server_name in preferred_server_names {
+        push_connected_mcp_candidate(server_name, connection_statuses, &mut seen, &mut candidates);
+    }
+    for server_name in enabled_server_names {
+        push_connected_mcp_candidate(server_name, connection_statuses, &mut seen, &mut candidates);
+    }
+    candidates
+}
+
+/// connected server를 중복 없이 후보 목록에 추가한다.
+fn push_connected_mcp_candidate(
+    server_name: &str,
+    connection_statuses: &BTreeMap<String, String>,
+    seen: &mut BTreeSet<String>,
+    candidates: &mut Vec<String>,
+) {
+    if connection_statuses
+        .get(server_name)
+        .is_some_and(|status| status == "connected")
+        && seen.insert(server_name.to_owned())
+    {
+        candidates.push(server_name.to_owned());
+    }
+}
+
+/// citation JSON object를 만든다.
+fn context_source_citation_json(
+    id: &str,
+    result: &JsonValue,
+    verification: Option<&JsonValue>,
+    status: &str,
+    file_path: &str,
+    text: &str,
+) -> JsonValue {
+    let mut citation = JsonMap::<String, JsonValue>::new();
+    citation.insert("id".to_owned(), JsonValue::String(id.to_owned()));
+    citation.insert(
+        "filePath".to_owned(),
+        JsonValue::String(file_path.to_owned()),
+    );
+    copy_optional_json_string(result, &mut citation, "heading");
+    // 저장 청크는 0부터, 사용자 표시와 도구 인용은 1부터 행을 센다.
+    for (input, output) in [("startLine", "line"), ("endLine", "endLine")] {
+        if let Some(line) = result.get(input).and_then(JsonValue::as_u64) {
+            citation.insert(output.to_owned(), serde_json::json!(line.saturating_add(1)));
+        }
+    }
+    copy_optional_json_number_as(result, &mut citation, "score", "score");
+    copy_optional_json_string(result, &mut citation, "selectionReason");
+    citation.insert("status".to_owned(), JsonValue::String(status.to_owned()));
+    if let Some(verification) = verification {
+        copy_optional_json_string(verification, &mut citation, "detail");
+    }
+    let preview = plan_context_preview(text);
+    citation.insert("preview".to_owned(), JsonValue::String(preview.preview));
+    citation.insert(
+        "previewTruncated".to_owned(),
+        JsonValue::Bool(preview.truncated),
+    );
+    JsonValue::Object(citation)
+}
+
+/// JSON string field를 object에 복사한다.
+fn copy_optional_json_string(
+    source: &JsonValue,
+    target: &mut JsonMap<String, JsonValue>,
+    key: &str,
+) {
+    if let Some(value) = source
+        .get(key)
+        .and_then(JsonValue::as_str)
+        .filter(|value| !value.is_empty())
+    {
+        target.insert(key.to_owned(), JsonValue::String(value.to_owned()));
+    }
+}
+
+/// JSON number field를 다른 key로 복사한다.
+fn copy_optional_json_number_as(
+    source: &JsonValue,
+    target: &mut JsonMap<String, JsonValue>,
+    source_key: &str,
+    target_key: &str,
+) {
+    if let Some(value) = source.get(source_key).and_then(JsonValue::as_number) {
+        target.insert(target_key.to_owned(), JsonValue::Number(value.clone()));
+    }
+}
+
+/// Context preview plan.
+struct ContextPreviewPlan {
+    /// collapsed preview text.
+    preview: String,
+    /// whether the original collapsed preview exceeded the display budget.
+    truncated: bool,
+}
+
+/// context preview를 whitespace collapse와 220자 제한으로 만든다.
+fn build_context_preview(text: &str) -> String {
+    plan_context_preview(text).preview
+}
+
+/// context preview와 truncation 여부를 계산한다.
+fn plan_context_preview(text: &str) -> ContextPreviewPlan {
+    const CONTEXT_PREVIEW_MAX_CHARS: usize = 220;
+    let mut output = String::new();
+    let mut previous_space = false;
+    for character in text.chars() {
+        if character.is_whitespace() {
+            if !previous_space {
+                output.push(' ');
+                previous_space = true;
+            }
+            continue;
+        }
+        previous_space = false;
+        output.push(character);
+    }
+    let trimmed = output.trim();
+    ContextPreviewPlan {
+        preview: truncate_context_preview(trimmed, CONTEXT_PREVIEW_MAX_CHARS),
+        truncated: trimmed.chars().count() > CONTEXT_PREVIEW_MAX_CHARS,
+    }
+}
+
+/// context preview를 max char 기준으로 자른다.
+fn truncate_context_preview(value: &str, max_chars: usize) -> String {
+    let mut output = String::new();
+    for (index, character) in value.chars().enumerate() {
+        if index >= max_chars {
+            return output;
+        }
+        output.push(character);
+    }
+    output
+}
+
+/// 저장할 chat session metadata를 message snapshot에서 계산한다.
+fn plan_chat_save_metadata(
+    messages_json: &str,
+    existing_created: &str,
+    option_title: &str,
+    now_iso: &str,
+) -> ChatSaveMetadataPlan {
+    let messages = serde_json::from_str::<JsonValue>(messages_json)
+        .ok()
+        .and_then(|value| value.as_array().cloned())
+        .unwrap_or_default();
+    let title = if option_title.trim().is_empty() {
+        derive_chat_title_from_messages(&messages)
+    } else {
+        option_title.to_owned()
+    };
+    let created = normalize_chat_created_for_save(existing_created, &messages, now_iso);
+    let source_count = messages
+        .iter()
+        .map(|message| {
+            message
+                .get("citations")
+                .and_then(JsonValue::as_array)
+                .map_or(0, Vec::len)
+        })
+        .sum();
+    let (provider, model) = find_last_chat_provider_model(&messages);
+    let summary = derive_chat_summary_from_messages(&messages);
+
+    ChatSaveMetadataPlan {
+        title,
+        created,
+        source_count,
+        provider,
+        model,
+        summary,
+    }
+}
+
+/// 첫 user message에서 chat title을 만든다.
+fn derive_chat_title_from_messages(messages: &[JsonValue]) -> String {
+    for message in messages {
+        if message.get("role").and_then(JsonValue::as_str) != Some("user") {
+            continue;
+        }
+        let Some(content) = message.get("content").and_then(JsonValue::as_str) else {
+            continue;
+        };
+        let title = content.replace('\n', " ").trim().to_owned();
+        if title.is_empty() {
+            continue;
+        }
+        return truncate_chat_title(&title);
+    }
+    String::new()
+}
+
+/// 저장 metadata의 created 값을 계산한다.
+fn normalize_chat_created_for_save(
+    existing_created: &str,
+    messages: &[JsonValue],
+    now_iso: &str,
+) -> String {
+    let existing = existing_created.trim();
+    if !existing.is_empty() {
+        return normalize_chat_date_value(existing).unwrap_or_else(|| existing.to_owned());
+    }
+    if let Some(first) = messages.first() {
+        if let Some(created_at) = first
+            .get("createdAt")
+            .and_then(JsonValue::as_str)
+            .and_then(normalize_chat_date_value)
+        {
+            return created_at;
+        }
+        if let Some(timestamp) = first.get("timestamp").and_then(json_number_to_string)
+            && let Some(created_at) = normalize_chat_date_value(&timestamp)
+        {
+            return created_at;
+        }
+    }
+    now_iso.to_owned()
+}
+
+/// JSON number를 정수/실수 문자열로 만든다.
+fn json_number_to_string(value: &JsonValue) -> Option<String> {
+    let number = value.as_number()?;
+    if let Some(unsigned) = number.as_u64() {
+        return Some(unsigned.to_string());
+    }
+    if let Some(signed) = number.as_i64() {
+        return Some(signed.to_string());
+    }
+    number.as_f64().map(|float| float.to_string())
+}
+
+/// 마지막 provider/model metadata를 찾는다.
+fn find_last_chat_provider_model(messages: &[JsonValue]) -> (Option<String>, Option<String>) {
+    for message in messages.iter().rev() {
+        let provider = message
+            .get("providerLabel")
+            .and_then(JsonValue::as_str)
+            .filter(|value| !value.trim().is_empty())
+            .or_else(|| {
+                message
+                    .get("providerKey")
+                    .and_then(JsonValue::as_str)
+                    .filter(|value| !value.trim().is_empty())
+            })
+            .map(str::to_owned);
+        let model = message
+            .get("model")
+            .and_then(JsonValue::as_str)
+            .filter(|value| !value.trim().is_empty())
+            .map(str::to_owned);
+        if provider.is_some() || model.is_some() {
+            return (provider, model);
+        }
+    }
+    (None, None)
+}
+
+/// 마지막 complete assistant 또는 첫 user message에서 summary를 만든다.
+fn derive_chat_summary_from_messages(messages: &[JsonValue]) -> Option<String> {
+    for message in messages.iter().rev() {
+        if message.get("role").and_then(JsonValue::as_str) == Some("assistant")
+            && message.get("status").and_then(JsonValue::as_str) == Some("complete")
+            && let Some(summary) = message
+                .get("content")
+                .and_then(JsonValue::as_str)
+                .and_then(clean_chat_summary)
+        {
+            return Some(summary);
+        }
+    }
+    for message in messages {
+        if message.get("role").and_then(JsonValue::as_str) == Some("user")
+            && let Some(summary) = message
+                .get("content")
+                .and_then(JsonValue::as_str)
+                .and_then(clean_chat_summary)
+        {
+            return Some(summary);
+        }
+    }
+    None
+}
+
+/// chat session metadata를 frontmatter와 body에서 계산한다.
+fn plan_chat_meta(content: &str, fallback_title: &str, fallback_created_iso: &str) -> ChatMetaPlan {
+    let parsed = parse_chat_frontmatter(content);
+    let title = parsed
+        .values
+        .get("title")
+        .and_then(|value| parse_chat_frontmatter_scalar(value))
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| fallback_title.to_owned());
+    let created = parsed
+        .values
+        .get("created")
+        .and_then(|value| parse_chat_frontmatter_scalar(value))
+        .and_then(|value| normalize_chat_date_value(&value))
+        .unwrap_or_else(|| fallback_created_iso.to_owned());
+    let updated = parsed
+        .values
+        .get("updated")
+        .and_then(|value| parse_chat_frontmatter_scalar(value))
+        .and_then(|value| normalize_chat_date_value(&value));
+    let provider = parsed
+        .values
+        .get("provider")
+        .and_then(|value| parse_chat_frontmatter_scalar(value))
+        .filter(|value| !value.trim().is_empty());
+    let model = parsed
+        .values
+        .get("model")
+        .and_then(|value| parse_chat_frontmatter_scalar(value))
+        .filter(|value| !value.trim().is_empty());
+    let messages =
+        parse_chat_message_plans(&parsed.body, 0.0, fallback_created_iso, "[decoding failed]");
+    let message_count = parsed
+        .values
+        .get("messages")
+        .and_then(|value| parse_chat_frontmatter_scalar(value))
+        .and_then(|value| parse_leading_usize(&value))
+        .unwrap_or(messages.len());
+    let preview = extract_chat_preview(&parsed.body, &messages);
+
+    ChatMetaPlan {
+        title,
+        created,
+        updated,
+        message_count,
+        preview,
+        provider,
+        model,
+    }
+}
+
+/// parsed chat frontmatter.
+struct ParsedChatFrontmatter {
+    /// body without frontmatter.
+    body: String,
+    /// raw frontmatter key/value map.
+    values: BTreeMap<String, String>,
+}
+
+/// YAML-like frontmatter에서 단순 key/value를 파싱한다.
+fn parse_chat_frontmatter(content: &str) -> ParsedChatFrontmatter {
+    let Some(rest) = content.strip_prefix("---\n") else {
+        return ParsedChatFrontmatter {
+            body: content.to_owned(),
+            values: BTreeMap::new(),
+        };
+    };
+    let Some(end_relative) = rest.find("\n---") else {
+        return ParsedChatFrontmatter {
+            body: content.to_owned(),
+            values: BTreeMap::new(),
+        };
+    };
+    let frontmatter = &rest[..end_relative];
+    let body_start = "---\n"
+        .len()
+        .saturating_add(end_relative)
+        .saturating_add("\n---".len());
+    let body = content
+        .get(body_start..)
+        .unwrap_or_default()
+        .strip_prefix("\n\n")
+        .or_else(|| {
+            content
+                .get(body_start..)
+                .unwrap_or_default()
+                .strip_prefix('\n')
+        })
+        .unwrap_or_else(|| content.get(body_start..).unwrap_or_default())
+        .to_owned();
+    let mut values = BTreeMap::<String, String>::new();
+    for line in frontmatter.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let key = key.trim();
+        if key.is_empty() {
+            continue;
+        }
+        values.insert(key.to_owned(), value.trim().to_owned());
+    }
+    ParsedChatFrontmatter { body, values }
+}
+
+/// frontmatter scalar 값을 기존 JS load 계약과 같이 문자열로 만든다.
+fn parse_chat_frontmatter_scalar(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    match serde_json::from_str::<JsonValue>(trimmed) {
+        Ok(JsonValue::String(value)) => Some(value),
+        Ok(JsonValue::Number(value)) => Some(value.to_string()),
+        Ok(JsonValue::Bool(value)) => Some(value.to_string()),
+        Ok(value) => Some(value.to_string()),
+        Err(_) => Some(trimmed.to_owned()),
+    }
+}
+
+/// chat date 값을 ISO 문자열로 정규화한다.
+fn normalize_chat_date_value(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(milliseconds) = parse_integer_millis_string(trimmed) {
+        return timestamp_millis_to_iso(milliseconds);
+    }
+    Some(trimmed.to_owned())
+}
+
+/// 정수 millisecond 문자열을 파싱한다.
+fn parse_integer_millis_string(value: &str) -> Option<i64> {
+    if value.is_empty() {
+        return None;
+    }
+    let mut chars = value.chars();
+    let mut normalized = String::new();
+    if let Some(first) = chars.next() {
+        if first == '-' || first == '+' || first.is_ascii_digit() {
+            normalized.push(first);
+        } else {
+            return None;
+        }
+    }
+    for character in chars {
+        if !character.is_ascii_digit() {
+            return None;
+        }
+        normalized.push(character);
+    }
+    normalized.parse::<i64>().ok()
+}
+
+/// leading integer를 usize로 파싱한다.
+fn parse_leading_usize(value: &str) -> Option<usize> {
+    let mut digits = String::new();
+    for character in value.trim_start().chars() {
+        if character.is_ascii_digit() {
+            digits.push(character);
+            continue;
+        }
+        break;
+    }
+    if digits.is_empty() {
+        return None;
+    }
+    digits.parse::<usize>().ok()
+}
+
+/// millisecond timestamp를 UTC ISO 문자열로 변환한다.
+fn timestamp_millis_to_iso(milliseconds: i64) -> Option<String> {
+    let seconds = milliseconds.div_euclid(1_000);
+    let millis = milliseconds.rem_euclid(1_000);
+    let days = seconds.div_euclid(86_400);
+    let seconds_of_day = seconds.rem_euclid(86_400);
+    let (year, month, day) = civil_from_days(days)?;
+    let hour = seconds_of_day.div_euclid(3_600);
+    let minute = seconds_of_day.rem_euclid(3_600).div_euclid(60);
+    let second = seconds_of_day.rem_euclid(60);
+    Some(format!(
+        "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis:03}Z"
+    ))
+}
+
+/// Unix epoch day offset을 civil date로 변환한다.
+fn civil_from_days(days: i64) -> Option<(i64, u32, u32)> {
+    let z = days.checked_add(719_468)?;
+    let era = if z >= 0 { z } else { z.checked_sub(146_096)? }.div_euclid(146_097);
+    let doe = z.checked_sub(era.checked_mul(146_097)?)?;
+    let yoe = (doe - doe.div_euclid(1_460) + doe.div_euclid(36_524) - doe.div_euclid(146_096))
+        .div_euclid(365);
+    let year_base = yoe.checked_add(era.checked_mul(400)?)?;
+    let doy = doe.checked_sub(365 * yoe + yoe.div_euclid(4) - yoe.div_euclid(100))?;
+    let mp = (5 * doy + 2).div_euclid(153);
+    let day = doy - (153 * mp + 2).div_euclid(5) + 1;
+    let month = mp + if mp < 10 { 3 } else { -9 };
+    let year = year_base + i64::from(month <= 2);
+    Some((year, u32::try_from(month).ok()?, u32::try_from(day).ok()?))
+}
+
+/// chat body와 message plan에서 user preview를 추출한다.
+fn extract_chat_preview(body: &str, messages: &[JsonValue]) -> Option<String> {
+    for message in messages {
+        let Some(object) = message.as_object() else {
+            continue;
+        };
+        if object.get("role").and_then(JsonValue::as_str) != Some("user") {
+            continue;
+        }
+        let Some(content) = object.get("content").and_then(JsonValue::as_str) else {
+            continue;
+        };
+        if let Some(preview) = clean_chat_preview(content) {
+            return Some(preview);
+        }
+    }
+    extract_legacy_chat_preview(body)
+}
+
+/// legacy heading 기반 user section에서 preview를 추출한다.
+fn extract_legacy_chat_preview(body: &str) -> Option<String> {
+    let mut in_user_section = false;
+    let mut lines = Vec::<String>::new();
+    for line in body.lines() {
+        let trimmed = line.trim();
+        if is_numbered_user_heading(trimmed) {
+            in_user_section = true;
+            continue;
+        }
+        if in_user_section {
+            if is_numbered_chat_heading(trimmed) || trimmed == "---" {
+                break;
+            }
+            if !trimmed.is_empty() {
+                lines.push(trimmed.to_owned());
+            }
+        }
+    }
+    if lines.is_empty() {
+        None
+    } else {
+        clean_chat_preview(&lines.join(" "))
+    }
+}
+
+/// numbered user heading인지 확인한다.
+fn is_numbered_user_heading(line: &str) -> bool {
+    line.starts_with("### ") && line.contains(". User")
+}
+
+/// numbered chat heading인지 확인한다.
+fn is_numbered_chat_heading(line: &str) -> bool {
+    line.starts_with("### ")
+        && line.get(4..).is_some_and(|tail| {
+            let mut seen_digit = false;
+            for character in tail.chars() {
+                if character.is_ascii_digit() {
+                    seen_digit = true;
+                    continue;
+                }
+                return seen_digit && character == '.';
+            }
+            false
+        })
+}
+
+/// preview 텍스트를 HTML tag 제거, whitespace collapse, 120자 제한으로 정리한다.
+fn clean_chat_preview(content: &str) -> Option<String> {
+    let mut text = String::new();
+    let mut in_tag = false;
+    let mut previous_space = false;
+    for character in content.chars() {
+        if character == '<' {
+            in_tag = true;
+            continue;
+        }
+        if in_tag {
+            if character == '>' {
+                in_tag = false;
+            }
+            continue;
+        }
+        if character.is_whitespace() {
+            if !previous_space {
+                text.push(' ');
+                previous_space = true;
+            }
+            continue;
+        }
+        previous_space = false;
+        text.push(character);
+    }
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(truncate_preview(trimmed, 120))
+}
+
+/// 저장 summary 텍스트를 whitespace collapse와 160자 제한으로 정리한다.
+fn clean_chat_summary(content: &str) -> Option<String> {
+    let mut text = String::new();
+    let mut previous_space = false;
+    for character in content.chars() {
+        if character.is_whitespace() {
+            if !previous_space {
+                text.push(' ');
+                previous_space = true;
+            }
+            continue;
+        }
+        previous_space = false;
+        text.push(character);
+    }
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(truncate_chat_summary(trimmed))
+}
+
+/// title을 50자 기준으로 자른다.
+fn truncate_chat_title(value: &str) -> String {
+    let mut output = String::new();
+    for (index, character) in value.chars().enumerate() {
+        if index >= 50 {
+            output.push_str("...");
+            return output;
+        }
+        output.push(character);
+    }
+    output
+}
+
+/// summary를 기존 저장 계약처럼 160자 초과 시 157자와 ellipsis로 자른다.
+fn truncate_chat_summary(value: &str) -> String {
+    if value.chars().count() <= 160 {
+        return value.to_owned();
+    }
+    let mut output = String::new();
+    for (index, character) in value.chars().enumerate() {
+        if index >= 157 {
+            output.push_str("...");
+            return output;
+        }
+        output.push(character);
+    }
+    output
+}
+
+/// preview를 max char 기준으로 자르고 ellipsis를 붙인다.
+fn truncate_preview(value: &str, max_chars: usize) -> String {
+    let mut output = String::new();
+    for (index, character) in value.chars().enumerate() {
+        if index >= max_chars {
+            output.push_str("...");
+            return output;
+        }
+        output.push(character);
+    }
+    output
+}
+
+/// chat meta plan을 JSON 문자열로 직렬화한다.
+fn serialize_chat_meta_plan_json(plan: &ChatMetaPlan) -> String {
+    let mut object = JsonMap::<String, JsonValue>::new();
+    object.insert("title".to_owned(), JsonValue::String(plan.title.clone()));
+    object.insert(
+        "created".to_owned(),
+        JsonValue::String(plan.created.clone()),
+    );
+    if let Some(updated) = &plan.updated {
+        object.insert("updated".to_owned(), JsonValue::String(updated.clone()));
+    }
+    object.insert(
+        "messageCount".to_owned(),
+        JsonValue::Number(JsonNumber::from(plan.message_count)),
+    );
+    if let Some(preview) = &plan.preview {
+        object.insert("preview".to_owned(), JsonValue::String(preview.clone()));
+    }
+    if let Some(provider) = &plan.provider {
+        object.insert("provider".to_owned(), JsonValue::String(provider.clone()));
+    }
+    if let Some(model) = &plan.model {
+        object.insert("model".to_owned(), JsonValue::String(model.clone()));
+    }
+    JsonValue::Object(object).to_string()
+}
+
+/// chat save metadata plan을 JSON 문자열로 직렬화한다.
+fn serialize_chat_save_metadata_plan_json(plan: &ChatSaveMetadataPlan) -> String {
+    let mut object = JsonMap::<String, JsonValue>::new();
+    object.insert("title".to_owned(), JsonValue::String(plan.title.clone()));
+    object.insert(
+        "created".to_owned(),
+        JsonValue::String(plan.created.clone()),
+    );
+    object.insert(
+        "sourceCount".to_owned(),
+        JsonValue::Number(JsonNumber::from(plan.source_count)),
+    );
+    if let Some(provider) = &plan.provider {
+        object.insert("provider".to_owned(), JsonValue::String(provider.clone()));
+    }
+    if let Some(model) = &plan.model {
+        object.insert("model".to_owned(), JsonValue::String(model.clone()));
+    }
+    if let Some(summary) = &plan.summary {
+        object.insert("summary".to_owned(), JsonValue::String(summary.clone()));
+    }
+    JsonValue::Object(object).to_string()
+}
+
+/// context budget append plan을 JSON 문자열로 직렬화한다.
+fn serialize_context_budget_append_plan_json(plan: &ContextBudgetAppendPlan) -> String {
+    format!(
+        "{{\"text\":\"{}\",\"remainingChars\":{},\"complete\":{},\"appended\":{}}}",
+        escape_json_string(&plan.text),
+        plan.remaining_chars,
+        plan.complete,
+        plan.appended,
+    )
+}
+
+/// chat context mention plan을 JSON 문자열로 직렬화한다.
+fn serialize_chat_context_mention_plan_json(plan: &ChatContextMentionPlan) -> String {
+    format!(
+        "{{\"fileIndices\":{},\"folderIndices\":{},\"tagIndices\":{},\"serverIndices\":{},\"useAutoSearch\":{},\"autoSearchReason\":\"{}\"}}",
+        serialize_usize_array_json(&plan.file_indices),
+        serialize_usize_array_json(&plan.folder_indices),
+        serialize_usize_array_json(&plan.tag_indices),
+        serialize_usize_array_json(&plan.server_indices),
+        plan.use_auto_search,
+        plan.auto_search_reason,
+    )
+}
+
+/// chat message open marker 위치.
+struct ChatMessageOpenMarker {
+    /// marker 시작 byte offset.
+    start: usize,
+    /// marker 문자열.
+    open_marker: &'static str,
+}
+
+/// chat message close marker 위치.
+struct ChatMessageCloseMarker {
+    /// close marker 시작 byte offset.
+    start: usize,
+    /// close marker 끝 byte offset.
+    end: usize,
+}
+
+/// 다음 chat message open marker를 찾는다.
+fn find_next_chat_message_marker(body: &str, offset: usize) -> Option<ChatMessageOpenMarker> {
+    const OPEN_MARKERS: [&str; 2] = [
+        "<!-- superpower-inside-message",
+        "<!-- super-obsidian-message",
+    ];
+    OPEN_MARKERS
+        .iter()
+        .filter_map(|marker| {
+            body.get(offset..)
+                .and_then(|tail| tail.find(marker))
+                .map(|relative| ChatMessageOpenMarker {
+                    start: offset.saturating_add(relative),
+                    open_marker: marker,
+                })
+        })
+        .min_by_key(|marker| marker.start)
+}
+
+/// 다음 chat message close marker를 찾는다.
+fn find_next_chat_message_close(body: &str, offset: usize) -> Option<ChatMessageCloseMarker> {
+    const CLOSE_MARKERS: [&str; 2] = [
+        "<!-- /superpower-inside-message -->",
+        "<!-- /super-obsidian-message -->",
+    ];
+    CLOSE_MARKERS
+        .iter()
+        .filter_map(|marker| {
+            body.get(offset..)
+                .and_then(|tail| tail.find(marker))
+                .map(|relative| {
+                    let start = offset.saturating_add(relative);
+                    ChatMessageCloseMarker {
+                        start,
+                        end: start.saturating_add(marker.len()),
+                    }
+                })
+        })
+        .min_by_key(|marker| marker.start)
+}
+
+/// 단일 chat message meta/block을 message JSON object로 변환한다.
+fn parse_chat_message_plan(
+    meta_raw: &str,
+    block: &str,
+    now_timestamp: f64,
+    now_iso: &str,
+    decode_failure_label: &str,
+) -> Option<JsonValue> {
+    let meta = serde_json::from_str::<JsonValue>(meta_raw.trim()).ok()?;
+    let object = meta.as_object()?;
+    let id = object.get("id")?.as_str()?.trim();
+    let role = object.get("role")?.as_str()?.trim();
+    if id.is_empty() || !is_chat_role(role) {
+        return None;
+    }
+
+    let content =
+        extract_chat_named_block(block, "content", decode_failure_label).unwrap_or_default();
+    let reasoning = extract_chat_named_block(block, "reasoning", decode_failure_label);
+    let error_block = extract_chat_named_block(block, "error", decode_failure_label);
+    let final_content = if content.trim().is_empty() {
+        reasoning.clone().unwrap_or_default()
+    } else {
+        content
+    };
+
+    let mut message = JsonMap::<String, JsonValue>::new();
+    message.insert("id".to_owned(), JsonValue::String(id.to_owned()));
+    copy_optional_chat_u64(object, &mut message, "schemaVersion");
+    message.insert("role".to_owned(), JsonValue::String(role.to_owned()));
+    message.insert("content".to_owned(), JsonValue::String(final_content));
+    message.insert(
+        "timestamp".to_owned(),
+        finite_json_number_value(
+            object
+                .get("timestamp")
+                .and_then(JsonValue::as_f64)
+                .filter(|value| value.is_finite())
+                .unwrap_or(now_timestamp),
+        )?,
+    );
+    let created_at = object
+        .get("createdAt")
+        .and_then(JsonValue::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(now_iso);
+    let updated_at = object
+        .get("updatedAt")
+        .and_then(JsonValue::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(created_at);
+    message.insert(
+        "createdAt".to_owned(),
+        JsonValue::String(created_at.to_owned()),
+    );
+    message.insert(
+        "updatedAt".to_owned(),
+        JsonValue::String(updated_at.to_owned()),
+    );
+    message.insert(
+        "status".to_owned(),
+        JsonValue::String(
+            object
+                .get("status")
+                .and_then(JsonValue::as_str)
+                .filter(|value| is_chat_status(value))
+                .unwrap_or("complete")
+                .to_owned(),
+        ),
+    );
+
+    copy_optional_chat_string(object, &mut message, "providerKey");
+    copy_optional_chat_string(object, &mut message, "providerLabel");
+    copy_optional_chat_string(object, &mut message, "model");
+    copy_optional_chat_string(object, &mut message, "branchOf");
+    copy_optional_chat_string(object, &mut message, "branchRoot");
+    copy_optional_chat_string(object, &mut message, "variantOf");
+    copy_optional_chat_string(object, &mut message, "stopReason");
+    copy_optional_chat_string(object, &mut message, "indexedReviewNotice");
+    copy_optional_chat_value(object, &mut message, "toolCalls");
+    copy_optional_chat_value(object, &mut message, "citations");
+    copy_optional_chat_value(object, &mut message, "sourceWarnings");
+    copy_optional_chat_value(object, &mut message, "contextAttachments");
+    copy_optional_chat_value(object, &mut message, "assistantQuestion");
+    copy_optional_chat_value(object, &mut message, "providerCapability");
+    copy_optional_chat_string(object, &mut message, "turnStage");
+    copy_optional_chat_u64(object, &mut message, "toolRound");
+    copy_optional_chat_value(object, &mut message, "toolRoundLogs");
+    copy_optional_chat_value(object, &mut message, "contextBudgetSnapshot");
+    copy_optional_chat_value(object, &mut message, "dataBoundarySnapshot");
+    copy_optional_chat_diagnostics(object, &mut message);
+    copy_optional_chat_string(object, &mut message, "errorKind");
+    copy_optional_chat_string(object, &mut message, "errorRetryAt");
+    copy_optional_chat_value(object, &mut message, "actionHistory");
+
+    let error_message = object
+        .get("errorMessage")
+        .and_then(JsonValue::as_str)
+        .map(ToOwned::to_owned)
+        .or(error_block);
+    if let Some(error_message) = error_message.filter(|value| !value.trim().is_empty()) {
+        message.insert("errorMessage".to_owned(), JsonValue::String(error_message));
+    }
+    if let Some(reasoning) = reasoning.filter(|value| !value.is_empty()) {
+        message.insert("reasoning".to_owned(), JsonValue::String(reasoning));
+    }
+
+    Some(JsonValue::Object(message))
+}
+
+/// 새 진단 메타의 손상 때문에 기존 답변까지 버리지 않습니다.
+fn copy_optional_chat_diagnostics(
+    source: &JsonMap<String, JsonValue>,
+    target: &mut JsonMap<String, JsonValue>,
+) {
+    if let Some(snapshot) = source
+        .get("usageSnapshot")
+        .and_then(turn_usage::validated_snapshot)
+    {
+        target.insert("usageSnapshot".to_owned(), snapshot);
+    }
+    if let Some(inventory) = source
+        .get("indexedMatchInventory")
+        .filter(|value| valid_chat_match_inventory(value))
+    {
+        target.insert("indexedMatchInventory".to_owned(), inventory.clone());
+    }
+    if let Some(diagnostics) = source
+        .get("indexedReviewDiagnostics")
+        .and_then(validated_indexed_review_diagnostics)
+    {
+        target.insert("indexedReviewDiagnostics".to_owned(), diagnostics);
+    }
+}
+
+/// 검수 진단에는 정해진 단계의 비용과 집계만 남겨 원문 필드가 섞이지 않게 합니다.
+fn validated_indexed_review_diagnostics(value: &JsonValue) -> Option<JsonValue> {
+    let mut phases = JsonMap::new();
+    for phase in [
+        "inventory",
+        "search",
+        "map",
+        "screen",
+        "extract",
+        "reduce",
+        "answer",
+    ] {
+        let raw = value.get("phases")?.get(phase)?;
+        let mut snapshot = turn_usage::validated_snapshot(raw)?.as_object()?.clone();
+        let duration = raw.get("durationMs")?.as_f64()?;
+        if !duration.is_finite() || duration < 0.0 {
+            return None;
+        }
+        snapshot.insert("durationMs".to_owned(), finite_json_number_value(duration)?);
+        phases.insert(phase.to_owned(), JsonValue::Object(snapshot));
+    }
+    let mut counts = JsonMap::new();
+    for key in [
+        "candidateSegments",
+        "screenAcceptedSegments",
+        "extractedSegments",
+        "screenRetries",
+        "extractRetries",
+        "splitBatches",
+        "reduceRequests",
+        "cacheHits",
+    ] {
+        let count = value.get("counts")?.get(key)?.as_u64()?;
+        if count > 9_007_199_254_740_991 {
+            return None;
+        }
+        counts.insert(key.to_owned(), JsonValue::from(count));
+    }
+    let mut diagnostics = JsonMap::new();
+    diagnostics.insert("phases".to_owned(), JsonValue::Object(phases));
+    diagnostics.insert("counts".to_owned(), JsonValue::Object(counts));
+    if let Some(level @ ("detail" | "warning")) =
+        value.get("noticeLevel").and_then(JsonValue::as_str)
+    {
+        diagnostics.insert("noticeLevel".to_owned(), JsonValue::from(level));
+    }
+    if let Some(outcome) = validated_review_outcome(value.get("outcome")) {
+        diagnostics.insert("outcome".to_owned(), JsonValue::from(outcome));
+    }
+    // 선택 필드가 손상되면 추적 진단만 빠지고 답변 메타데이터는 유지합니다.
+    if let Some(search) = value
+        .get("search")
+        .and_then(validated_indexed_review_search)
+    {
+        diagnostics.insert("search".to_owned(), search);
+    }
+    Some(JsonValue::Object(diagnostics))
+}
+
+/// 안전 정수 범위의 JSON 숫자만 통과시킵니다.
+fn bounded_json_count(value: Option<&JsonValue>) -> Option<u64> {
+    let number = value?.as_u64()?;
+    (number <= 9_007_199_254_740_991).then_some(number)
+}
+
+/// 저장된 검색 단계 진단이 후보 수·탈락 사유 계약을 충족하는지 확인합니다.
+fn validated_indexed_review_search(value: &JsonValue) -> Option<JsonValue> {
+    const MAX_UNMATCHED_TERMS: usize = 64;
+    let dropped = value.get("droppedDocuments")?;
+    let unmatched = value.get("unmatchedTerms")?.as_array()?;
+    if unmatched.len() > MAX_UNMATCHED_TERMS {
+        return None;
+    }
+    let mut terms = Vec::with_capacity(unmatched.len());
+    for term in unmatched {
+        terms.push(JsonValue::String(term.as_str()?.to_owned()));
+    }
+    let zero_hit = match value.get("zeroHitReason") {
+        None | Some(JsonValue::Null) => JsonValue::Null,
+        Some(JsonValue::String(text)) => JsonValue::String(text.clone()),
+        Some(_) => return None,
+    };
+    let truncated = value.get("truncated")?.as_bool()?;
+    Some(serde_json::json!({
+        "candidateDepth": bounded_json_count(value.get("candidateDepth"))?,
+        "candidateDocuments": bounded_json_count(value.get("candidateDocuments"))?,
+        "candidateChunks": bounded_json_count(value.get("candidateChunks"))?,
+        "selectedDocuments": bounded_json_count(value.get("selectedDocuments"))?,
+        "selectedChunks": bounded_json_count(value.get("selectedChunks"))?,
+        "truncated": truncated,
+        "droppedDocuments": {
+            "budget": bounded_json_count(dropped.get("budget"))?,
+            "belowThreshold": bounded_json_count(dropped.get("belowThreshold"))?,
+            "filtered": bounded_json_count(dropped.get("filtered"))?,
+        },
+        "unmatchedTerms": terms,
+        "missingCandidatePaths": bounded_json_count(value.get("missingCandidatePaths"))?,
+        "zeroHitReason": zero_hit,
+    }))
+}
+
+/// 저장된 리뷰 결과 종류가 화면에 표시 가능한 값인지 확인합니다.
+fn validated_review_outcome(value: Option<&JsonValue>) -> Option<&'static str> {
+    let outcome = value?.as_str()?;
+    [
+        "answered",
+        "evidence-only",
+        "no-evidence",
+        "engine-unavailable",
+        "indexing",
+    ]
+    .into_iter()
+    .find(|candidate| *candidate == outcome)
+}
+
+/// 저장된 일치 집계는 검색 단서이며 검증된 인용으로 승격하지 않습니다.
+fn valid_chat_match_inventory(value: &JsonValue) -> bool {
+    let count = |value: &JsonValue| {
+        value
+            .as_u64()
+            .is_some_and(|number| number <= 9_007_199_254_740_991)
+    };
+    value.as_array().is_some_and(|matches| {
+        matches.iter().all(|entry| {
+            entry.get("query").is_some_and(JsonValue::is_string)
+                && ["totalDocuments", "totalChunks", "totalOccurrences"]
+                    .iter()
+                    .all(|key| entry.get(key).is_some_and(count))
+                && entry
+                    .get("documents")
+                    .and_then(JsonValue::as_array)
+                    .is_some_and(|documents| {
+                        u64::try_from(documents.len()).is_ok_and(|length| {
+                            length <= entry["totalDocuments"].as_u64().unwrap_or(0)
+                        }) && documents.iter().all(|document| {
+                            document.get("sourcePath").is_some_and(JsonValue::is_string)
+                                && document.get("occurrences").is_some_and(count)
+                        })
+                    })
+        })
+    })
+}
+
+/// chat role 값이 런타임에서 허용되는 role인지 확인한다.
+fn is_chat_role(role: &str) -> bool {
+    matches!(role, "system" | "user" | "assistant" | "tool")
+}
+
+/// chat message status가 런타임 union에 포함되는지 확인한다.
+fn is_chat_status(status: &str) -> bool {
+    matches!(status, "pending" | "streaming" | "complete" | "error")
+}
+
+/// finite f64를 JSON number로 변환한다.
+fn finite_json_number_value(value: f64) -> Option<JsonValue> {
+    JsonNumber::from_f64(value).map(JsonValue::Number)
+}
+
+/// optional string meta field를 message object로 복사한다.
+fn copy_optional_chat_string(
+    source: &JsonMap<String, JsonValue>,
+    target: &mut JsonMap<String, JsonValue>,
+    key: &str,
+) {
+    let Some(value) = source
+        .get(key)
+        .and_then(JsonValue::as_str)
+        .filter(|value| !value.trim().is_empty())
+    else {
+        return;
+    };
+    target.insert(key.to_owned(), JsonValue::String(value.to_owned()));
+}
+
+/// optional JSON meta field를 message object로 복사한다.
+fn copy_optional_chat_value(
+    source: &JsonMap<String, JsonValue>,
+    target: &mut JsonMap<String, JsonValue>,
+    key: &str,
+) {
+    let Some(value) = source.get(key) else {
+        return;
+    };
+    if value.is_null() {
+        return;
+    }
+    target.insert(key.to_owned(), value.clone());
+}
+
+/// optional integer meta field를 message object로 복사한다.
+fn copy_optional_chat_u64(
+    source: &JsonMap<String, JsonValue>,
+    target: &mut JsonMap<String, JsonValue>,
+    key: &str,
+) {
+    let Some(value) = source.get(key).and_then(JsonValue::as_u64) else {
+        return;
+    };
+    target.insert(key.to_owned(), JsonValue::Number(JsonNumber::from(value)));
+}
+
+/// named block comment에서 raw 또는 base64-decoded text를 추출한다.
+fn extract_chat_named_block(block: &str, name: &str, decode_failure_label: &str) -> Option<String> {
+    let marker = find_next_chat_named_block_start(block, name)?;
+    let attr_start = marker.start.saturating_add(marker.open_marker.len());
+    let tag_end_relative = block.get(attr_start..)?.find("-->")?;
+    let tag_end = attr_start.saturating_add(tag_end_relative);
+    let content_start = tag_end.saturating_add("-->".len());
+    let close_marker = format!("<!-- {}-{name}-end -->", marker.prefix);
+    let content_end_relative = block.get(content_start..)?.find(&close_marker)?;
+    let content_end = content_start.saturating_add(content_end_relative);
+    let attrs = block.get(attr_start..tag_end).unwrap_or_default();
+    let raw = block
+        .get(content_start..content_end)
+        .unwrap_or_default()
+        .trim();
+    if attrs.contains("encoding=\"base64\"") {
+        return Some(decode_base64_utf8(raw).unwrap_or_else(|| decode_failure_label.to_owned()));
+    }
+    Some(raw.to_owned())
+}
+
+/// named block start marker 위치.
+struct ChatNamedBlockStart {
+    /// marker 시작 byte offset.
+    start: usize,
+    /// marker prefix.
+    prefix: &'static str,
+    /// open marker 문자열.
+    open_marker: String,
+}
+
+/// base64 decoder token.
+#[derive(Clone, Copy)]
+enum Base64Token {
+    /// 6-bit sextet 값.
+    Value(u8),
+    /// `=` padding.
+    Padding,
+}
+
+/// 다음 named block start marker를 찾는다.
+fn find_next_chat_named_block_start(block: &str, name: &str) -> Option<ChatNamedBlockStart> {
+    const PREFIXES: [&str; 2] = ["superpower-inside", "super-obsidian"];
+    PREFIXES
+        .iter()
+        .filter_map(|prefix| {
+            let open_marker = format!("<!-- {prefix}-{name}-start");
+            block.find(&open_marker).map(|start| ChatNamedBlockStart {
+                start,
+                prefix,
+                open_marker,
+            })
+        })
+        .min_by_key(|marker| marker.start)
+}
+
+/// base64 UTF-8 text block을 decode한다.
+fn decode_base64_utf8(value: &str) -> Option<String> {
+    String::from_utf8(decode_base64_bytes(value)?).ok()
+}
+
+/// base64 문자열을 bytes로 decode한다.
+fn decode_base64_bytes(value: &str) -> Option<Vec<u8>> {
+    let sextets = value
+        .bytes()
+        .filter(|byte| !byte.is_ascii_whitespace())
+        .map(decode_base64_sextet)
+        .collect::<Option<Vec<_>>>()?;
+    let (chunks, remainder) = sextets.as_chunks::<4>();
+    if !remainder.is_empty() {
+        return None;
+    }
+    let mut bytes = Vec::<u8>::with_capacity(chunks.len().saturating_mul(3));
+    let mut seen_padding = false;
+    for [first, second, third, fourth] in chunks {
+        let (Base64Token::Value(first), Base64Token::Value(second)) = (first, second) else {
+            return None;
+        };
+        if seen_padding
+            && (matches!(third, Base64Token::Value(_)) || matches!(fourth, Base64Token::Value(_)))
+        {
+            return None;
+        }
+        let first_byte = (u32::from(*first) << 2) | (u32::from(*second) >> 4);
+        bytes.push(u8::try_from(first_byte).ok()?);
+
+        match (third, fourth) {
+            (Base64Token::Value(third), Base64Token::Value(fourth)) => {
+                let second_byte = ((u32::from(*second) & 0x0f) << 4) | (u32::from(*third) >> 2);
+                let third_byte = ((u32::from(*third) & 0x03) << 6) | u32::from(*fourth);
+                bytes.push(u8::try_from(second_byte).ok()?);
+                bytes.push(u8::try_from(third_byte).ok()?);
+            }
+            (Base64Token::Value(third), Base64Token::Padding) => {
+                let second_byte = ((u32::from(*second) & 0x0f) << 4) | (u32::from(*third) >> 2);
+                bytes.push(u8::try_from(second_byte).ok()?);
+                seen_padding = true;
+            }
+            (Base64Token::Padding, Base64Token::Padding) => {
+                seen_padding = true;
+            }
+            (Base64Token::Padding, Base64Token::Value(_)) => return None,
+        }
+    }
+    Some(bytes)
+}
+
+/// base64 character를 sextet 값으로 변환한다.
+const fn decode_base64_sextet(byte: u8) -> Option<Base64Token> {
+    match byte {
+        b'A'..=b'Z' => Some(Base64Token::Value(byte - b'A')),
+        b'a'..=b'z' => Some(Base64Token::Value(byte - b'a' + 26)),
+        b'0'..=b'9' => Some(Base64Token::Value(byte - b'0' + 52)),
+        b'+' => Some(Base64Token::Value(62)),
+        b'/' => Some(Base64Token::Value(63)),
+        b'=' => Some(Base64Token::Padding),
+        _ => None,
+    }
+}
+
+/// resolved reference file path에서 source와 중복을 제외한 index를 고른다.
+fn plan_reference_file_indices(source_path: &str, file_paths: &[String]) -> Vec<usize> {
+    let mut seen = BTreeSet::<&str>::new();
+    let mut selected = Vec::<usize>::new();
+    for (index, file_path) in file_paths.iter().enumerate() {
+        if file_path == source_path {
+            continue;
+        }
+        if seen.insert(file_path.as_str()) {
+            selected.push(index);
+        }
+    }
+    selected
+}
+
+/// basename fallback 후보에서 첫 번째 matching index를 고른다.
+fn plan_vault_link_fallback_index(
+    fallback_basename: &str,
+    markdown_basenames: &[String],
+) -> Option<usize> {
+    markdown_basenames
+        .iter()
+        .position(|basename| basename == fallback_basename)
+}
+
+/// folder mention file selection 결과다.
+struct FolderMentionFilePlan {
+    /// markdown file path snapshot에서 선택된 index 목록이다.
+    indices: Vec<usize>,
+    /// folder 내부 파일이 max selection 개수를 초과했는지 여부다.
+    partial: bool,
+    /// folder 내부 전체 markdown file 수다.
+    matched_count: usize,
+    /// machine-readable limit reason.
+    limit_reason: &'static str,
+}
+
+/// folder mention용 markdown file index와 초과 여부를 고른다.
+fn plan_folder_mention_file_indices(
+    folder_path: &str,
+    markdown_file_paths: &[String],
+    max_files: usize,
+) -> FolderMentionFilePlan {
+    let folder_prefix = format!("{folder_path}/");
+    let mut matched_count = 0_usize;
+    let mut indices = Vec::<usize>::new();
+
+    for (index, file_path) in markdown_file_paths.iter().enumerate() {
+        if !file_path.starts_with(&folder_prefix) {
+            continue;
+        }
+        matched_count += 1;
+        if indices.len() < max_files {
+            indices.push(index);
+        }
+    }
+
+    let partial = matched_count > indices.len();
+    FolderMentionFilePlan {
+        partial,
+        matched_count,
+        limit_reason: if partial { "max-files" } else { "complete" },
+        indices,
+    }
+}
+
+/// vault link target에서 직접/상대 path candidate를 만든다.
+fn create_vault_link_path_candidates(
+    source_path: &str,
+    raw_target: &str,
+    target: &str,
+) -> Vec<String> {
+    let source_folder = source_path.rsplit_once('/').map(|(folder, _)| folder);
+    let target_with_extension = ensure_markdown_extension(target);
+    let raw_target_with_extension = ensure_markdown_extension(raw_target);
+    let mut candidates = Vec::new();
+    push_unique_non_empty_string(&mut candidates, target.to_owned());
+    push_unique_non_empty_string(&mut candidates, target_with_extension);
+    if let Some(source_folder) = source_folder.filter(|folder| !folder.is_empty()) {
+        push_unique_non_empty_string(
+            &mut candidates,
+            normalize_vault_path(&format!("{source_folder}/{raw_target}")),
+        );
+        push_unique_non_empty_string(
+            &mut candidates,
+            normalize_vault_path(&format!("{source_folder}/{raw_target_with_extension}")),
+        );
+    }
+    candidates
+}
+
+/// Obsidian vault path의 `.`/`..` segment를 정규화한다.
+fn normalize_vault_path(path: &str) -> String {
+    let mut parts = Vec::<&str>::new();
+    for part in path.split('/') {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        if part == ".." {
+            parts.pop();
+            continue;
+        }
+        parts.push(part);
+    }
+    parts.join("/")
+}
+
+/// path에 Markdown 확장자가 없으면 `.md`를 붙인다.
+fn ensure_markdown_extension(path: &str) -> String {
+    if has_markdown_extension(path) {
+        path.to_owned()
+    } else {
+        format!("{path}.md")
+    }
+}
+
+/// path basename의 Markdown 확장자를 제거한다.
+fn strip_markdown_extension(path: &str) -> &str {
+    if has_markdown_extension(path) {
+        path.rsplit_once('.')
+            .map_or(path, |(stem, _extension)| stem)
+    } else {
+        path
+    }
+}
+
+/// path가 Markdown 확장자를 갖는지 case-insensitive로 확인한다.
+fn has_markdown_extension(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
+}
+
+/// file extension 문자열을 기존 UI 계약에 맞게 정규화한다.
+fn normalize_file_extension(extension: &str) -> String {
+    let trimmed = extension.trim();
+    trimmed.strip_prefix('.').unwrap_or(trimmed).to_lowercase()
+}
+
+/// file path basename에서 확장자를 추출한다.
+fn get_path_extension(file_path: &str) -> &str {
+    let file_name = file_path.rsplit('/').next().unwrap_or(file_path);
+    if !file_name.contains('.')
+        || (file_name.starts_with('.')
+            && !file_name.get(1..).is_some_and(|tail| tail.contains('.')))
+    {
+        return "";
+    }
+    file_name
+        .rsplit_once('.')
+        .map_or("", |(_stem, extension)| extension)
+}
+
+/// search 후보 판정에서 content read가 필요한 unknown text 후보 index를 계산한다.
+fn plan_rag_file_content_probe_indices(
+    files: &[RagFileEligibilityInput],
+    exclude_paths: &[String],
+    exclude_exts: &[String],
+) -> Vec<usize> {
+    let excluded_extensions = normalized_extension_set(exclude_exts);
+    files
+        .iter()
+        .filter(|file| {
+            !is_rag_file_excluded_before_probe(file, exclude_paths, &excluded_extensions)
+                && matches!(
+                    classify_rag_file_without_probe(file),
+                    RagFileProbeDecision::NeedsProbe | RagFileProbeDecision::Indexable
+                )
+                && !is_extractable_source_extension(&rag_file_extension(file))
+        })
+        .map(|file| file.index)
+        .collect()
+}
+
+/// 본문 판정 이전의 명시적 색인 계획입니다. 후보를 검증 완료로 해석하지 않습니다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_rag_indexing_manifest_json(
+    files_json: &str,
+    exclude_paths_json: &str,
+    exclude_exts_json: &str,
+) -> String {
+    let Some(files) = parse_rag_file_eligibility_inputs_json(files_json) else {
+        return "null".to_owned();
+    };
+    let Some(exclude_paths) = parse_string_array_json(exclude_paths_json) else {
+        return "null".to_owned();
+    };
+    let Some(exclude_exts) = parse_string_array_json(exclude_exts_json) else {
+        return "null".to_owned();
+    };
+    let excluded = normalized_extension_set(&exclude_exts);
+    let mut candidates = Vec::new();
+    let mut policy_excluded = Vec::new();
+    let mut empty = Vec::new();
+    let mut failures = Vec::new();
+    for file in &files {
+        if is_rag_file_excluded_before_probe(file, &exclude_paths, &excluded)
+            || is_sensitive_rag_file(file)
+        {
+            policy_excluded.push(file.index);
+        } else if file.size == 0 {
+            empty.push(file.index);
+        } else {
+            match classify_rag_file_without_probe(file) {
+                RagFileProbeDecision::NotIndexable("too-large") => {
+                    failures.push(serde_json::json!({"index":file.index,"reason":"memory-budget"}));
+                }
+                RagFileProbeDecision::Indexable | RagFileProbeDecision::NeedsProbe => {
+                    candidates.push(file.index);
+                }
+                RagFileProbeDecision::NotIndexable(_) => policy_excluded.push(file.index),
+            }
+        }
+    }
+    serde_json::json!({"candidateIndices":candidates,"policyExcludedIndices":policy_excluded,"unsupportedIndices":[],"emptyIndices":empty,"failures":failures,"summaryInputs":[]}).to_string()
+}
+
+/// search 후보 file index와 summary 입력 row를 계산한다.
+fn plan_rag_file_indexability(
+    files: &[RagFileEligibilityInput],
+    exclude_paths: &[String],
+    exclude_exts: &[String],
+    text_probes: &[RagFileTextProbeInput],
+) -> RagFileIndexabilityPlan {
+    let excluded_extensions = normalized_extension_set(exclude_exts);
+    let probe_by_index = text_probes
+        .iter()
+        .map(|probe| (probe.index, probe))
+        .collect::<BTreeMap<_, _>>();
+    let mut plan = RagFileIndexabilityPlan::default();
+    for file in files {
+        if is_rag_file_excluded_before_probe(file, exclude_paths, &excluded_extensions) {
+            plan.policy_excluded_indices.push(file.index);
+            continue;
+        }
+        if is_sensitive_rag_file(file) {
+            plan.policy_excluded_indices.push(file.index);
+            plan.summary_inputs
+                .push(rag_file_type_input(file, false, Some("sensitive")));
+            continue;
+        }
+        let decision = classify_rag_file_without_probe(file);
+        let probe = probe_by_index.get(&file.index);
+        let reason = if file.frontmatter_unreadable {
+            Some(
+                probe
+                    .and_then(|probe| probe.reason.as_deref())
+                    .unwrap_or("frontmatter-unreadable"),
+            )
+        } else {
+            match decision {
+                RagFileProbeDecision::NotIndexable("empty") => {
+                    plan.empty_indices.push(file.index);
+                    plan.summary_inputs
+                        .push(rag_file_type_input(file, false, Some("empty")));
+                    continue;
+                }
+                RagFileProbeDecision::NotIndexable("too-large") => Some("memory-budget"),
+                RagFileProbeDecision::NotIndexable(reason) => Some(reason),
+                RagFileProbeDecision::Indexable | RagFileProbeDecision::NeedsProbe => match probe {
+                    Some(probe) if !probe.readable => {
+                        Some(probe.reason.as_deref().unwrap_or("read-failed"))
+                    }
+                    Some(probe)
+                        if !probe
+                            .text_valid
+                            .unwrap_or_else(|| is_probably_text_sample(&probe.sample)) =>
+                    {
+                        Some(probe.reason.as_deref().unwrap_or("ambiguous-encoding"))
+                    }
+                    None if decision == RagFileProbeDecision::NeedsProbe => {
+                        Some("probe-unavailable")
+                    }
+                    _ => None,
+                },
+            }
+        };
+        if let Some(reason) = reason {
+            if reason == "binary" {
+                plan.unsupported_indices.push(file.index);
+            } else {
+                plan.failures.push((file.index, reason.to_owned()));
+            }
+            // 실패를 확정 바이너리나 확장자 제외 추천으로 위장하지 않는다.
+            plan.summary_inputs.push(rag_file_type_input(
+                file,
+                false,
+                Some(if reason == "binary" {
+                    "binary"
+                } else if decision == RagFileProbeDecision::NotIndexable("too-large") {
+                    "too-large"
+                } else {
+                    "unreadable"
+                }),
+            ));
+        } else {
+            plan.candidate_indices.push(file.index);
+            plan.summary_inputs
+                .push(rag_file_type_input(file, true, None));
+        }
+    }
+    plan
+}
+
+/// search 후보 판정에서 file metadata만으로 결정할 수 있는 상태.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RagFileProbeDecision {
+    /// 바로 indexable로 판정한다.
+    Indexable,
+    /// content read probe가 필요하다.
+    NeedsProbe,
+    /// indexable이 아니며 summary reason을 가진다.
+    NotIndexable(&'static str),
+}
+
+/// content probe 이전에 path/ext 제외가 적용되는지 확인한다.
+fn is_rag_file_excluded_before_probe(
+    file: &RagFileEligibilityInput,
+    exclude_paths: &[String],
+    excluded_extensions: &BTreeSet<String>,
+) -> bool {
+    file.frontmatter_excluded
+        || is_vault_path_excluded(&file.file_path, exclude_paths.iter().map(String::as_str))
+        || excluded_extensions.contains(&rag_file_extension(file))
+}
+
+/// file metadata만으로 search indexability를 분류한다.
+fn classify_rag_file_without_probe(file: &RagFileEligibilityInput) -> RagFileProbeDecision {
+    if is_sensitive_rag_file(file) {
+        return RagFileProbeDecision::NotIndexable("sensitive");
+    }
+    if file.size == 0 {
+        return RagFileProbeDecision::NotIndexable("empty");
+    }
+    let extension = rag_file_extension(file);
+    if is_extractable_source_extension(&extension) {
+        return if file.size > MAX_RAG_EXTRACTABLE_SOURCE_BYTES {
+            RagFileProbeDecision::NotIndexable("too-large")
+        } else {
+            RagFileProbeDecision::Indexable
+        };
+    }
+    if file.size > MAX_RAG_UNKNOWN_TEXT_PROBE_BYTES {
+        return RagFileProbeDecision::NotIndexable("too-large");
+    }
+    // 기존 wire 확장자 판정을 유지하되 호스트는 알려진 평문도 반드시 byte probe한다.
+    if is_known_text_extension(&extension) || is_known_text_file_name(&file.file_name) {
+        return RagFileProbeDecision::Indexable;
+    }
+    RagFileProbeDecision::NeedsProbe
+}
+
+/// Formats that cannot become useful text through `Vault.cachedRead` stay out of search.
+/// 추출기 지원 확장자(`extractable`)와는 겹치지 않으며, 그 경계는 회귀 테스트가 고정합니다.
+const KNOWN_BINARY_EXTENSIONS: &[&str] = &[
+    "doc",
+    "xls",
+    "ppt",
+    "hwp",
+    "fig",
+    "sketch",
+    "xd",
+    "psd",
+    "ai",
+    "eps",
+    "zip",
+    "7z",
+    "rar",
+    "gz",
+    "tgz",
+    "bz2",
+    "xz",
+    "zst",
+    "tar",
+    "iso",
+    "dmg",
+    "pkg",
+    "deb",
+    "rpm",
+    "png",
+    "jpg",
+    "jpeg",
+    "gif",
+    "webp",
+    "bmp",
+    "tiff",
+    "tif",
+    "ico",
+    "heic",
+    "heif",
+    "avif",
+    "raw",
+    "cr2",
+    "nef",
+    "mp3",
+    "mp4",
+    "webm",
+    "mov",
+    "avi",
+    "mkv",
+    "wav",
+    "flac",
+    "ogg",
+    "m4a",
+    "aac",
+    "wma",
+    "wmv",
+    "flv",
+    "m4v",
+    "mpg",
+    "mpeg",
+    "3gp",
+    "woff",
+    "woff2",
+    "ttf",
+    "otf",
+    "eot",
+    "wasm",
+    "exe",
+    "dll",
+    "so",
+    "dylib",
+    "bin",
+    "dat",
+    "db",
+    "sqlite",
+    "sqlite3",
+    "parquet",
+    "avro",
+    "orc",
+    "feather",
+    "arrow",
+    "npy",
+    "npz",
+    "pkl",
+    "pickle",
+    "pt",
+    "pth",
+    "onnx",
+    "safetensors",
+    "gguf",
+    "class",
+    "jar",
+    "war",
+    "pyc",
+    "pyo",
+    "o",
+    "obj",
+    "a",
+    "lib",
+    "blend",
+    "fbx",
+    "glb",
+    "gltf",
+    "stl",
+    "dwg",
+    "dxf",
+    "swf",
+    "fla",
+];
+
+/// Formats that cannot become useful text through `Vault.cachedRead` stay out of search.
+fn is_known_binary_extension(extension: &str) -> bool {
+    KNOWN_BINARY_EXTENSIONS.contains(&extension)
+}
+
+/// summary plan에 넘길 file type input row를 만든다.
+fn rag_file_type_input(
+    file: &RagFileEligibilityInput,
+    indexable: bool,
+    recommendation_reason: Option<&str>,
+) -> RagFileTypeInput {
+    RagFileTypeInput {
+        file_path: file.file_path.clone(),
+        extension: Some(file.extension.clone()),
+        indexable,
+        recommendation_reason: recommendation_reason.map(ToOwned::to_owned),
+    }
+}
+
+/// exclude extension 목록을 정규화한다.
+fn normalized_extension_set(values: &[String]) -> BTreeSet<String> {
+    values
+        .iter()
+        .map(|value| normalize_file_extension(value))
+        .filter(|value| !value.is_empty())
+        .collect()
+}
+
+/// Obsidian extension 값이 비어 있으면 path에서 확장자를 추출한다.
+fn rag_file_extension(file: &RagFileEligibilityInput) -> String {
+    normalize_file_extension(if file.extension.trim().is_empty() {
+        get_path_extension(&file.file_path)
+    } else {
+        &file.extension
+    })
+}
+
+/// 민감 파일은 search 후보와 readable probe에서 제외한다.
+fn is_sensitive_rag_file(file: &RagFileEligibilityInput) -> bool {
+    let name = file.file_name.to_lowercase();
+    let extension = rag_file_extension(file);
+    name.starts_with(".env")
+        || matches!(
+            name.as_str(),
+            ".npmrc" | ".pypirc" | ".netrc" | "id_rsa" | "id_ed25519"
+        )
+        || name.starts_with("secrets.")
+        || name.starts_with("credentials.")
+        || matches!(extension.as_str(), "env" | "pem" | "key")
+}
+
+/// 메모장·vi로 바로 열리는 평문 텍스트 확장자 정본 목록이다.
+const KNOWN_TEXT_EXTENSIONS: &[&str] = &[
+    "md",
+    "txt",
+    "markdown",
+    "mdown",
+    "mkd",
+    "mkdn",
+    "mdx",
+    "rmd",
+    "qmd",
+    "text",
+    "org",
+    "rst",
+    "tex",
+    "bib",
+    "adoc",
+    "asciidoc",
+    "srt",
+    "vtt",
+    "ass",
+    "ssa",
+    "lrc",
+    "eml",
+    "ics",
+    "vcf",
+    "ts",
+    "tsx",
+    "js",
+    "jsx",
+    "mjs",
+    "cjs",
+    "vue",
+    "svelte",
+    "astro",
+    "json",
+    "jsonc",
+    "json5",
+    "jsonl",
+    "ndjson",
+    "hjson",
+    "css",
+    "scss",
+    "sass",
+    "less",
+    "styl",
+    "html",
+    "htm",
+    "xhtml",
+    "hbs",
+    "ejs",
+    "pug",
+    "jade",
+    "twig",
+    "liquid",
+    "njk",
+    "mustache",
+    "xml",
+    "svg",
+    "plist",
+    "xsd",
+    "xsl",
+    "xslt",
+    "dtd",
+    "wsdl",
+    "rss",
+    "atom",
+    "opml",
+    "canvas",
+    "excalidraw",
+    "ipynb",
+    "drawio",
+    "webmanifest",
+    "graphql",
+    "gql",
+    "proto",
+    "prisma",
+    "mermaid",
+    "mmd",
+    "puml",
+    "plantuml",
+    "dot",
+    "gv",
+    "kdl",
+    "ron",
+    "cue",
+    "dhall",
+    "hcl",
+    "tf",
+    "tfvars",
+    "bicep",
+    "py",
+    "pyi",
+    "java",
+    "go",
+    "rs",
+    "rb",
+    "erb",
+    "php",
+    "cs",
+    "fs",
+    "fsi",
+    "fsx",
+    "vb",
+    "cpp",
+    "cxx",
+    "cc",
+    "c",
+    "h",
+    "hpp",
+    "hxx",
+    "m",
+    "mm",
+    "swift",
+    "kt",
+    "kts",
+    "scala",
+    "sbt",
+    "groovy",
+    "gradle",
+    "clj",
+    "cljs",
+    "cljc",
+    "edn",
+    "ex",
+    "exs",
+    "erl",
+    "hrl",
+    "hs",
+    "lhs",
+    "ml",
+    "mli",
+    "r",
+    "jl",
+    "lua",
+    "pl",
+    "pm",
+    "tcl",
+    "awk",
+    "sed",
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "ps1",
+    "psm1",
+    "psd1",
+    "bat",
+    "cmd",
+    "vbs",
+    "sql",
+    "zig",
+    "nim",
+    "v",
+    "d",
+    "dart",
+    "sol",
+    "move",
+    "cairo",
+    "wgsl",
+    "glsl",
+    "hlsl",
+    "vert",
+    "frag",
+    "shader",
+    "asm",
+    "s",
+    "nix",
+    "cmake",
+    "mk",
+    "makefile",
+    "csv",
+    "tsv",
+    "yaml",
+    "yml",
+    "toml",
+    "ini",
+    "conf",
+    "config",
+    "cfg",
+    "cnf",
+    "properties",
+    "log",
+    "patch",
+    "diff",
+    "snapshot",
+    "lock",
+    "sum",
+    "mod",
+    "dockerfile",
+    "containerfile",
+    "gitignore",
+    "dockerignore",
+    "npmignore",
+    "eslintignore",
+    "prettierignore",
+    "editorconfig",
+    "gitattributes",
+    "gitmodules",
+    "mailmap",
+    "nvmrc",
+    "browserslistrc",
+    "prettierrc",
+    "eslintrc",
+    "babelrc",
+    "stylelintrc",
+    "flake8",
+    "pylintrc",
+    "tpl",
+    "template",
+    "example",
+    "sample",
+    "bak",
+    "kubeconfig",
+    "pid",
+    "sha256",
+    "sha512",
+    "md5",
+    "asc",
+    "fragment",
+];
+
+/// 확장자 기반으로 바로 평문 text file임을 판단한다.
+fn is_known_text_extension(extension: &str) -> bool {
+    KNOWN_TEXT_EXTENSIONS.contains(&extension)
+}
+
+/// 확실하게 지원되는 search 확장자(평문 텍스트 또는 전용 추출기 지원 문서)인지 확인한다.
+fn is_supported_rag_extension(extension: &str) -> bool {
+    let normalized = normalize_file_extension(extension);
+    is_known_text_extension(&normalized) || is_extractable_source_extension(&normalized)
+}
+
+/// 확장자가 없는 dotfile 이름 기반 text file 판정.
+fn is_known_text_file_name(file_name: &str) -> bool {
+    let normalized = file_name.to_lowercase();
+    let without_leading_dot = normalized.strip_prefix('.').unwrap_or(&normalized);
+    is_known_text_extension(&normalized) || is_known_text_extension(without_leading_dot)
+}
+
+/// unknown extension file의 text sample을 판정한다.
+fn is_probably_text_sample(sample: &str) -> bool {
+    if sample.is_empty() || !text_decode::valid_text(sample) {
+        return false;
+    }
+
+    let mut total_chars = 0usize;
+    let mut control_chars = 0usize;
+    for character in sample.chars() {
+        total_chars = total_chars.saturating_add(1);
+        let code = u32::from(character);
+        if code < 32 && code != 9 && code != 10 && code != 13 {
+            control_chars = control_chars.saturating_add(1);
+        }
+    }
+    total_chars > 0 && control_chars.saturating_mul(100) < total_chars.saturating_mul(2)
+}
+
+/// exclude recommendation으로 제안 가능한 확장자인지 확인한다.
+/// 확실하게 지원되는 확장자(평문 텍스트·전용 추출 문서)와 이미 자동 제외되는 바이너리 확장자는 제외 추천에서 뺀다.
+fn is_recommendable_exclude_extension(extension: &str) -> bool {
+    let normalized = normalize_file_extension(extension);
+    !normalized.is_empty()
+        && !is_protected_rag_document_extension(&normalized)
+        && !is_supported_rag_extension(&normalized)
+        && !is_known_binary_extension(&normalized)
+}
+
+/// 사용자가 확장자 제외로 반복 판정을 줄일 수 있는 reason code인지 확인한다.
+fn is_actionable_rag_exclude_reason(reason: &str) -> bool {
+    matches!(reason, "unreadable" | "too-large")
+}
+
+/// file type label을 만든다. `(none)`은 caller가 전달한 i18n label을 쓴다.
+fn file_type_label(extension: &str, no_extension_label: &str) -> String {
+    if extension == "(none)" {
+        no_extension_label.to_owned()
+    } else {
+        format!(".{extension}")
+    }
+}
+
+/// 빈 문자열을 제외하고 첫 등장 순서로 문자열을 추가한다.
+fn push_unique_non_empty_string(values: &mut Vec<String>, candidate: String) {
+    if candidate.is_empty() || values.iter().any(|value| value == &candidate) {
+        return;
+    }
+    values.push(candidate);
+}
+
+/// 채팅 입력에서 mention 후보를 추출한다.
+fn parse_mention_candidates(content: &str) -> Vec<MentionCandidate> {
+    let mut candidates = Vec::<MentionCandidate>::new();
+    let mut seen = Vec::<String>::new();
+    let text_without_brackets =
+        collect_bracket_mention_candidates(content, &mut candidates, &mut seen);
+    collect_word_mention_candidates(&text_without_brackets, &mut candidates, &mut seen);
+    candidates
+}
+
+/// bracket mention 후보를 추출하고, 해당 구간을 공백으로 치환한 텍스트를 반환한다.
+///
+/// `@[경로]`, `[[링크]]`, `![[임베드]]`는 모두 경로를 직접 지정하는 표기이므로
+/// 단어 mention보다 먼저, 문서 순서대로 수집한다.
+fn collect_bracket_mention_candidates(
+    content: &str,
+    candidates: &mut Vec<MentionCandidate>,
+    seen: &mut Vec<String>,
+) -> String {
+    let mut output = String::with_capacity(content.len());
+    let mut offset = 0_usize;
+
+    while offset < content.len() {
+        if let Some(span) = match_bracket_mention_span(content, offset) {
+            let name_start = span.name_start;
+            let name_end = span.name_end;
+            if let (Some(raw), Some(name)) = (
+                content.get(offset..span.end_index),
+                content.get(name_start..name_end),
+            ) {
+                let pushed = if span.is_link {
+                    let target = normalize_vault_link_target(name);
+                    !target.is_empty() && {
+                        push_mention_candidate(raw, &target, true, candidates, seen);
+                        true
+                    }
+                } else {
+                    push_mention_candidate(raw, name.trim(), false, candidates, seen);
+                    true
+                };
+                if pushed {
+                    output.push(' ');
+                    offset = span.end_index;
+                    continue;
+                }
+            }
+        }
+
+        let Some(character) = content.get(offset..).and_then(|tail| tail.chars().next()) else {
+            break;
+        };
+        output.push(character);
+        offset = offset.saturating_add(character.len_utf8());
+    }
+
+    output
+}
+
+/// bracket 표기 mention 구간.
+struct BracketMentionSpan {
+    /// 이름 시작 index.
+    name_start: usize,
+    /// 이름 종료 index.
+    name_end: usize,
+    /// 구간 종료 index(닫는 괄호 포함, exclusive).
+    end_index: usize,
+    /// `[[...]]`·`![[...]]` 링크 여부.
+    is_link: bool,
+}
+
+/// `offset`에서 시작하는 bracket 표기 mention 구간을 찾는다.
+fn match_bracket_mention_span(content: &str, offset: usize) -> Option<BracketMentionSpan> {
+    let tail = content.get(offset..)?;
+    if tail.starts_with("@[") {
+        let name_start = offset.saturating_add(2);
+        let close_offset = content.get(name_start..)?.find(']')?;
+        let name_end = name_start.saturating_add(close_offset);
+        return Some(BracketMentionSpan {
+            name_start,
+            name_end,
+            end_index: name_end.saturating_add(1),
+            is_link: false,
+        });
+    }
+    let (name_start, bracket_len) = if tail.starts_with("[[") {
+        (offset.saturating_add(2), 2)
+    } else if tail.starts_with("![[") {
+        (offset.saturating_add(3), 2)
+    } else {
+        return None;
+    };
+    let close_offset = content.get(name_start..)?.find("]]")?;
+    let name_end = name_start.saturating_add(close_offset);
+    Some(BracketMentionSpan {
+        name_start,
+        name_end,
+        end_index: name_end.saturating_add(bracket_len),
+        is_link: true,
+    })
+}
+
+/// word mention 후보를 추출한다.
+fn collect_word_mention_candidates(
+    content: &str,
+    candidates: &mut Vec<MentionCandidate>,
+    seen: &mut Vec<String>,
+) {
+    let mut offset = 0_usize;
+
+    while offset < content.len() {
+        let Some(character) = content.get(offset..).and_then(|tail| tail.chars().next()) else {
+            break;
+        };
+        if character != '@' {
+            offset = offset.saturating_add(character.len_utf8());
+            continue;
+        }
+
+        let raw_start = offset;
+        offset = offset.saturating_add(character.len_utf8());
+        let name_start = offset;
+        let is_tag = content
+            .get(raw_start..)
+            .is_some_and(|tail| tail.starts_with("@#"));
+
+        while offset < content.len() {
+            let Some(next) = content.get(offset..).and_then(|tail| tail.chars().next()) else {
+                break;
+            };
+            if next == '@'
+                || next.is_whitespace()
+                || (is_tag
+                    && offset > name_start
+                    && next.is_ascii_punctuation()
+                    && !matches!(next, '_' | '-' | '/'))
+            {
+                break;
+            }
+            offset = offset.saturating_add(next.len_utf8());
+        }
+
+        if offset == name_start {
+            continue;
+        }
+        if let (Some(raw), Some(name)) = (
+            content.get(raw_start..offset),
+            content.get(name_start..offset),
+        ) {
+            push_mention_candidate(raw, name.trim(), false, candidates, seen);
+        }
+    }
+}
+
+/// mention 후보를 기존 `TypeScript` dedupe 순서와 같게 추가한다.
+fn push_mention_candidate(
+    raw: &str,
+    name: &str,
+    link: bool,
+    candidates: &mut Vec<MentionCandidate>,
+    seen: &mut Vec<String>,
+) {
+    let tag = if raw.starts_with("@#") {
+        let Some(tag) = tag_mentions::normalize_tag(name) else {
+            return;
+        };
+        Some(tag)
+    } else {
+        None
+    };
+    let workspace = match raw.to_lowercase().as_str() {
+        "@current" => Some("current"),
+        "@tabs" => Some("tabs"),
+        _ => None,
+    };
+    let key = tag.as_ref().map_or_else(
+        || {
+            if link {
+                format!("link:{}", name.to_lowercase())
+            } else if workspace.is_some() {
+                format!("@{}", name.to_lowercase())
+            } else {
+                name.to_lowercase()
+            }
+        },
+        |tag| format!("tag:{tag}"),
+    );
+    if seen.iter().any(|item| item == &key) {
+        return;
+    }
+    seen.push(key);
+    candidates.push(MentionCandidate {
+        raw: raw.to_owned(),
+        name: name.to_owned(),
+        workspace,
+        tag,
+        link,
+    });
+}
+
+/// path가 제외 pattern 목록에 매칭되는지 확인한다.
+pub(crate) fn is_vault_path_excluded<'a>(
+    file_path: &str,
+    patterns: impl IntoIterator<Item = &'a str>,
+) -> bool {
+    let lower_path = normalize_exclude_path(file_path);
+    for pattern in patterns {
+        let normalized_pattern = normalize_exclude_path(pattern);
+        if normalized_pattern.is_empty() {
+            continue;
+        }
+
+        if let Some(segment_pattern) = normalized_pattern.strip_suffix("/**") {
+            if is_vault_path_excluded(&lower_path, [segment_pattern]) {
+                return true;
+            }
+            continue;
+        }
+
+        if let Some(segment_pattern) = normalized_pattern.strip_prefix("**/") {
+            if matches_path_segment(&lower_path, segment_pattern) {
+                return true;
+            }
+            continue;
+        }
+
+        if normalized_pattern.contains('*') {
+            if glob_matches_path(&lower_path, &normalized_pattern) {
+                return true;
+            }
+            continue;
+        }
+
+        if matches_path_segment(&lower_path, &normalized_pattern) {
+            return true;
+        }
+
+        if !normalized_pattern.contains('/')
+            && lower_path.ends_with(&format!(".{normalized_pattern}"))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// `TypeScript` exclude path normalization과 같은 규칙을 적용한다.
+pub(crate) fn normalize_exclude_path(path: &str) -> String {
+    let replaced = path.trim().replace('\\', "/");
+    replaced
+        .split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .collect::<Vec<_>>()
+        .join("/")
+        .to_lowercase()
+}
+
+/// file path가 pattern segment 또는 그 하위 path와 일치하는지 확인한다.
+fn matches_path_segment(file_path: &str, pattern: &str) -> bool {
+    if pattern.is_empty() {
+        return false;
+    }
+    file_path == pattern
+        || file_path.starts_with(&format!("{pattern}/"))
+        || file_path.ends_with(&format!("/{pattern}"))
+        || file_path.contains(&format!("/{pattern}/"))
+}
+
+/// glob-like pattern이 slash boundary 안에서 path와 매칭되는지 확인한다.
+fn glob_matches_path(file_path: &str, pattern: &str) -> bool {
+    let starts = slash_boundary_starts(file_path);
+    let ends = slash_boundary_ends(file_path);
+    for start in starts {
+        for end in ends.iter().copied().filter(|end| *end >= start) {
+            let Some(candidate) = file_path.get(start..end) else {
+                continue;
+            };
+            if wildcard_matches(pattern, candidate) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// glob match가 시작될 수 있는 slash boundary byte offset을 반환한다.
+fn slash_boundary_starts(path: &str) -> Vec<usize> {
+    let mut starts = vec![0_usize];
+    for (index, character) in path.char_indices() {
+        if character == '/' {
+            starts.push(index.saturating_add(1));
+        }
+    }
+    starts
+}
+
+/// glob match가 끝날 수 있는 slash boundary byte offset을 반환한다.
+fn slash_boundary_ends(path: &str) -> Vec<usize> {
+    let mut ends = vec![path.len()];
+    for (index, character) in path.char_indices() {
+        if character == '/' {
+            ends.push(index);
+        }
+    }
+    ends
+}
+
+/// `*`는 slash를 제외한 0개 이상의 문자와 매칭한다.
+fn wildcard_matches(pattern: &str, candidate: &str) -> bool {
+    wildcard_matches_chars(
+        &pattern.chars().collect::<Vec<_>>(),
+        &candidate.chars().collect::<Vec<_>>(),
+    )
+}
+
+/// 작은 glob pattern을 backtracking으로 매칭한다.
+fn wildcard_matches_chars(pattern: &[char], candidate: &[char]) -> bool {
+    let mut pattern_index = 0_usize;
+    let mut candidate_index = 0_usize;
+    let mut star_index = None::<usize>;
+    let mut star_candidate_index = 0_usize;
+
+    while candidate_index < candidate.len() {
+        if pattern.get(pattern_index) == candidate.get(candidate_index) {
+            pattern_index = pattern_index.saturating_add(1);
+            candidate_index = candidate_index.saturating_add(1);
+            continue;
+        }
+        if pattern.get(pattern_index) == Some(&'*') {
+            star_index = Some(pattern_index);
+            star_candidate_index = candidate_index;
+            pattern_index = pattern_index.saturating_add(1);
+            continue;
+        }
+        let Some(previous_star) = star_index else {
+            return false;
+        };
+        if candidate.get(star_candidate_index) == Some(&'/') {
+            return false;
+        }
+        pattern_index = previous_star.saturating_add(1);
+        star_candidate_index = star_candidate_index.saturating_add(1);
+        candidate_index = star_candidate_index;
+    }
+
+    pattern
+        .iter()
+        .skip(pattern_index)
+        .all(|character| *character == '*')
+}
+
+/// `[[...]]` target을 추출한다.
+fn extract_wiki_link_targets(content: &str, links: &mut Vec<String>) {
+    let mut offset = 0_usize;
+    while let Some(start) = content.get(offset..).and_then(|text| text.find("[[")) {
+        let target_start = offset.saturating_add(start).saturating_add(2);
+        let Some(end) = content.get(target_start..).and_then(|text| text.find("]]")) else {
+            break;
+        };
+        let target_end = target_start.saturating_add(end);
+        if let Some(raw) = content.get(target_start..target_end) {
+            push_normalized_vault_link(links, raw);
+        }
+        offset = target_end.saturating_add(2);
+    }
+}
+
+/// `[label](target)` target을 추출한다.
+fn extract_markdown_link_targets(content: &str, links: &mut Vec<String>) {
+    let mut offset = 0_usize;
+    while let Some(start) = content.get(offset..).and_then(|text| text.find('[')) {
+        let label_start = offset.saturating_add(start);
+        let label_end_start = label_start.saturating_add(1);
+        let Some(label_end_offset) = content
+            .get(label_end_start..)
+            .and_then(|text| text.find(']'))
+        else {
+            break;
+        };
+        let label_end = label_end_start.saturating_add(label_end_offset);
+        let open_paren = label_end.saturating_add(1);
+        if content.get(open_paren..open_paren.saturating_add(1)) != Some("(") {
+            offset = label_end.saturating_add(1);
+            continue;
+        }
+
+        let target_start = open_paren.saturating_add(1);
+        let Some(target_end_offset) = content.get(target_start..).and_then(|text| text.find(')'))
+        else {
+            break;
+        };
+        let target_end = target_start.saturating_add(target_end_offset);
+        if let Some(raw) = content.get(target_start..target_end) {
+            push_normalized_vault_link(links, raw);
+        }
+        offset = target_end.saturating_add(1);
+    }
+}
+
+/// link target을 정규화하고 중복 없이 추가한다.
+fn push_normalized_vault_link(links: &mut Vec<String>, raw: &str) {
+    let normalized = normalize_vault_link_target(raw);
+    if normalized.is_empty() || should_ignore_vault_link_target(&normalized) {
+        return;
+    }
+    let key = normalized.to_lowercase();
+    if links.iter().any(|link| link.to_lowercase() == key) {
+        return;
+    }
+    links.push(normalized);
+}
+
+/// alias, heading, block id를 제거하고 percent-encoded target을 decode한다.
+fn normalize_vault_link_target(raw: &str) -> String {
+    let without_alias = raw.split('|').next().unwrap_or_default();
+    let without_heading = without_alias.split('#').next().unwrap_or_default();
+    let without_block = without_heading.split('^').next().unwrap_or_default();
+    let trimmed = without_block.trim();
+    decode_uri_component(trimmed).unwrap_or_else(|| trimmed.to_owned())
+}
+
+/// `[[...]]`·`![[...]]` 표기를 벗겨낸 뒤 vault link target 규칙으로 정규화한다.
+fn normalize_vault_link_target_input(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let without_embed = trimmed.strip_prefix('!').unwrap_or(trimmed);
+    let unwrapped = without_embed
+        .strip_prefix("[[")
+        .and_then(|inner| inner.strip_suffix("]]"))
+        .unwrap_or(without_embed);
+    normalize_vault_link_target(unwrapped)
+}
+
+/// vault 내부 링크로 처리하지 않을 target인지 확인한다.
+fn should_ignore_vault_link_target(target: &str) -> bool {
+    target.is_empty()
+        || target.starts_with('#')
+        || target.starts_with("mailto:")
+        || has_uri_scheme(target)
+}
+
+/// `URI` scheme prefix가 있는지 확인한다.
+fn has_uri_scheme(target: &str) -> bool {
+    let mut chars = target.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !first.is_ascii_alphabetic() {
+        return false;
+    }
+    for character in chars {
+        if character == ':' {
+            return true;
+        }
+        if !character.is_ascii_alphanumeric() && !matches!(character, '+' | '.' | '-') {
+            return false;
+        }
+    }
+    false
+}
+
+/// `decodeURIComponent`와 같은 percent decoding을 시도한다.
+fn decode_uri_component(value: &str) -> Option<String> {
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::<u8>::with_capacity(bytes.len());
+    let mut index = 0_usize;
+    while index < bytes.len() {
+        if bytes.get(index).copied() != Some(b'%') {
+            decoded.push(*bytes.get(index)?);
+            index = index.saturating_add(1);
+            continue;
+        }
+        let high = *bytes.get(index.saturating_add(1))?;
+        let low = *bytes.get(index.saturating_add(2))?;
+        let byte = hex_value(high)?
+            .saturating_mul(16)
+            .saturating_add(hex_value(low)?);
+        decoded.push(byte);
+        index = index.saturating_add(3);
+    }
+    String::from_utf8(decoded).ok()
+}
+
+/// ASCII hex digit 값을 반환한다.
+const fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// heading marker를 제거한다.
+fn normalize_heading(line: &str) -> String {
+    line.trim_start_matches('#').trim().to_owned()
+}
+
+/// chunk line buffer에 line을 추가하고 joined text의 UTF-16 길이를 누적한다.
+fn push_chunk_line(current_lines: &mut Vec<String>, current_length: &mut usize, line: &str) {
+    if !current_lines.is_empty() {
+        *current_length = current_length.saturating_add(1);
+    }
+    *current_length = current_length.saturating_add(text_len(line));
+    current_lines.push(line.to_owned());
+}
+
+/// chunk line buffer를 교체하고 joined text의 UTF-16 길이를 다시 계산한다.
+fn set_chunk_lines(
+    current_lines: &mut Vec<String>,
+    current_length: &mut usize,
+    lines: Vec<String>,
+) {
+    *current_length = joined_line_text_len(&lines);
+    *current_lines = lines;
+}
+
+/// line 배열을 `\n`으로 join했을 때의 UTF-16 길이를 allocation 없이 계산한다.
+fn joined_line_text_len(lines: &[String]) -> usize {
+    lines
+        .iter()
+        .enumerate()
+        .fold(0_usize, |length, (index, line)| {
+            let newline = usize::from(index > 0);
+            length
+                .saturating_add(newline)
+                .saturating_add(text_len(line))
+        })
+}
+
+/// current lines를 chunk로 flush한다.
+fn flush_chunk(
+    chunks: &mut Vec<Chunk>,
+    current_lines: &mut Vec<String>,
+    current_heading: Option<&String>,
+    start_line: usize,
+    end_line: usize,
+) {
+    let start_line = start_line.saturating_add(
+        current_lines
+            .iter()
+            .take_while(|line| line.trim().is_empty())
+            .count(),
+    );
+    let text = current_lines.join("\n").trim().to_owned();
+    if !text.is_empty() {
+        chunks.push(Chunk {
+            text,
+            metadata: ChunkMetadata {
+                heading: current_heading.cloned(),
+                start_line,
+                end_line,
+            },
+        });
+    }
+    current_lines.clear();
+}
+
+/// 최종 chunk 크기 제한을 적용한다.
+fn finalize_chunks(chunks: Vec<Chunk>, max_chunk_size: usize) -> Vec<Chunk> {
+    enforce_chunk_size(chunks, max_chunk_size)
+}
+
+/// max size를 넘는 chunk를 hard split한다.
+fn enforce_chunk_size(chunks: Vec<Chunk>, max_chunk_size: usize) -> Vec<Chunk> {
+    let mut sized_chunks = Vec::new();
+    for chunk in chunks {
+        if text_len(&chunk.text) <= max_chunk_size {
+            sized_chunks.push(chunk);
+            continue;
+        }
+        for segment in
+            split_text_to_segments(&chunk.text, chunk.metadata.start_line, max_chunk_size)
+        {
+            let mut next_chunk = chunk.clone();
+            next_chunk.text = segment.text;
+            next_chunk.metadata.start_line = segment.start_line;
+            next_chunk.metadata.end_line = segment.end_line;
+            sized_chunks.push(next_chunk);
+        }
+    }
+    sized_chunks
+}
+
+/// 긴 text를 line 경계 우선으로 segment화한다.
+fn split_text_to_segments(
+    text: &str,
+    initial_line: usize,
+    max_chunk_size: usize,
+) -> Vec<TextSegment> {
+    let max_size = max_chunk_size.max(1);
+    let lines = text.split('\n').collect::<Vec<_>>();
+    let mut segments = Vec::new();
+    let mut current_lines = Vec::new();
+    let mut current_start_line = initial_line;
+    let mut current_length = 0_usize;
+
+    for (index, line) in lines.iter().copied().enumerate() {
+        let line_number = initial_line.saturating_add(index);
+        if text_len(line) > max_size {
+            flush_segment(
+                &mut segments,
+                &mut current_lines,
+                current_start_line,
+                line_number.saturating_sub(1),
+            );
+            for piece in split_line_to_pieces(line, max_size) {
+                let trimmed = piece.trim().to_owned();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                segments.push(TextSegment {
+                    text: trimmed,
+                    start_line: line_number,
+                    end_line: line_number,
+                });
+            }
+            current_start_line = line_number.saturating_add(1);
+            current_length = 0;
+            continue;
+        }
+
+        let line_length = text_len(line);
+        let next_length = if current_lines.is_empty() {
+            line_length
+        } else {
+            current_length.saturating_add(1).saturating_add(line_length)
+        };
+        if !current_lines.is_empty() && next_length > max_size {
+            flush_segment(
+                &mut segments,
+                &mut current_lines,
+                current_start_line,
+                line_number.saturating_sub(1),
+            );
+            current_start_line = line_number;
+            current_length = 0;
+        }
+
+        current_lines.push(line.to_owned());
+        current_length = if current_lines.len() == 1 {
+            line_length
+        } else {
+            current_length.saturating_add(1).saturating_add(line_length)
+        };
+    }
+
+    if !current_lines.is_empty() {
+        flush_segment(
+            &mut segments,
+            &mut current_lines,
+            current_start_line,
+            initial_line.saturating_add(lines.len()).saturating_sub(1),
+        );
+    }
+
+    segments
+}
+
+/// current segment를 flush한다.
+fn flush_segment(
+    segments: &mut Vec<TextSegment>,
+    current_lines: &mut Vec<String>,
+    current_start_line: usize,
+    end_line: usize,
+) {
+    let current_start_line = current_start_line.saturating_add(
+        current_lines
+            .iter()
+            .take_while(|line| line.trim().is_empty())
+            .count(),
+    );
+    let segment_text = current_lines.join("\n").trim().to_owned();
+    if !segment_text.is_empty() {
+        segments.push(TextSegment {
+            text: segment_text,
+            start_line: current_start_line,
+            end_line,
+        });
+    }
+    current_lines.clear();
+}
+
+/// line을 character count 기준으로 나눈다.
+fn split_line_to_pieces(line: &str, max_size: usize) -> Vec<String> {
+    let chars = line.chars().collect::<Vec<_>>();
+    let mut pieces = Vec::new();
+    let mut offset = 0_usize;
+    while offset < chars.len() {
+        let end = offset.saturating_add(max_size).min(chars.len());
+        pieces.push(chars.iter().skip(offset).take(end - offset).collect());
+        offset = end;
+    }
+    pieces
+}
+
+/// 기존 `TypeScript` `.length`와 같은 UTF-16 code unit 기준으로 길이를 계산한다.
+fn text_len(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// `usize`를 loss 없는 범위에서 `f64`로 변환한다.
+fn usize_to_f64(value: usize) -> Option<f64> {
+    u32::try_from(value).ok().map(f64::from)
+}
+
+/// 문자열 배열을 JSON 문자열로 serialize한다.
+fn serialize_string_array_json(values: &[String]) -> String {
+    let body = values
+        .iter()
+        .map(|value| format!("\"{}\"", escape_json_string(value)))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("[{body}]")
+}
+
+/// vault link candidate plan을 JSON 문자열로 serialize한다.
+fn serialize_vault_link_candidate_plan_json(
+    candidates: &[String],
+    fallback_basename: &str,
+) -> String {
+    format!(
+        "{{\"candidates\":{},\"fallbackBasename\":\"{}\"}}",
+        serialize_string_array_json(candidates),
+        escape_json_string(fallback_basename)
+    )
+}
+
+/// string -> finite number map을 JSON 문자열로 serialize한다.
+fn serialize_string_number_map_json<K: Borrow<str> + Ord>(values: &BTreeMap<K, f64>) -> String {
+    let body = values
+        .iter()
+        .filter_map(|(key, value)| {
+            Some(format!(
+                "\"{}\":{}",
+                escape_json_string(key.borrow()),
+                finite_json_number(*value)?
+            ))
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("{{{body}}}")
+}
+
+/// string -> string JSON object를 파싱한다.
+fn parse_string_string_object(object: &JsonMap<String, JsonValue>) -> BTreeMap<String, String> {
+    object
+        .iter()
+        .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned())))
+        .collect()
+}
+
+/// string -> string JSON object payload를 파싱한다.
+fn parse_string_string_object_json(payload: &str) -> Option<BTreeMap<String, String>> {
+    let value = serde_json::from_str::<JsonValue>(payload).ok()?;
+    Some(parse_string_string_object(value.as_object()?))
+}
+
+/// string JSON array를 순서 보존 vector로 파싱한다.
+fn parse_string_array_json(payload: &str) -> Option<Vec<String>> {
+    let value = serde_json::from_str::<JsonValue>(payload).ok()?;
+    let values = value.as_array()?;
+    let mut strings = Vec::with_capacity(values.len());
+    for value in values {
+        let item = value.as_str()?.trim();
+        if !item.is_empty() {
+            strings.push(item.to_owned());
+        }
+    }
+    Some(strings)
+}
+
+/// string JSON array를 index 보존 vector로 파싱한다.
+fn parse_raw_string_array_json(payload: &str) -> Option<Vec<String>> {
+    let value = serde_json::from_str::<JsonValue>(payload).ok()?;
+    let values = value.as_array()?;
+    let mut strings = Vec::with_capacity(values.len());
+    for value in values {
+        strings.push(value.as_str()?.to_owned());
+    }
+    Some(strings)
+}
+
+/// search file type summary input JSON array를 파싱한다.
+fn parse_rag_file_type_inputs_json(payload: &str) -> Option<Vec<RagFileTypeInput>> {
+    let value = serde_json::from_str::<JsonValue>(payload).ok()?;
+    let values = value.as_array()?;
+    let mut files = Vec::with_capacity(values.len());
+    for value in values {
+        let object = value.as_object()?;
+        files.push(RagFileTypeInput {
+            file_path: object.get("filePath")?.as_str()?.to_owned(),
+            extension: object
+                .get("extension")
+                .and_then(JsonValue::as_str)
+                .map(ToOwned::to_owned),
+            indexable: object.get("indexable")?.as_bool()?,
+            recommendation_reason: object
+                .get("recommendationReason")
+                .and_then(JsonValue::as_str)
+                .map(ToOwned::to_owned),
+        });
+    }
+    Some(files)
+}
+
+/// search file eligibility input JSON array를 파싱한다.
+fn parse_rag_file_eligibility_inputs_json(payload: &str) -> Option<Vec<RagFileEligibilityInput>> {
+    let value = serde_json::from_str::<JsonValue>(payload).ok()?;
+    let values = value.as_array()?;
+    let mut files = Vec::with_capacity(values.len());
+    for (index, value) in values.iter().enumerate() {
+        let object = value.as_object()?;
+        files.push(RagFileEligibilityInput {
+            index,
+            file_path: object.get("filePath")?.as_str()?.to_owned(),
+            file_name: object.get("fileName")?.as_str()?.to_owned(),
+            extension: object
+                .get("extension")
+                .and_then(JsonValue::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            size: object.get("size")?.as_u64()?,
+            frontmatter_excluded: object
+                .get("frontmatter")
+                .is_some_and(is_rag_frontmatter_excluded),
+            frontmatter_unreadable: object
+                .get("frontmatterUnreadable")
+                .and_then(JsonValue::as_bool)
+                == Some(true),
+        });
+    }
+    Some(files)
+}
+
+/// search unknown text probe input JSON array를 파싱한다.
+fn parse_rag_file_text_probe_inputs_json(payload: &str) -> Option<Vec<RagFileTextProbeInput>> {
+    let value = serde_json::from_str::<JsonValue>(payload).ok()?;
+    let values = value.as_array()?;
+    let mut probes = Vec::with_capacity(values.len());
+    for value in values {
+        let object = value.as_object()?;
+        probes.push(RagFileTextProbeInput {
+            index: usize::try_from(object.get("index")?.as_u64()?).ok()?,
+            readable: object.get("readable")?.as_bool()?,
+            sample: object
+                .get("sample")
+                .and_then(JsonValue::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            text_valid: match object.get("textValid") {
+                Some(value) => Some(value.as_bool()?),
+                None => None,
+            },
+            reason: match object.get("reason") {
+                Some(value) => Some(value.as_str()?.to_owned()),
+                None => None,
+            },
+        });
+    }
+    Some(probes)
+}
+
+/// source reference plan JSON array를 파싱한다.
+fn parse_source_references_json(payload: &str) -> Option<Vec<SourceReferencePlan>> {
+    let value = serde_json::from_str::<JsonValue>(payload).ok()?;
+    let values = value.as_array()?;
+    let mut references = Vec::with_capacity(values.len());
+    for value in values {
+        let object = value.as_object()?;
+        let kind = match object.get("kind")?.as_str()? {
+            "wikilink" => SourceReferenceKind::Wikilink,
+            "markdown-link" => SourceReferenceKind::MarkdownLink,
+            "source-id" => SourceReferenceKind::SourceId,
+            _ => return None,
+        };
+        let aliases = object
+            .get("aliases")?
+            .as_array()?
+            .iter()
+            .map(|value| value.as_str().map(ToOwned::to_owned))
+            .collect::<Option<Vec<_>>>()?;
+        references.push(SourceReferencePlan {
+            label: object.get("label")?.as_str()?.to_owned(),
+            target: object.get("target")?.as_str()?.to_owned(),
+            kind,
+            aliases,
+        });
+    }
+    Some(references)
+}
+
+/// source validation wrapper 입력을 Rust에서 선택한다.
+fn plan_source_validation_inputs(
+    references: &[SourceReferencePlan],
+    citation_ids: &[String],
+    citation_paths: &[String],
+    citation_statuses: &[String],
+) -> Option<SourceValidationInputPlan> {
+    if citation_ids.len() != citation_paths.len() || citation_ids.len() != citation_statuses.len() {
+        return None;
+    }
+
+    let mut verified_citation_ids = Vec::<String>::new();
+    let mut verified_paths = Vec::<String>::new();
+    for ((id, path), status) in citation_ids
+        .iter()
+        .zip(citation_paths.iter())
+        .zip(citation_statuses.iter())
+    {
+        if status == "verified" {
+            verified_citation_ids.push(id.clone());
+            verified_paths.push(path.clone());
+        }
+    }
+
+    let mut alias_candidates = Vec::<String>::new();
+    for reference in references {
+        if reference.kind == SourceReferenceKind::SourceId {
+            continue;
+        }
+        alias_candidates.extend(reference.aliases.iter().cloned());
+    }
+
+    Some(SourceValidationInputPlan {
+        verified_citation_ids,
+        verified_paths,
+        alias_candidates,
+    })
+}
+
+/// mention 후보 배열을 `JSON` 문자열로 serialize한다.
+fn serialize_mention_candidates_json(candidates: &[MentionCandidate]) -> String {
+    let body = candidates
+        .iter()
+        .map(|candidate| {
+            let workspace = candidate
+                .workspace
+                .map_or_else(String::new, |name| format!(",\"workspace\":\"{name}\""));
+            let tag = candidate.tag.as_ref().map_or_else(String::new, |tag| {
+                format!(",\"tag\":\"{}\"", escape_json_string(tag))
+            });
+            let link = if candidate.link { ",\"link\":true" } else { "" };
+            format!(
+                "{{\"raw\":\"{}\",\"name\":\"{}\"{workspace}{tag}{link}}}",
+                escape_json_string(&candidate.raw),
+                escape_json_string(&candidate.name),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("[{body}]")
+}
+
+/// usize 배열을 JSON number array로 serialize한다.
+fn serialize_usize_array_json(values: &[usize]) -> String {
+    let body = values
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("[{body}]")
+}
+
+/// optional index plan을 JSON object로 serialize한다.
+fn serialize_optional_index_plan_json(index: Option<usize>) -> String {
+    index.map_or_else(
+        || "{\"index\":null}".to_owned(),
+        |index| format!("{{\"index\":{index}}}"),
+    )
+}
+
+/// folder mention file plan을 JSON object로 serialize한다.
+fn serialize_folder_mention_file_plan_json(plan: &FolderMentionFilePlan) -> String {
+    format!(
+        "{{\"indices\":{},\"partial\":{},\"matchedCount\":{},\"limitReason\":\"{}\"}}",
+        serialize_usize_array_json(&plan.indices),
+        if plan.partial { "true" } else { "false" },
+        plan.matched_count,
+        plan.limit_reason,
+    )
+}
+
+/// 문자가 `BM25` 토큰 부분 문자 클래스에 속하는지 반환한다.
+fn is_token_part_character(character: char) -> bool {
+    if character.is_ascii() {
+        return character.is_ascii_alphanumeric() || is_ascii_separator(character);
+    }
+    character.is_alphanumeric()
+        || unicode_normalization::char::is_combining_mark(character)
+        || character
+            .nfkc()
+            .any(|normalized| normalized.is_alphanumeric() || is_ascii_separator(normalized))
+}
+
+/// Tokenize one part for native occurrence checks.
+fn tokenize_part(part: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    append_tokenized_part(part, &mut tokens);
+    tokens
+}
+
+/// 하나의 연속 부분을 토큰화하고 지역 중복 토큰을 삽입 순서대로 제거한다.
+fn append_tokenized_part(part: &str, output: &mut Vec<String>) {
+    if part.len() < 2 {
+        return;
+    }
+    if part.len() <= 64
+        && part
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+    {
+        // Whole identifier first, then distinct maximal digit/letter runs (minimum two chars).
+        let start = output.len();
+        output.push(part.to_owned());
+        let mut offset = 0;
+        let mut previous = part.as_bytes().first().is_some_and(u8::is_ascii_digit);
+        for (index, byte) in part.bytes().enumerate() {
+            if byte.is_ascii_digit() != previous {
+                if let Some(run) = part.get(offset..index) {
+                    push_unique_ascii_run(output, start, run);
+                }
+                offset = index;
+                previous = byte.is_ascii_digit();
+            }
+        }
+        if offset > 0
+            && let Some(run) = part.get(offset..)
+        {
+            push_unique_ascii_run(output, start, run);
+        }
+        return;
+    }
+    let part = normalize_search_text(part);
+    let trimmed = part.trim();
+    if !trimmed.chars().any(char::is_alphanumeric) {
+        return;
+    }
+
+    let mut tokens = Vec::new();
+    let normalized = normalize_token(trimmed);
+    push_token(&mut tokens, &normalized);
+
+    if trimmed.is_ascii() {
+        tokenize_ascii_part(trimmed, &mut tokens);
+    } else {
+        tokenize_unicode_part(&normalized, &mut tokens);
+    }
+
+    output.extend(dedupe_in_order(tokens));
+}
+
+/// Append a lowercase ASCII run once within the current identifier, not across words.
+fn push_unique_ascii_run(output: &mut Vec<String>, start: usize, run: &str) {
+    if run.len() >= 2
+        && output
+            .get(start..)
+            .is_some_and(|tokens| !tokens.iter().any(|token| token == run))
+    {
+        output.push(run.to_owned());
+    }
+}
+
+/// `ASCII` 부분을 압축 토큰, 구분자 토큰, `camel-case` 토큰으로 나눈다.
+fn tokenize_ascii_part(part: &str, tokens: &mut Vec<String>) {
+    let segments = part
+        .split(is_ascii_separator)
+        .filter(|segment| !segment.is_empty())
+        .collect::<Vec<_>>();
+
+    if segments.len() > 1 {
+        push_token(tokens, &segments.join("").to_lowercase());
+    }
+
+    for segment in segments {
+        let camel_parts = split_ascii_identifier(segment);
+        if camel_parts.len() > 1 {
+            push_token(tokens, &camel_parts.join("").to_lowercase());
+        }
+        for camel_part in camel_parts {
+            push_token(tokens, &camel_part.to_lowercase());
+        }
+    }
+}
+
+/// `BM25` 매칭에서 압축 처리되는 `ASCII` 구분자인지 반환한다.
+const fn is_ascii_separator(character: char) -> bool {
+    matches!(character, '_' | '-' | '/' | '\\' | '@' | '.')
+}
+
+/// `Unicode` 부분을 압축 스크립트 그룹과 짧은 `n-gram`으로 나눈다.
+fn tokenize_unicode_part(part: &str, tokens: &mut Vec<String>) {
+    let compact = part
+        .chars()
+        .filter(|character| character.is_alphanumeric())
+        .collect::<String>();
+    push_token(tokens, &compact);
+
+    let mut group = String::new();
+    let mut group_kind = None;
+    for character in compact.chars() {
+        let next_kind = unicode_group_kind(character);
+        if group_kind.is_some() && group_kind != Some(next_kind) {
+            push_token(tokens, &group.to_lowercase());
+            group.clear();
+        }
+        group_kind = Some(next_kind);
+        group.push(character);
+    }
+    push_token(tokens, &group.to_lowercase());
+
+    let chars = compact.chars().collect::<Vec<_>>();
+    for size in [2_usize, 3_usize] {
+        for window in chars.windows(size) {
+            let token = window.iter().collect::<String>();
+            push_token(tokens, &token);
+        }
+    }
+}
+
+/// `TypeScript` 토크나이저의 대체 그룹과 맞추는 `Unicode` 그룹 종류.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum UnicodeGroupKind {
+    /// 한글 글자와 호환 자모.
+    Hangul,
+    /// CJK 통합 한자.
+    Han,
+    /// 히라가나 글자.
+    Hiragana,
+    /// 가타카나 글자.
+    Katakana,
+    /// `Unicode` 숫자 문자.
+    Number,
+    /// `ASCII` 알파벳 문자.
+    AsciiAlpha,
+    /// 그 밖의 영숫자 문자.
+    Other,
+}
+
+/// 문자를 토크나이저의 거친 `Unicode` 스크립트 그룹으로 분류한다.
+fn unicode_group_kind(character: char) -> UnicodeGroupKind {
+    if is_hangul(character) {
+        UnicodeGroupKind::Hangul
+    } else if is_han(character) {
+        UnicodeGroupKind::Han
+    } else if is_hiragana(character) {
+        UnicodeGroupKind::Hiragana
+    } else if is_katakana(character) {
+        UnicodeGroupKind::Katakana
+    } else if character.is_numeric() {
+        UnicodeGroupKind::Number
+    } else if character.is_ascii_alphabetic() {
+        UnicodeGroupKind::AsciiAlpha
+    } else {
+        UnicodeGroupKind::Other
+    }
+}
+
+/// 일반 vault 텍스트에서 쓰이는 한글 스크립트 범위인지 반환한다.
+const fn is_hangul(character: char) -> bool {
+    matches!(
+        character,
+        '\u{1100}'..='\u{11FF}'
+            | '\u{3130}'..='\u{318F}'
+            | '\u{A960}'..='\u{A97F}'
+            | '\u{AC00}'..='\u{D7AF}'
+            | '\u{D7B0}'..='\u{D7FF}'
+    )
+}
+
+/// 일반 vault 텍스트에서 쓰이는 한자 스크립트 범위인지 반환한다.
+const fn is_han(character: char) -> bool {
+    matches!(
+        character,
+        '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{20000}'..='\u{2A6DF}'
+            | '\u{2A700}'..='\u{2B73F}'
+            | '\u{2B740}'..='\u{2B81F}'
+            | '\u{2B820}'..='\u{2CEAF}'
+            | '\u{2CEB0}'..='\u{2EBEF}'
+            | '\u{30000}'..='\u{3134F}'
+    )
+}
+
+/// 히라가나 스크립트 범위인지 반환한다.
+const fn is_hiragana(character: char) -> bool {
+    matches!(character, '\u{3040}'..='\u{309F}')
+}
+
+/// 가타카나 스크립트 범위인지 반환한다.
+const fn is_katakana(character: char) -> bool {
+    matches!(character, '\u{30A0}'..='\u{30FF}' | '\u{31F0}'..='\u{31FF}')
+}
+
+/// `TypeScript` 정규식과 같은 `camel-case` 규칙으로 `ASCII` 식별자를 나눈다.
+fn split_ascii_identifier(segment: &str) -> Vec<String> {
+    let chars = segment.chars().collect::<Vec<_>>();
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut previous = None;
+
+    for (index, character) in chars.iter().copied().enumerate() {
+        let next = chars.get(index.saturating_add(1)).copied();
+        if should_split_ascii_identifier(previous, character, next) && !current.is_empty() {
+            parts.push(current);
+            current = String::new();
+        }
+        current.push(character);
+        previous = Some(character);
+    }
+
+    if !current.is_empty() {
+        parts.push(current);
+    }
+
+    if parts.is_empty() {
+        vec![segment.to_owned()]
+    } else {
+        parts
+    }
+}
+
+/// `camel-case` 식별자를 현재 문자 앞에서 나눠야 하는지 반환한다.
+fn should_split_ascii_identifier(
+    previous: Option<char>,
+    current: char,
+    next: Option<char>,
+) -> bool {
+    let Some(previous) = previous else {
+        return false;
+    };
+
+    if previous.is_ascii_digit() != current.is_ascii_digit() {
+        return true;
+    }
+    if previous.is_ascii_lowercase() && current.is_ascii_uppercase() {
+        return true;
+    }
+    previous.is_ascii_uppercase()
+        && current.is_ascii_uppercase()
+        && next.is_some_and(|next_character| next_character.is_ascii_lowercase())
+}
+
+/// 영숫자가 아닌 가장자리를 제거하고 소문자화해 토큰을 정규화한다.
+fn normalize_token(token: &str) -> String {
+    normalize_search_text(token)
+        .trim()
+        .trim_matches(|character: char| !character.is_alphanumeric())
+        .to_lowercase()
+}
+
+/// `Unicode` 스칼라 값이 2개 이상인 정규화 토큰만 추가한다.
+fn push_token(tokens: &mut Vec<String>, token: &str) {
+    let normalized = normalize_token(token);
+    if normalized.chars().count() < 2 {
+        return;
+    }
+    tokens.push(normalized);
+}
+
+/// 첫 출현 순서를 보존하면서 중복 토큰을 제거한다.
+fn dedupe_in_order(tokens: Vec<String>) -> Vec<String> {
+    if tokens.len() <= DEDUPE_LINEAR_SCAN_LIMIT {
+        return dedupe_in_order_linear(tokens);
+    }
+
+    let mut deduped = Vec::with_capacity(tokens.len());
+    let mut seen = HashSet::with_capacity(tokens.len());
+    for token in tokens {
+        if seen.contains(&token) {
+            continue;
+        }
+        seen.insert(token.clone());
+        deduped.push(token);
+    }
+    deduped
+}
+
+/// 작은 token 목록에서는 추가 할당 없이 첫 출현 순서를 보존하면서 중복을 제거한다.
+fn dedupe_in_order_linear(tokens: Vec<String>) -> Vec<String> {
+    let mut deduped = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        if !deduped.iter().any(|existing| existing == &token) {
+            deduped.push(token);
+        }
+    }
+    deduped
+}
+
+/// `JSON` 의존성을 코어에 끌어오지 않고 토큰을 `JSON` 문자열 리터럴용으로 이스케이프한다.
+fn escape_json_string(value: &str) -> String {
+    let mut escaped = String::new();
+    for character in value.chars() {
+        match character {
+            '"' => escaped.push_str("\\\""),
+            '\\' => escaped.push_str("\\\\"),
+            '\n' => escaped.push_str("\\n"),
+            '\r' => escaped.push_str("\\r"),
+            '\t' => escaped.push_str("\\t"),
+            character if character.is_control() => {
+                let code = u32::from(character);
+                push_json_unicode_escape(&mut escaped, code);
+            }
+            character => escaped.push(character),
+        }
+    }
+    escaped
+}
+
+/// 네 자리 `JSON unicode escape`를 추가한다.
+fn push_json_unicode_escape(output: &mut String, code: u32) {
+    output.push_str("\\u");
+    for shift in [12_u32, 8, 4, 0] {
+        output.push(hex_digit((code >> shift) & 0x0f));
+    }
+}
+
+/// 16진수 `nibble`을 소문자 `ASCII` 숫자로 변환한다.
+const fn hex_digit(nibble: u32) -> char {
+    match nibble {
+        0 => '0',
+        1 => '1',
+        2 => '2',
+        3 => '3',
+        4 => '4',
+        5 => '5',
+        6 => '6',
+        7 => '7',
+        8 => '8',
+        9 => '9',
+        10 => 'a',
+        11 => 'b',
+        12 => 'c',
+        13 => 'd',
+        14 => 'e',
+        _ => 'f',
+    }
+}
+
+/// 마크다운 청크의 문단 경계를 보존합니다.
+fn last_paragraph_break_len(lines: &[String]) -> Option<usize> {
+    let mut joined_len_before_line = 0_usize;
+    let mut break_len = None;
+
+    for (index, line) in lines.iter().enumerate() {
+        if index > 0 && index.saturating_add(1) < lines.len() && line.is_empty() {
+            break_len = Some(joined_len_before_line);
+        }
+        joined_len_before_line = joined_len_before_line
+            .saturating_add(usize::from(index > 0))
+            .saturating_add(text_len(line));
+    }
+
+    break_len
+}
+
+/// 마크다운 청크의 문단 경계를 보존합니다.
+fn split_at_paragraph_break(
+    chunks: &mut Vec<Chunk>,
+    current_lines: &mut Vec<String>,
+    current_length: &mut usize,
+    current_heading: Option<&String>,
+    start_line: &mut usize,
+    index: usize,
+    last_para_break: usize,
+) {
+    let mut partial_length = 0_usize;
+    let split_index = current_lines
+        .iter()
+        .enumerate()
+        .find_map(|(line_index, line)| {
+            partial_length = partial_length
+                .saturating_add(usize::from(line_index > 0))
+                .saturating_add(text_len(line));
+            (partial_length >= last_para_break).then_some(line_index)
+        });
+
+    if let Some(split_index) = split_index {
+        let part = current_lines
+            .iter()
+            .take(split_index.saturating_add(1))
+            .cloned()
+            .collect::<Vec<_>>();
+        let rest = current_lines
+            .iter()
+            .skip(split_index.saturating_add(1))
+            .cloned()
+            .collect::<Vec<_>>();
+        set_chunk_lines(current_lines, current_length, part);
+        flush_chunk(chunks, current_lines, current_heading, *start_line, index);
+        set_chunk_lines(current_lines, current_length, rest);
+        *start_line = index.saturating_sub(current_lines.len()).saturating_add(1);
+    } else {
+        flush_chunk(chunks, current_lines, current_heading, *start_line, index);
+        *current_length = 0;
+        *start_line = index.saturating_add(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+
+    /// 콘텐츠 해시는 현재 `TypeScript UTF-16 FNV-1a` 계약을 보존해야 한다.
+    #[test]
+    fn content_hash_matches_typescript_fnv1a_utf16_units() {
+        assert_eq!(
+            create_content_hash("hello"),
+            "4f9f2cab",
+            "ASCII 해시는 TypeScript 구현과 같아야 한다",
+        );
+        assert_eq!(
+            create_content_hash("요고49 포인트 페이백"),
+            "d30c670d",
+            "한국어 해시는 TypeScript 구현과 같아야 한다",
+        );
+    }
+
+    /// `ASCII` 토크나이저 동작은 복합어와 `camel-case` 검색 재현율을 보존해야 한다.
+    #[test]
+    fn tokenizer_preserves_ascii_compounds_and_camel_case_parts() {
+        let tokens = tokenize("OpenRouter freeLLMApi open-router");
+
+        for expected in [
+            "openrouter",
+            "open",
+            "router",
+            "freellmapi",
+            "free",
+            "llm",
+            "api",
+        ] {
+            assert!(
+                tokens.iter().any(|token| token == expected),
+                "missing expected token {expected}; got {tokens:?}",
+            );
+        }
+    }
+
+    /// 검색 정규화는 호환 문자와 기존 정준 결합을 같은 토큰으로 수렴시킵니다.
+    #[test]
+    fn quality_normalization_tokenizer_compatibility_and_combining() {
+        for (source, plain) in [
+            ("ＲＡＤＩＡＮＣＥ", "RADIANCE"),
+            ("ﬃnal", "ffinal"),
+            ("①②", "12"),
+            ("ＣａｍｅｌＣａｓｅ", "CamelCase"),
+            ("cafe\u{301}", "café"),
+            ("a\u{315}\u{300}bc", "à\u{315}bc"),
+        ] {
+            assert_eq!(tokenize(source), tokenize(plain), "{source:?}");
+        }
+        assert_eq!(normalize_nfc("ＲＡＤＩＡＮＣＥ"), "ＲＡＤＩＡＮＣＥ");
+        assert_ne!(
+            create_content_hash("ＲＡＤＩＡＮＣＥ"),
+            create_content_hash("RADIANCE")
+        );
+    }
+
+    /// 네이티브 후보 점수와 본문 구절도 같은 정규화 비교를 사용해야 합니다.
+    #[test]
+    fn quality_normalization_native_candidate_callers() {
+        for (query, original) in [
+            ("radiance", "ＲＡＤＩＡＮＣＥ routes east."),
+            ("ＲＡＤＩＡＮＣＥ", "radiance routes east."),
+            ("café", "cafe\u{301} routes east."),
+        ] {
+            assert_eq!(count_keyword_matches(query, original), 1);
+            for mode in ["all", "any", "phrase"] {
+                assert_eq!(
+                    plan_folder_lexical_evidence_indices_json(
+                        query,
+                        &serde_json::json!([format!("synthetic.md\n{original}")]).to_string(),
+                        10,
+                        mode
+                    ),
+                    "[0]",
+                    "{query}: {mode}"
+                );
+            }
+            let request = serde_json::json!({"queries": [query], "limit": 10, "match": "all", "field": "content"});
+            let samples = serde_json::json!([{"path": "synthetic.md", "content": original}]);
+            let result = native_search::plan_native_vault_lexical_batch_json(
+                &request.to_string(),
+                &samples.to_string(),
+                "null",
+            );
+            let value = serde_json::from_str::<JsonValue>(&result).unwrap_or(JsonValue::Null);
+            assert_eq!(
+                value.get("totalHits"),
+                Some(&serde_json::json!(1)),
+                "{result}"
+            );
+            assert_eq!(
+                value.pointer("/streams/0/0/passages/0/content"),
+                Some(&serde_json::json!(original)),
+                "{result}"
+            );
+        }
+    }
+
+    #[test]
+    fn quality_upgrade_native_phrase_inventory_keeps_normalized_hit() {
+        let result: JsonValue = serde_json::from_str(&plan_native_vault_lexical_batch_json(
+            r#"{"queries":["radiance"],"limit":10,"match":"phrase","field":"content"}"#,
+            r#"[{"path":"synthetic.md","content":"ＲＡＤＩＡＮＣＥ routes east."}]"#,
+            "null",
+        ))
+        .unwrap_or(JsonValue::Null);
+        assert_eq!(
+            result.pointer("/streams/0/0/passages/0/startLine"),
+            Some(&serde_json::json!(1))
+        );
+    }
+
+    /// 대형 vault 인덱싱에서는 token dedupe가 unique token 수에 대해 이차 지연을 만들면 안 된다.
+    #[test]
+    fn dedupe_in_order_keeps_large_unique_token_sets_under_latency_budget() {
+        let tokens = (0..20_000_usize)
+            .map(|index| format!("token-{index}"))
+            .collect::<Vec<_>>();
+
+        let started = std::time::Instant::now();
+        let deduped = dedupe_in_order(tokens);
+        let elapsed = started.elapsed();
+        let latency_budget = if cfg!(debug_assertions) {
+            std::time::Duration::from_secs(1)
+        } else {
+            std::time::Duration::from_millis(100)
+        };
+
+        assert_eq!(
+            deduped.len(),
+            20_000,
+            "unique token은 손실 없이 보존해야 한다"
+        );
+        assert!(
+            elapsed <= latency_budget,
+            "dedupe는 대형 token set에서 latency budget 안에 끝나야 한다: elapsed={elapsed:?}, budget={latency_budget:?}",
+        );
+    }
+
+    /// `Unicode` 토크나이저 동작은 한국어 숫자 그룹과 짧은 `n-gram`을 보존해야 한다.
+    #[test]
+    fn tokenizer_preserves_korean_digits_and_unicode_ngrams() {
+        let tokens = tokenize("요고49 포인트 페이백");
+
+        for expected in ["요고49", "요고", "49", "포인트", "포인", "인트", "페이백"] {
+            assert!(
+                tokens.iter().any(|token| token == expected),
+                "missing expected token {expected}; got {tokens:?}",
+            );
+        }
+    }
+
+    /// 같은 한글은 `NFC`·`NFD` 어느 입력에서도 같은 토큰 집합이어야 한다.
+    #[test]
+    fn tokenizer_converges_decomposed_hangul() {
+        let composed = "오린 퀼런 기록";
+        let decomposed = composed.nfd().collect::<String>();
+        assert_ne!(composed, decomposed, "NFD 입력이 실제로 분해되어야 합니다");
+        assert_eq!(
+            tokenize(composed),
+            tokenize(&decomposed),
+            "정규화가 없으면 자모 n-gram과 음절 n-gram이 어긋납니다"
+        );
+    }
+
+    /// keyword 매칭은 소문자 비교 기준 substring 카운팅을 유지해야 한다.
+    #[test]
+    fn count_keyword_matches_is_case_insensitive_and_substring_based() {
+        assert_eq!(
+            count_keyword_matches("apple\u{1f}open\u{1f}router", "Apple router"),
+            2
+        );
+        assert_eq!(
+            count_keyword_matches("llm\u{1f}api", "No API docs, but LLM exists."),
+            2
+        );
+        assert_eq!(count_keyword_matches("missing", "No match here"), 0);
+    }
+
+    /// Markdown chunking은 heading과 code block 경계를 유지하고 line metadata를 보존해야 한다.
+    #[test]
+    fn chunk_markdown_preserves_headings_code_blocks_and_line_metadata() {
+        let chunks = chunk_markdown(
+            "# First\nalpha\n\nbeta\n# Second\n```\nconst value = 1;\n```",
+            100,
+        );
+
+        assert_eq!(chunks.len(), 2, "heading 경계 기준으로 두 chunk가 필요하다");
+        let [first, second] = chunks.as_slice() else {
+            return;
+        };
+        assert_eq!(first.text, "# First\nalpha\n\nbeta");
+        assert_eq!(first.metadata.heading.as_deref(), Some("First"));
+        assert_eq!(first.metadata.start_line, 0);
+        assert_eq!(first.metadata.end_line, 3);
+        assert_eq!(second.text, "# Second\n```\nconst value = 1;\n```");
+        assert_eq!(second.metadata.heading.as_deref(), Some("Second"));
+        assert_eq!(second.metadata.start_line, 4);
+        assert_eq!(second.metadata.end_line, 7);
+    }
+
+    /// frontmatter는 chunk 본문에서 빠지고 원문 행 번호는 유지되어야 한다.
+    #[test]
+    fn chunk_markdown_excludes_frontmatter_and_keeps_line_numbers() {
+        let content = "---\ntags:\n  - 기록/보고서\naliases:\n  - 보고서 51호\n---\n# 보고서 51호\n1 첫 번째 기록";
+        let chunks = chunk_markdown(content, 200);
+
+        assert_eq!(chunks.len(), 1, "frontmatter 뒤 본문만 chunk가 되어야 한다");
+        let Some(chunk) = chunks.first() else {
+            return;
+        };
+        assert_eq!(chunk.text, "# 보고서 51호\n1 첫 번째 기록");
+        assert_eq!(
+            chunk.metadata.start_line, 6,
+            "본문 시작 행은 원문 기준이어야 한다"
+        );
+        assert!(
+            !chunk.text.contains("tags:"),
+            "YAML 키가 근거 본문에 섞이지 않아야 한다"
+        );
+    }
+
+    /// frontmatter가 닫히지 않으면 본문을 그대로 chunking해야 한다.
+    #[test]
+    fn chunk_markdown_keeps_unterminated_frontmatter() {
+        let content = "---\ntags:\n  - 값\n# 제목\n본문";
+        let chunks = chunk_markdown(content, 200);
+
+        assert_eq!(
+            chunks.len(),
+            2,
+            "닫는 구분자 없는 YAML은 heading 앞 본문으로 남는다"
+        );
+        let Some(chunk) = chunks.first() else {
+            return;
+        };
+        assert!(
+            chunk.text.contains("tags:"),
+            "닫는 구분자 없는 YAML은 본문으로 남겨야 한다"
+        );
+    }
+
+    /// vault link 추출은 wikilink/Markdown link 정규화와 중복 제거를 보존해야 한다.
+    #[test]
+    fn extract_vault_links_json_normalizes_and_dedupes_targets() {
+        let links = extract_vault_links_json(
+            "[[제품 개념 정리]]\n\
+             ![[Monithub%EC%9D%98%20%EA%B0%80%EC%B9%98.md#핵심]]\n\
+             [[제품 개념 정리|alias]]\n\
+             [기획](../제품%20개념%20정리.md)\n\
+             [외부](https://example.com)",
+        );
+
+        assert_eq!(
+            links, "[\"제품 개념 정리\",\"Monithub의 가치.md\",\"../제품 개념 정리.md\"]",
+            "vault link JSON은 기존 TypeScript 추출 계약과 같아야 한다",
+        );
+    }
+
+    /// vault link resolve 후보 생성은 상대 path 정규화와 basename fallback을 보존해야 한다.
+    #[test]
+    fn vault_link_candidate_plan_normalizes_relative_targets() {
+        assert_eq!(
+            plan_vault_link_candidates_json(
+                "제품문서/고객 입장에서의 제품/데모 및 제품 기획.md",
+                "../제품 개념 정리.md",
+            ),
+            "{\"candidates\":[\"제품 개념 정리.md\",\"제품문서/제품 개념 정리.md\"],\"fallbackBasename\":\"제품 개념 정리\"}",
+        );
+    }
+
+    /// vault link basename fallback은 첫 번째 basename match index를 Rust에서 계산해야 한다.
+    #[test]
+    fn vault_link_fallback_index_is_planned_in_rust() {
+        assert_eq!(
+            plan_vault_link_fallback_index_json("Halvard", r#"["Tamsin","Halvard","Halvard"]"#),
+            "{\"index\":1}",
+        );
+        assert_eq!(
+            plan_vault_link_fallback_index_json("Missing", r#"["Tamsin","Halvard"]"#),
+            "{\"index\":null}",
+        );
+    }
+
+    /// 파일 확장자 집계는 요청 키를 정규화해 0으로 시작하는 카운트를 반환해야 한다.
+    #[test]
+    fn count_files_by_extensions_respects_normalized_extension_keys() {
+        assert_eq!(
+            count_files_by_extensions_json(
+                r#"["md","TS",".png","md",".env",".","not.extension"]"#,
+                r#"["MD"," .png","ts"]"#,
+            ),
+            "{\"md\":2,\"png\":1,\"ts\":1}",
+        );
+    }
+
+    /// 파일 확장자 제외는 경로 확장자 정규화와 동일한 규칙으로 판정된다.
+    #[test]
+    fn is_excluded_ext_checks_normalized_path_extension_match() {
+        assert!(is_excluded_ext_json("Docs/README.MD", r#"["md"]"#));
+        assert!(is_excluded_ext_json("notes/image.PNG", r#"["png"]"#));
+        assert!(!is_excluded_ext_json("notes/.env", r#"["env"]"#));
+        assert!(!is_excluded_ext_json("notes/noext", r#"["", "noext"]"#));
+    }
+
+    /// folder mention 대상 파일 index와 partial 여부는 Rust에서 계산해야 한다.
+    #[test]
+    fn folder_mention_file_indices_are_planned_in_rust() {
+        assert_eq!(
+            plan_folder_mention_file_indices_json(
+                "Notes",
+                r#"["Notes/a.md","Other/a.md","Notes/nested/b.md","NotesExtra/c.md"]"#,
+                1,
+            ),
+            "{\"indices\":[0],\"partial\":true,\"matchedCount\":2,\"limitReason\":\"max-files\"}",
+        );
+        assert_eq!(
+            plan_folder_mention_file_indices_json("Missing", r#"["Notes/a.md"]"#, 12),
+            "{\"indices\":[],\"partial\":false,\"matchedCount\":0,\"limitReason\":\"complete\"}",
+        );
+    }
+
+    /// 참조 확장 대상 self-skip과 dedupe는 Rust index plan을 따른다.
+    #[test]
+    fn reference_file_indices_are_planned_in_rust() {
+        assert_eq!(
+            plan_reference_file_indices_json(
+                "Notes/source.md",
+                r#"["Notes/first.md","Notes/source.md","Notes/first.md","Notes/second.md"]"#,
+            ),
+            "[0,3]",
+        );
+    }
+
+    /// search file type summary는 확장자 정규화, protected 문서 제외, 정렬을 Rust에서 계산해야 한다.
+    #[test]
+    fn rag_file_type_summary_is_planned_in_rust() {
+        assert_eq!(
+            plan_rag_file_type_summary_json(
+                r#"[{"filePath":"notes/a.md","extension":"MD","indexable":true},{"filePath":"src/main.ts","extension":"ts","indexable":true},{"filePath":"src/other.ts","extension":".TS","indexable":true},{"filePath":".env","extension":"","indexable":false,"recommendationReason":"sensitive"},{"filePath":"empty.txt","extension":"txt","indexable":false,"recommendationReason":"empty"},{"filePath":"image.PNG","extension":"PNG","indexable":false,"recommendationReason":"binary"},{"filePath":"broken.weird","extension":"weird","indexable":false,"recommendationReason":"unreadable"},{"filePath":"large.opaque","extension":"opaque","indexable":false,"recommendationReason":"too-large"}]"#,
+                "확장자 없음",
+            ),
+            "{\"targetTypes\":[{\"extension\":\"ts\",\"label\":\".ts\",\"count\":2},{\"extension\":\"md\",\"label\":\".md\",\"count\":1}],\"excludeRecommendations\":[{\"extension\":\"opaque\",\"label\":\".opaque\",\"count\":1,\"reason\":\"too-large\"},{\"extension\":\"weird\",\"label\":\".weird\",\"count\":1,\"reason\":\"unreadable\"}],\"totalTargetFiles\":3}",
+        );
+    }
+
+    /// 확장자가 아닌 엄격한 바이트 검증 결과가 후보를 결정한다.
+    #[test]
+    fn text_decode_candidate_policy_uses_bytes_for_mixed_and_unknown_extensions() {
+        let extensions = [
+            "", "opaque", "obj", "stl", "dxf", "gltf", "dat", "png", "txt", "plist",
+        ];
+        let files = extensions
+            .iter()
+            .enumerate()
+            .map(|(index, extension)| {
+                serde_json::json!({
+                    "filePath": format!("synthetic-{index}.{extension}"),
+                    "fileName": format!("synthetic-{index}.{extension}"), "extension": extension,
+                    "size": 600 * 1024,
+                })
+            })
+            .collect::<Vec<_>>();
+        let payload = serde_json::json!(files).to_string();
+        let indices = (0..extensions.len()).collect::<Vec<_>>();
+        assert_eq!(
+            plan_rag_file_content_probe_indices_json(&payload, "[]", "[]"),
+            serde_json::json!(indices).to_string()
+        );
+        let probes = indices
+            .iter()
+            .map(|index| {
+                serde_json::json!({
+                    "index":index, "readable":true, "sample":"", "textValid":true,
+                })
+            })
+            .collect::<Vec<_>>();
+        let plan: JsonValue = serde_json::from_str(&plan_rag_file_indexability_json(
+            &payload,
+            "[]",
+            "[]",
+            &serde_json::json!(probes).to_string(),
+        ))
+        .unwrap_or(JsonValue::Null);
+        assert_eq!(
+            plan.get("candidateIndices"),
+            Some(&serde_json::json!(indices))
+        );
+        let rejected = indices
+            .iter()
+            .map(|index| {
+                serde_json::json!({
+                    "index":index, "readable":true, "sample":"", "textValid":false,
+                })
+            })
+            .collect::<Vec<_>>();
+        let plan: JsonValue = serde_json::from_str(&plan_rag_file_indexability_json(
+            &payload,
+            "[]",
+            "[]",
+            &serde_json::json!(rejected).to_string(),
+        ))
+        .unwrap_or(JsonValue::Null);
+        assert_eq!(plan.get("candidateIndices"), Some(&serde_json::json!([])));
+        let private = r#"[{"filePath":".env","fileName":".env","extension":"","size":100},{"filePath":"private.txt","fileName":"private.txt","extension":"txt","size":100},{"filePath":"excluded.log","fileName":"excluded.log","extension":"log","size":100}]"#;
+        assert_eq!(
+            plan_rag_file_content_probe_indices_json(private, r#"["private.txt"]"#, r#"["log"]"#),
+            "[]"
+        );
+    }
+
+    #[test]
+    fn rag_inventory_preserves_failures_separately_from_policy_and_binary() {
+        let files = r#"[{"filePath":"good.txt","fileName":"good.txt","extension":"txt","size":10},{"filePath":"damaged.txt","fileName":"damaged.txt","extension":"txt","size":10},{"filePath":"private.txt","fileName":"private.txt","extension":"txt","size":10},{"filePath":"raw.bin","fileName":"raw.bin","extension":"bin","size":10},{"filePath":"image.png","fileName":"image.png","extension":"png","size":10}]"#;
+        let probes = r#"[{"index":0,"readable":true,"textValid":true},{"index":1,"readable":true,"textValid":false,"reason":"corrupt-encoding"},{"index":3,"readable":true,"textValid":false,"reason":"ambiguous-encoding"},{"index":4,"readable":true,"textValid":false,"reason":"binary"}]"#;
+        let plan: JsonValue = serde_json::from_str(&plan_rag_file_indexability_json(
+            files,
+            r#"["private.txt"]"#,
+            "[]",
+            probes,
+        ))
+        .unwrap_or(JsonValue::Null);
+        assert_eq!(plan.get("candidateIndices"), Some(&serde_json::json!([0])));
+        assert_eq!(
+            plan.get("failures"),
+            Some(
+                &serde_json::json!([{"index":1,"reason":"corrupt-encoding"},{"index":3,"reason":"ambiguous-encoding"}])
+            )
+        );
+        assert_eq!(
+            plan.get("policyExcludedIndices"),
+            Some(&serde_json::json!([2]))
+        );
+        assert_eq!(
+            plan.get("unsupportedIndices"),
+            Some(&serde_json::json!([4]))
+        );
+    }
+
+    /// search 후보 파일 판정과 unknown text probe 선택은 Rust에서 계산해야 한다.
+    #[test]
+    fn rag_file_indexability_is_planned_in_rust() {
+        let files = r#"[{"filePath":"note.md","fileName":"note.md","extension":"MD","size":10},{"filePath":"src/main.ts","fileName":"main.ts","extension":"ts","size":10},{"filePath":".env","fileName":".env","extension":"","size":10},{"filePath":"empty.md","fileName":"empty.md","extension":"md","size":0},{"filePath":"custom.weird","fileName":"custom.weird","extension":"weird","size":10},{"filePath":"bin.weird","fileName":"bin.weird","extension":"weird","size":10},{"filePath":"Archive/old.txt","fileName":"old.txt","extension":"txt","size":10},{"filePath":"image.png","fileName":"image.png","extension":"png","size":10},{"filePath":"empty.txt","fileName":"empty.txt","extension":"txt","size":0},{"filePath":"large.opaque","fileName":"large.opaque","extension":"opaque","size":524289}]"#;
+
+        assert_eq!(
+            plan_rag_file_content_probe_indices_json(files, r#"["Archive"]"#, r#"["png"]"#),
+            "[0,1,4,5,9]",
+        );
+        assert_eq!(
+            plan_rag_file_indexability_json(
+                files,
+                r#"["Archive"]"#,
+                r#"["png"]"#,
+                r#"[{"index":4,"readable":true,"sample":"plain text content"},{"index":5,"readable":true,"sample":"\u0000binary"}]"#,
+            ),
+            "{\"candidateIndices\":[0,1,4],\"summaryInputs\":[{\"filePath\":\"note.md\",\"extension\":\"MD\",\"indexable\":true},{\"filePath\":\"src/main.ts\",\"extension\":\"ts\",\"indexable\":true},{\"filePath\":\".env\",\"extension\":\"\",\"indexable\":false,\"recommendationReason\":\"sensitive\"},{\"filePath\":\"empty.md\",\"extension\":\"md\",\"indexable\":false,\"recommendationReason\":\"empty\"},{\"filePath\":\"custom.weird\",\"extension\":\"weird\",\"indexable\":true},{\"filePath\":\"bin.weird\",\"extension\":\"weird\",\"indexable\":false,\"recommendationReason\":\"unreadable\"},{\"filePath\":\"empty.txt\",\"extension\":\"txt\",\"indexable\":false,\"recommendationReason\":\"empty\"},{\"filePath\":\"large.opaque\",\"extension\":\"opaque\",\"indexable\":false,\"recommendationReason\":\"unreadable\"}],\"failures\":[{\"index\":5,\"reason\":\"ambiguous-encoding\"},{\"index\":9,\"reason\":\"probe-unavailable\"}],\"policyExcludedIndices\":[2,6,7],\"unsupportedIndices\":[],\"emptyIndices\":[3,8]}",
+        );
+    }
+
+    /// 최상위 속성이 존재하면 false를 제외한 모든 값을 차단한다.
+    #[test]
+    fn rag_frontmatter_exclusions_are_shared_by_file_plans() {
+        for value in [
+            JsonValue::Bool(true),
+            serde_json::json!("true"),
+            serde_json::json!(0),
+            serde_json::json!(1),
+            serde_json::json!("트루"),
+            serde_json::json!(""),
+            JsonValue::Null,
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ] {
+            let frontmatter = serde_json::json!({"superpower-inside-exclude": value});
+            assert!(is_rag_frontmatter_excluded_json(&frontmatter.to_string()));
+            let files = serde_json::json!([{
+                "filePath": "hidden.md", "fileName": "hidden.md", "extension": "md",
+                "size": 10, "frontmatter": frontmatter,
+            }]);
+            assert_eq!(
+                plan_rag_file_indexability_json(&files.to_string(), "[]", "[]", "[]"),
+                r#"{"candidateIndices":[],"summaryInputs":[],"failures":[],"policyExcludedIndices":[0],"unsupportedIndices":[],"emptyIndices":[]}"#,
+            );
+        }
+        for value in [
+            r#"{"superpower-inside-exclude":false}"#,
+            r#"{"superpower-inside-exclude":"false"}"#,
+            "{}",
+            r#"{"nested":{"superpower-inside-exclude":true}}"#,
+            "null",
+        ] {
+            assert!(!is_rag_frontmatter_excluded_json(value));
+        }
+        let files = r#"[{"filePath":"hidden.md","fileName":"hidden.md","extension":"md","size":10,"frontmatter":{"superpower-inside-exclude":true}},{"filePath":"public.md","fileName":"public.md","extension":"md","size":10,"frontmatter":{"superpower-inside-exclude":false}}]"#;
+        assert_eq!(
+            plan_rag_file_indexability_json(files, "[]", "[]", "[]"),
+            r#"{"candidateIndices":[1],"summaryInputs":[{"filePath":"public.md","extension":"md","indexable":true}],"failures":[],"policyExcludedIndices":[0],"unsupportedIndices":[],"emptyIndices":[]}"#,
+        );
+    }
+
+    /// 추출 지원 문서는 내용 probe 없이 후보가 되고, 추출하지 않는 컨테이너·미디어는 계속 제외한다.
+    #[test]
+    fn rag_file_indexability_accepts_extractable_documents_without_content_probes() {
+        let files = r#"[{"filePath":"manual.pdf","fileName":"manual.pdf","extension":"pdf","size":8000000},{"filePath":"archive.docx","fileName":"archive.docx","extension":"docx","size":1000},{"filePath":"book.epub","fileName":"book.epub","extension":"epub","size":1000},{"filePath":"raw.zip","fileName":"raw.zip","extension":"zip","size":1000},{"filePath":"photo.png","fileName":"photo.png","extension":"png","size":1000},{"filePath":"huge.epub","fileName":"huge.epub","extension":"epub","size":134217729}]"#;
+        assert_eq!(
+            plan_rag_file_content_probe_indices_json(files, "[]", "[]"),
+            "[3,4]",
+            "extractable documents bypass probes, but binary extensions must be probed"
+        );
+        let plan = plan_rag_file_indexability_json(files, "[]", "[]", "[]");
+        assert_eq!(
+            plan,
+            "{\"candidateIndices\":[0,1,2],\"summaryInputs\":[{\"filePath\":\"manual.pdf\",\"extension\":\"pdf\",\"indexable\":true},{\"filePath\":\"archive.docx\",\"extension\":\"docx\",\"indexable\":true},{\"filePath\":\"book.epub\",\"extension\":\"epub\",\"indexable\":true},{\"filePath\":\"raw.zip\",\"extension\":\"zip\",\"indexable\":false,\"recommendationReason\":\"unreadable\"},{\"filePath\":\"photo.png\",\"extension\":\"png\",\"indexable\":false,\"recommendationReason\":\"unreadable\"},{\"filePath\":\"huge.epub\",\"extension\":\"epub\",\"indexable\":false,\"recommendationReason\":\"too-large\"}],\"failures\":[{\"index\":3,\"reason\":\"probe-unavailable\"},{\"index\":4,\"reason\":\"probe-unavailable\"},{\"index\":5,\"reason\":\"memory-budget\"}],\"policyExcludedIndices\":[],\"unsupportedIndices\":[],\"emptyIndices\":[]}",
+        );
+    }
+
+    /// 평문 텍스트 확장자와 추출 지원 확장자는 제외 추천에서 완전히 제외하고 미지원 확장자만 추천한다.
+    #[test]
+    fn supported_plain_text_and_extractable_extensions_are_excluded_from_recommendations() {
+        for ext in [
+            "md",
+            "markdown",
+            "mdown",
+            "mkd",
+            "mkdn",
+            "mdx",
+            "txt",
+            "text",
+            "json",
+            "jsonl",
+            "ndjson",
+            "patch",
+            "snapshot",
+            "canvas",
+            "excalidraw",
+            "ipynb",
+            "eml",
+            "srt",
+            "vtt",
+            "org",
+            "rst",
+            "tex",
+            "vue",
+            "svelte",
+            "pdf",
+            "epub",
+            "docx",
+            "dotx",
+            "odt",
+            "odp",
+            "ods",
+            "pptx",
+            "potx",
+            "ppsx",
+            "xlsx",
+            "xltx",
+            "hwpx",
+            "png",
+            "parquet",
+            "wasm",
+        ] {
+            assert!(
+                !is_recommendable_exclude_extension_json(ext),
+                "{ext} must not be recommended for exclusion"
+            );
+        }
+        for ext in ["weird", "opaque", "custombin"] {
+            assert!(
+                is_recommendable_exclude_extension_json(ext),
+                "{ext} should remain recommendable when unreadable or too large"
+            );
+        }
+
+        let summary = plan_rag_file_type_summary_json(
+            r#"[{"filePath":"huge.epub","extension":"epub","indexable":false,"recommendationReason":"too-large"},{"filePath":"broken.dotx","extension":"dotx","indexable":false,"recommendationReason":"unreadable"},{"filePath":"large.jsonl","extension":"jsonl","indexable":false,"recommendationReason":"too-large"},{"filePath":"large.patch","extension":"patch","indexable":false,"recommendationReason":"too-large"},{"filePath":"data.parquet","extension":"parquet","indexable":false,"recommendationReason":"binary"},{"filePath":"unknown.custombin","extension":"custombin","indexable":false,"recommendationReason":"unreadable"}]"#,
+            "확장자 없음",
+        );
+        assert_eq!(
+            summary,
+            "{\"targetTypes\":[],\"excludeRecommendations\":[{\"extension\":\"custombin\",\"label\":\".custombin\",\"count\":1,\"reason\":\"unreadable\"}],\"totalTargetFiles\":0}"
+        );
+    }
+
+    /// 지원·바이너리·추출기 목록은 서로 겹치지 않고, 지원 확장자는 후보 판정과 제외 추천이 같은 결론을 낸다.
+    #[test]
+    fn supported_binary_and_extractable_extension_lists_stay_consistent() {
+        for extension in KNOWN_TEXT_EXTENSIONS {
+            assert!(
+                !is_known_binary_extension(extension),
+                "{extension} must not be both text and binary"
+            );
+            assert!(
+                !is_extractable_source_extension(extension),
+                "{extension} must not be both text and extractable"
+            );
+        }
+        for extension in [
+            "epub", "docx", "dotx", "odt", "odp", "ods", "pptx", "potx", "ppsx", "xlsx", "xltx",
+            "hwpx", "pdf",
+        ] {
+            assert!(
+                is_extractable_source_extension(extension),
+                "{extension} must stay extractable"
+            );
+            assert!(
+                !is_known_binary_extension(extension),
+                "{extension} is extractable and must not be listed as binary"
+            );
+            assert!(
+                !is_known_text_extension(extension),
+                "{extension} must not be both text and extractable"
+            );
+        }
+
+        // 같은 확장자에 대해 후보 판정(Indexable)과 제외 추천(불가)이 같은 결론을 내야 한다.
+        for extension in KNOWN_TEXT_EXTENSIONS.iter().copied().chain([
+            "epub", "docx", "dotx", "odt", "odp", "ods", "pptx", "potx", "ppsx", "xlsx", "xltx",
+            "hwpx", "pdf",
+        ]) {
+            let file = RagFileEligibilityInput {
+                index: 0,
+                file_path: format!("synthetic/sample.{extension}"),
+                file_name: format!("sample.{extension}"),
+                extension: extension.to_owned(),
+                size: 1024,
+                frontmatter_excluded: false,
+                frontmatter_unreadable: false,
+            };
+            assert!(
+                !matches!(
+                    classify_rag_file_without_probe(&file),
+                    RagFileProbeDecision::NeedsProbe | RagFileProbeDecision::NotIndexable(_)
+                ),
+                "{extension} is supported and must be a direct candidate"
+            );
+            assert!(
+                !is_recommendable_exclude_extension(extension),
+                "{extension} is supported and must never be recommended for exclusion"
+            );
+        }
+    }
+
+    /// 민감한 설정/키 파일은 사용자가 따로 제외하지 않아도 기본 search 후보에서 빠져야 한다.
+    #[test]
+    fn rag_file_indexability_excludes_sensitive_secret_files_by_default() {
+        let files = r#"[{"filePath":".npmrc","fileName":".npmrc","extension":"","size":10},{"filePath":"id_ed25519","fileName":"id_ed25519","extension":"","size":10},{"filePath":"cert.pem","fileName":"cert.pem","extension":"pem","size":10},{"filePath":"private.key","fileName":"private.key","extension":"key","size":10},{"filePath":"secrets.json","fileName":"secrets.json","extension":"json","size":10},{"filePath":"credentials.toml","fileName":"credentials.toml","extension":"toml","size":10},{"filePath":"app.config","fileName":"app.config","extension":"config","size":10},{"filePath":"app.log","fileName":"app.log","extension":"log","size":10}]"#;
+
+        assert_eq!(
+            plan_rag_file_indexability_json(files, "[]", "[]", "[]"),
+            "{\"candidateIndices\":[6,7],\"summaryInputs\":[{\"filePath\":\".npmrc\",\"extension\":\"\",\"indexable\":false,\"recommendationReason\":\"sensitive\"},{\"filePath\":\"id_ed25519\",\"extension\":\"\",\"indexable\":false,\"recommendationReason\":\"sensitive\"},{\"filePath\":\"cert.pem\",\"extension\":\"pem\",\"indexable\":false,\"recommendationReason\":\"sensitive\"},{\"filePath\":\"private.key\",\"extension\":\"key\",\"indexable\":false,\"recommendationReason\":\"sensitive\"},{\"filePath\":\"secrets.json\",\"extension\":\"json\",\"indexable\":false,\"recommendationReason\":\"sensitive\"},{\"filePath\":\"credentials.toml\",\"extension\":\"toml\",\"indexable\":false,\"recommendationReason\":\"sensitive\"},{\"filePath\":\"app.config\",\"extension\":\"config\",\"indexable\":true},{\"filePath\":\"app.log\",\"extension\":\"log\",\"indexable\":true}],\"failures\":[],\"policyExcludedIndices\":[0,1,2,3,4,5],\"unsupportedIndices\":[],\"emptyIndices\":[]}",
+        );
+    }
+
+    /// 답변 출처 참조 파싱과 warning key plan은 Rust에서 계산해야 한다.
+    #[test]
+    fn source_validation_references_and_warnings_are_planned_in_rust() {
+        let references = plan_source_references_json(
+            "참고 [[Existing]] 및 [[Missing.md#섹션|누락]]\n[문서](Docs%20A.md#head)\nSource rag-9 그리고 Source rag-1",
+        );
+
+        assert_eq!(
+            references,
+            "[{\"label\":\"[[Existing]]\",\"target\":\"Existing\",\"kind\":\"wikilink\",\"aliases\":[\"Existing\",\"Existing.md\"]},{\"label\":\"[[Missing.md#섹션|누락]]\",\"target\":\"Missing.md\",\"kind\":\"wikilink\",\"aliases\":[\"Missing.md\",\"Missing.md.md\",\"Missing\"]},{\"label\":\"[문서](Docs%20A.md#head)\",\"target\":\"Docs A.md\",\"kind\":\"markdown-link\",\"aliases\":[\"Docs A.md\",\"Docs A.md.md\",\"Docs A\"]},{\"label\":\"Source rag-9\",\"target\":\"rag-9\",\"kind\":\"source-id\",\"aliases\":[]},{\"label\":\"Source rag-1\",\"target\":\"rag-1\",\"kind\":\"source-id\",\"aliases\":[]}]",
+        );
+        assert_eq!(
+            plan_source_validation_warnings_json(
+                &references,
+                r#"["rag-1"]"#,
+                r#"["Existing.md"]"#,
+                r#"["Docs A.md"]"#,
+            ),
+            "[{\"id\":\"link:Missing.md\",\"label\":\"[[Missing.md#섹션|누락]]\",\"kind\":\"missing-link\"},{\"id\":\"source:rag-9\",\"label\":\"Source rag-9\",\"kind\":\"unverified-source\"}]",
+        );
+    }
+
+    /// source validation 입력 선택과 alias probe 후보는 Rust에서 계산해야 한다.
+    #[test]
+    fn source_validation_inputs_are_planned_in_rust() {
+        let references = plan_source_references_json(
+            "참고 [[Existing]] 및 [[Missing.md#섹션|누락]]\n[문서](Docs%20A.md#head)\nSource rag-9 그리고 Source rag-1",
+        );
+
+        assert_eq!(
+            plan_source_validation_inputs_json(
+                &references,
+                r#"["rag-1","rag-2"]"#,
+                r#"["Notes/Existing.md","Draft.md"]"#,
+                r#"["verified","missing"]"#,
+            ),
+            "{\"verifiedCitationIds\":[\"rag-1\"],\"verifiedPaths\":[\"Notes/Existing.md\"],\"aliasCandidates\":[\"Existing\",\"Existing.md\",\"Missing.md\",\"Missing.md.md\",\"Missing\",\"Docs A.md\",\"Docs A.md.md\",\"Docs A\"]}",
+        );
+    }
+
+    /// assistant 응답 질문 분류는 prompt/choice/reasoning leak 계약을 Rust에서 계산해야 한다.
+    #[test]
+    fn assistant_response_classification_is_planned_in_rust() {
+        assert_eq!(
+            plan_assistant_response_classification_json(
+                "해당되는 항목을 모두 선택해 주세요.\n- 성능\n- 보안",
+                "  생각 중  ",
+            ),
+            "{\"type\":\"question\",\"content\":\"\",\"reasoning\":\"생각 중\",\"question\":{\"prompt\":\"해당되는 항목을 모두 선택해 주세요.\",\"choices\":[{\"id\":\"choice-1\",\"label\":\"성능\"},{\"id\":\"choice-2\",\"label\":\"보안\"}],\"selectionMode\":\"multiple\",\"allowFreeText\":true,\"source\":\"answer\"},\"originalContent\":\"해당되는 항목을 모두 선택해 주세요.\\n- 성능\\n- 보안\"}",
+        );
+        assert_eq!(
+            plan_assistant_response_classification_json(
+                "",
+                "사용자에게 물어봐야겠다. 어떤 범위를 분석할까요?\nA) 전체\nB) 변경분만",
+            ),
+            "{\"type\":\"question\",\"content\":\"\",\"reasoning\":\"사용자에게 물어봐야겠다. 어떤 범위를 분석할까요?\\nA) 전체\\nB) 변경분만\",\"question\":{\"prompt\":\"어떤 범위를 분석할까요?\",\"choices\":[{\"id\":\"choice-1\",\"label\":\"전체\"},{\"id\":\"choice-2\",\"label\":\"변경분만\"}],\"selectionMode\":\"single\",\"allowFreeText\":true,\"source\":\"reasoning-leak\"},\"originalContent\":\"\"}",
+        );
+    }
+
+    /// 선택이라는 명사가 포함된 설명문은 사용자 입력을 요구하는 질문이 아니다.
+    #[test]
+    fn assistant_response_classification_keeps_declarative_selection_explanation_as_answer() {
+        assert_eq!(
+            plan_assistant_response_classification_json(
+                "기획자는 규칙에 어긋나는 선택을 했기 때문입니다.",
+                "",
+            ),
+            "{\"type\":\"answer\",\"content\":\"기획자는 규칙에 어긋나는 선택을 했기 때문입니다.\",\"reasoning\":\"\"}",
+        );
+    }
+
+    /// 명시적인 자유입력 질문은 선택지가 없어도 질문으로 유지한다.
+    #[test]
+    fn assistant_response_classification_keeps_explicit_free_text_question() {
+        assert_eq!(
+            plan_assistant_response_classification_json("어떤 문서를 기준으로 정리할까요?", "",),
+            "{\"type\":\"question\",\"content\":\"\",\"reasoning\":\"\",\"question\":{\"prompt\":\"어떤 문서를 기준으로 정리할까요?\",\"choices\":[],\"selectionMode\":\"single\",\"allowFreeText\":true,\"source\":\"answer\"},\"originalContent\":\"어떤 문서를 기준으로 정리할까요?\"}",
+        );
+    }
+
+    /// 저장된 chat message block 파싱은 meta 기본값, base64 decode, content fallback을 Rust에서 계산해야 한다.
+    #[test]
+    fn chat_message_blocks_are_planned_in_rust() {
+        let body = [
+            "<!-- superpower-inside-message",
+            r#"{"id":"msg-1","role":"assistant","providerKey":"openai","errorRetryAt":"2026-01-01T00:05:00.000Z","turnStage":"streaming-answer","toolRound":2,"providerCapability":{"providerKey":"openai","model":"gpt-test","streaming":true,"transport":"fetch-sse","toolCalling":true,"reasoning":true,"abort":"native","fileReference":true,"maxToolRounds":10,"knownLimitations":[]}}"#,
+            "-->",
+            "<!-- superpower-inside-reasoning-start encoding=\"base64\" -->",
+            "7IOd6rCB7J2YIOqzvOygleyeheuLiOuLpC4=",
+            "<!-- superpower-inside-reasoning-end -->",
+            "<!-- superpower-inside-content-start encoding=\"base64\" -->",
+            "7JuQ67O4IOuLteuzgCDrgrTsmqk=",
+            "<!-- superpower-inside-content-end -->",
+            "<!-- /superpower-inside-message -->",
+            "<!-- superpower-inside-message",
+            r#"{"id":"msg-2","role":"assistant"}"#,
+            "-->",
+            "<!-- superpower-inside-reasoning-start encoding=\"base64\" -->",
+            "7IOd6rCB7J2YIOqzvOygleyeheuLiOuLpC4=",
+            "<!-- superpower-inside-reasoning-end -->",
+            "<!-- superpower-inside-content-start encoding=\"base64\" -->",
+            "",
+            "<!-- superpower-inside-content-end -->",
+            "<!-- /superpower-inside-message -->",
+        ]
+        .join("\n");
+
+        assert_eq!(
+            plan_chat_messages_json(
+                &body,
+                1_700_000_000_000.0,
+                "2026-01-01T00:00:00.000Z",
+                "[decoding failed]",
+            ),
+            "[{\"id\":\"msg-1\",\"role\":\"assistant\",\"content\":\"원본 답변 내용\",\"timestamp\":1700000000000.0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"status\":\"complete\",\"providerKey\":\"openai\",\"providerCapability\":{\"providerKey\":\"openai\",\"model\":\"gpt-test\",\"streaming\":true,\"transport\":\"fetch-sse\",\"toolCalling\":true,\"reasoning\":true,\"abort\":\"native\",\"fileReference\":true,\"maxToolRounds\":10,\"knownLimitations\":[]},\"turnStage\":\"streaming-answer\",\"toolRound\":2,\"errorRetryAt\":\"2026-01-01T00:05:00.000Z\",\"reasoning\":\"생각의 과정입니다.\"},{\"id\":\"msg-2\",\"role\":\"assistant\",\"content\":\"생각의 과정입니다.\",\"timestamp\":1700000000000.0,\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"updatedAt\":\"2026-01-01T00:00:00.000Z\",\"status\":\"complete\",\"reasoning\":\"생각의 과정입니다.\"}]",
+        );
+    }
+
+    /// 검수 비용에는 원문과 임의 필드를 보존하지 않고 안전한 집계만 남깁니다.
+    #[test]
+    fn indexed_review_diagnostics_keep_only_valid_costs() {
+        let phase = serde_json::json!({"durationMs": 2.5, "requests": 1, "reportedRequests": 1,
+            "inputTokens": 20, "outputTokens": 3, "totalTokens": 23, "text": "private synthetic text"});
+        let mut phases = JsonMap::new();
+        for name in [
+            "inventory",
+            "search",
+            "map",
+            "screen",
+            "extract",
+            "reduce",
+            "answer",
+        ] {
+            phases.insert(name.to_owned(), phase.clone());
+        }
+        let mut value = serde_json::json!({"phases": phases, "counts": {
+            "candidateSegments": 2, "screenAcceptedSegments": 1, "extractedSegments": 1,
+            "screenRetries": 0, "extractRetries": 0, "splitBatches": 0, "reduceRequests": 0,
+            "cacheHits": 1, "text": "private synthetic text"}, "question": "private synthetic question"});
+        let result = validated_indexed_review_diagnostics(&value).unwrap_or(JsonValue::Null);
+        assert_eq!(
+            result
+                .pointer("/phases/screen/totalTokens")
+                .and_then(JsonValue::as_u64),
+            Some(23)
+        );
+        assert!(!result.to_string().contains("private synthetic"));
+        if let Some(count) = value.pointer_mut("/counts/cacheHits") {
+            *count = serde_json::json!(-1);
+        }
+        assert!(validated_indexed_review_diagnostics(&value).is_none());
+        if let Some(count) = value.pointer_mut("/counts/cacheHits") {
+            *count = serde_json::json!(1);
+        }
+        if let Some(count) = value.pointer_mut("/phases/screen/reportedRequests") {
+            *count = serde_json::json!(2);
+        }
+        assert!(validated_indexed_review_diagnostics(&value).is_none());
+    }
+
+    /// 리뷰 결과 종류와 검색 진단은 검증된 값만 저장하고 손상된 선택 필드는 버립니다.
+    #[test]
+    fn indexed_review_diagnostics_keep_validated_search_summary() {
+        let phase = serde_json::json!({"durationMs": 1.0, "requests": 1, "reportedRequests": 1});
+        let mut phases = JsonMap::new();
+        for name in [
+            "inventory",
+            "search",
+            "map",
+            "screen",
+            "extract",
+            "reduce",
+            "answer",
+        ] {
+            phases.insert(name.to_owned(), phase.clone());
+        }
+        let counts = serde_json::json!({
+            "candidateSegments": 0, "screenAcceptedSegments": 0, "extractedSegments": 0,
+            "screenRetries": 0, "extractRetries": 0, "splitBatches": 0, "reduceRequests": 0,
+            "cacheHits": 0});
+        let synthetic_keyword = "빙정격자";
+        let search = serde_json::json!({
+            "candidateDepth": 0, "candidateDocuments": 0, "candidateChunks": 0,
+            "selectedDocuments": 0, "selectedChunks": 0, "truncated": false,
+            "droppedDocuments": {"budget": 0, "belowThreshold": 0, "filtered": 0},
+            "unmatchedTerms": [synthetic_keyword], "missingCandidatePaths": 0,
+            "zeroHitReason": "no-lexical-match", "extra": "private synthetic text"});
+        let mut value = serde_json::json!({"phases": phases, "counts": counts, "outcome": "no-evidence",
+                "search": search, "question": "private synthetic question"});
+        let result = validated_indexed_review_diagnostics(&value).unwrap_or(JsonValue::Null);
+        assert_eq!(
+            result.pointer("/outcome").and_then(JsonValue::as_str),
+            Some("no-evidence")
+        );
+        assert_eq!(
+            result
+                .pointer("/search/zeroHitReason")
+                .and_then(JsonValue::as_str),
+            Some("no-lexical-match")
+        );
+        assert_eq!(
+            result
+                .pointer("/search/unmatchedTerms/0")
+                .and_then(JsonValue::as_str),
+            Some(synthetic_keyword)
+        );
+        assert!(!result.to_string().contains("private synthetic text"));
+        assert!(!result.to_string().contains("private synthetic question"));
+        if let Some(outcome) = value.pointer_mut("/outcome") {
+            *outcome = serde_json::json!("answered-by-guess");
+        }
+        let without_outcome =
+            validated_indexed_review_diagnostics(&value).unwrap_or(JsonValue::Null);
+        assert!(without_outcome.pointer("/outcome").is_none());
+        assert!(without_outcome.pointer("/search/candidateDepth").is_some());
+        if let Some(depth) = value.pointer_mut("/search/candidateDepth") {
+            *depth = serde_json::json!(-1);
+        }
+        let without_search =
+            validated_indexed_review_diagnostics(&value).unwrap_or(JsonValue::Null);
+        assert!(without_search.pointer("/search").is_none());
+        assert!(
+            without_search
+                .pointer("/phases/search/durationMs")
+                .is_some()
+        );
+    }
+
+    /// 잘못된 진단 메타데이터가 답변을 삭제하거나 화면 반복문에 도달하지 않아야 합니다.
+    #[test]
+    fn malformed_chat_diagnostics_preserve_answer_without_unsafe_metadata() {
+        for metadata in [
+            r#"{"usageSnapshot":{"requests":1,"reportedRequests":2}}"#,
+            r#"{"usageSnapshot":{"requests":1,"reportedRequests":1,"inputTokens":"bad"}}"#,
+            r#"{"indexedMatchInventory":[null]}"#,
+            r#"{"indexedMatchInventory":[{"query":"synthetic","totalDocuments":1,"totalChunks":1,"totalOccurrences":1,"documents":[null]}]}"#,
+        ] {
+            let body = format!(
+                "<!-- superpower-inside-message\n{{\"id\":\"diagnostics\",\"role\":\"assistant\",{}}}\n-->\n<!-- superpower-inside-content-start -->\nSynthetic answer\n<!-- superpower-inside-content-end -->\n<!-- /superpower-inside-message -->",
+                metadata
+                    .strip_prefix('{')
+                    .and_then(|value| value.strip_suffix('}'))
+                    .unwrap_or(""),
+            );
+            let messages: serde_json::Value = serde_json::from_str(&plan_chat_messages_json(
+                &body,
+                1_700_000_000_000.0,
+                "2026-01-01T00:00:00.000Z",
+                "[decoding failed]",
+            ))
+            .unwrap_or(serde_json::Value::Null);
+            let message = messages.get(0);
+            assert_eq!(
+                message
+                    .and_then(|value| value.get("content"))
+                    .and_then(JsonValue::as_str),
+                Some("Synthetic answer")
+            );
+            assert!(message.is_some_and(|value| value.get("usageSnapshot").is_none()));
+            assert!(message.is_some_and(|value| value.get("indexedMatchInventory").is_none()));
+        }
+    }
+
+    /// 발견 집계는 안전한 수치와 경로만 허용하며 인용으로 바꾸지 않습니다.
+    #[test]
+    fn chat_match_inventory_validates_nested_display_contract() {
+        let valid = serde_json::json!([{
+            "query": "synthetic", "totalDocuments": 5, "totalChunks": 8,
+            "totalOccurrences": 10,
+            "documents": [{"sourcePath": "Synthetic.md", "occurrences": 3}]
+        }]);
+        assert!(valid_chat_match_inventory(&valid));
+        assert!(valid_chat_match_inventory(&serde_json::json!([])));
+        for (field, value) in [
+            ("query", serde_json::json!(null)),
+            ("totalDocuments", serde_json::json!(0)),
+            ("totalChunks", serde_json::json!(-1)),
+            ("totalOccurrences", serde_json::json!(1.5)),
+            (
+                "totalOccurrences",
+                serde_json::json!(9_007_199_254_740_992_u64),
+            ),
+            (
+                "documents",
+                serde_json::json!([{"sourcePath": null, "occurrences": 1}]),
+            ),
+            (
+                "documents",
+                serde_json::json!([{"sourcePath": "Synthetic.md", "occurrences": "bad"}]),
+            ),
+        ] {
+            let mut invalid = valid.clone();
+            let replaced = invalid
+                .get_mut(0)
+                .and_then(JsonValue::as_object_mut)
+                .map(|row| row.insert(field.to_owned(), value));
+            assert!(replaced.is_some());
+            assert!(!valid_chat_match_inventory(&invalid), "{field}");
+        }
+        let mut target = JsonMap::new();
+        let source = JsonMap::from_iter([("indexedMatchInventory".to_owned(), valid.clone())]);
+        copy_optional_chat_diagnostics(&source, &mut target);
+        assert_eq!(target.get("indexedMatchInventory"), Some(&valid));
+        assert!(target.get("citations").is_none());
+    }
+
+    /// 채팅 목록 metadata는 frontmatter, 날짜 정규화, 메시지 수, preview를 Rust에서 계산해야 한다.
+    #[test]
+    fn chat_list_metadata_is_planned_in_rust() {
+        let content = [
+            "---",
+            "title: \"저장된 세션\"",
+            "created: 1700000000000",
+            "updated: \"2026-05-16T01:02:03.000Z\"",
+            "messages: not-a-number",
+            "provider: \"OpenAI\"",
+            "model: \"gpt-4.1\"",
+            "---",
+            "",
+            "## Messages",
+            "",
+            "<!-- superpower-inside-message",
+            r#"{"id":"msg-user","role":"user"}"#,
+            "-->",
+            "### 1. User",
+            "",
+            "<!-- superpower-inside-content-start encoding=\"base64\" -->",
+            "7LKrIOuyiOynuCDsgqzsmqnsnpAg66mU7Iuc7KeA7J6F64uI64ukLiDssqsg67KI7Ke4IOyCrOyaqeyekCDrqZTsi5zsp4DsnoXri4jri6QuIOyyqyDrsojsp7gg7IKs7Jqp7J6QIOuplOyLnOyngOyeheuLiOuLpC4g7LKrIOuyiOynuCDsgqzsmqnsnpAg66mU7Iuc7KeA7J6F64uI64ukLiDssqsg67KI7Ke4IOyCrOyaqeyekCDrqZTsi5zsp4DsnoXri4jri6QuIOyyqyDrsojsp7gg7IKs7Jqp7J6QIOuplOyLnOyngOyeheuLiOuLpC4g7LKrIOuyiOynuCDsgqzsmqnsnpAg66mU7Iuc7KeA7J6F64uI64ukLiDssqsg67KI7Ke4IOyCrOyaqeyekCDrqZTsi5zsp4DsnoXri4jri6QuIOyyqyDrsojsp7gg7IKs7Jqp7J6QIOuplOyLnOyngOyeheuLiOuLpC4g7LKrIOuyiOynuCDsgqzsmqnsnpAg66mU7Iuc7KeA7J6F64uI64ukLiA=",
+            "<!-- superpower-inside-content-end -->",
+            "<!-- /superpower-inside-message -->",
+            "",
+            "<!-- superpower-inside-message",
+            r#"{"id":"msg-assistant","role":"assistant"}"#,
+            "-->",
+            "<!-- superpower-inside-content-start encoding=\"base64\" -->",
+            "64u17IOA",
+            "<!-- superpower-inside-content-end -->",
+            "<!-- /superpower-inside-message -->",
+        ]
+        .join("\n");
+
+        assert_eq!(
+            plan_chat_meta_json(&content, "fallback.md", "2023-03-28T10:40:00.000Z"),
+            "{\"title\":\"저장된 세션\",\"created\":\"2023-11-14T22:13:20.000Z\",\"updated\":\"2026-05-16T01:02:03.000Z\",\"messageCount\":2,\"preview\":\"첫 번째 사용자 메시지입니다. 첫 번째 사용자 메시지입니다. 첫 번째 사용자 메시지입니다. 첫 번째 사용자 메시지입니다. 첫 번째 사용자 메시지입니다. 첫 번째 사용자 메시지입니다. 첫 번째 사용자 메시지입니다. 첫...\",\"provider\":\"OpenAI\",\"model\":\"gpt-4.1\"}",
+        );
+    }
+
+    /// 채팅 저장 metadata의 title/summary/provider/source count는 Rust에서 계산해야 한다.
+    #[test]
+    fn chat_save_metadata_is_planned_in_rust() {
+        let messages = r#"[
+          {
+            "role":"user",
+            "content":"사용자 첫 질문입니다.\n두 번째 줄",
+            "timestamp":1700000000000,
+            "createdAt":"2023-11-14T22:13:20.000Z"
+          },
+          {
+            "role":"assistant",
+            "content":"이전 답변",
+            "status":"complete",
+            "providerKey":"openai",
+            "model":"gpt-4.1-mini",
+            "citations":[{"id":"rag-1"},{"id":"rag-2"}]
+          },
+          {
+            "role":"assistant",
+            "content":"최종 완료 답변",
+            "status":"complete",
+            "providerLabel":"OpenAI",
+            "model":"gpt-4.1",
+            "citations":[{"id":"rag-3"}]
+          }
+        ]"#;
+
+        assert_eq!(
+            plan_chat_save_metadata_json(messages, "1700000000000", "", "2026-01-01T00:00:00.000Z",),
+            "{\"title\":\"사용자 첫 질문입니다. 두 번째 줄\",\"created\":\"2023-11-14T22:13:20.000Z\",\"sourceCount\":3,\"provider\":\"OpenAI\",\"model\":\"gpt-4.1\",\"summary\":\"최종 완료 답변\"}",
+        );
+    }
+
+    /// context budget append는 Rust에서 계산하고 surrogate pair를 깨지 않는다.
+    #[test]
+    fn context_budget_append_is_planned_in_rust() {
+        assert_eq!(
+            plan_context_budget_append_json(4, "de😀f"),
+            "{\"text\":\"de😀\",\"remainingChars\":0,\"complete\":false,\"appended\":true}",
+        );
+        assert_eq!(
+            plan_context_budget_append_json(1, "😀A"),
+            "{\"text\":\"\",\"remainingChars\":0,\"complete\":false,\"appended\":false}",
+        );
+    }
+
+    /// chat context mention type selection과 auto-search policy는 Rust에서 계산해야 한다.
+    #[test]
+    fn chat_context_mentions_are_planned_in_rust() {
+        assert_eq!(
+            plan_chat_context_mentions_json(r#"["server","file","folder","server"]"#),
+            "{\"fileIndices\":[1],\"folderIndices\":[2],\"tagIndices\":[],\"serverIndices\":[0,3],\"useAutoSearch\":true,\"autoSearchReason\":\"server-and-vault\"}",
+        );
+        assert_eq!(
+            plan_chat_context_mentions_json(r#"["server"]"#),
+            "{\"fileIndices\":[],\"folderIndices\":[],\"tagIndices\":[],\"serverIndices\":[0],\"useAutoSearch\":false,\"autoSearchReason\":\"server-only\"}",
+        );
+    }
+
+    /// MCP server 후보와 tool name matching은 Rust에서 계산해야 한다.
+    #[test]
+    fn mcp_tool_server_candidates_are_planned_in_rust() {
+        assert_eq!(
+            plan_mcp_server_candidates_json(
+                r#"["serper","context7","serper"]"#,
+                r#"["filesystem","serper","context7","local"]"#,
+                r#"{"context7":"disconnected","filesystem":"connected","local":"connected","serper":"connected"}"#,
+            ),
+            r#"["serper","filesystem","local"]"#,
+        );
+        assert!(is_mcp_tool_name_available(
+            "search",
+            r#"["lookup_docs","search"]"#,
+        ));
+        assert!(!is_mcp_tool_name_available("search", r#"["search_v2"]"#));
+    }
+
+    #[test]
+    fn mcp_tool_result_plan_and_error_classification_is_in_rust() {
+        assert_eq!(
+            parse_mcp_tool_arguments_json(r#"{"name":"search"}"#),
+            r#"{"name":"search"}"#,
+        );
+
+        assert_eq!(
+            parse_mcp_tool_arguments_json("raw input"),
+            r#"{"input":"raw input"}"#,
+        );
+
+        assert_eq!(
+            normalize_mcp_tool_result_json(
+                r#"{"content":[{"type":"text","text":"alpha"},{"notes":1}] }"#,
+            ),
+            r#"{"displayText":"alpha\n\n{\"notes\":1}","modelText":"alpha\n\n{\"notes\":1}"}"#,
+        );
+        assert_eq!(
+            normalize_mcp_tool_result_json(
+                r#"{"content":[],"structuredContent":{"matches":["Alpha.md"]}}"#,
+            ),
+            r#"{"displayText":"{\"matches\":[\"Alpha.md\"]}","modelText":"{\"matches\":[\"Alpha.md\"]}"}"#,
+        );
+        assert_eq!(
+            normalize_mcp_tool_result_json(
+                r#"{"content":[{"type":"text","text":"Plan loaded."}],"structuredContent":{"releaseDate":"2031-04-17"}}"#,
+            ),
+            r#"{"displayText":"Plan loaded.\n\n{\"releaseDate\":\"2031-04-17\"}","modelText":"Plan loaded.\n\n{\"releaseDate\":\"2031-04-17\"}"}"#,
+        );
+        assert_eq!(
+            normalize_mcp_tool_result_json(
+                r#"{"content":[{"type":"text","text":"{\"count\":3}"}],"structuredContent":{"count":3}}"#,
+            ),
+            r#"{"displayText":"{\"count\":3}","modelText":"{\"count\":3}"}"#,
+        );
+
+        assert!(is_mcp_tool_result_empty_json(
+            r#"{"content":[{"type":"text","text":""}] }"#,
+            "",
+            "",
+        ));
+        assert!(!is_mcp_tool_result_empty_json(
+            r#"{"content":[{"type":"text","text":"ok"}] }"#,
+            "ok",
+            "ok",
+        ));
+        assert!(!is_mcp_tool_result_empty_json(
+            r#"{"content":[],"structuredContent":{"matches":["Alpha.md"]}}"#,
+            r#"{"matches":["Alpha.md"]}"#,
+            r#"{"matches":["Alpha.md"]}"#,
+        ));
+
+        let classify = |msg: &str| {
+            serde_json::from_str::<JsonValue>(&classify_mcp_tool_error_json(msg))
+                .unwrap_or_else(|_| JsonValue::Null)
+        };
+
+        assert_eq!(
+            classify("Input validation error: does not match '\\d+'"),
+            serde_json::json!({"kind":"validation-pattern","pattern":"\\d+"}),
+        );
+        assert_eq!(
+            classify("Input validation error: unknown field 'path'"),
+            serde_json::json!({"field":"path","kind":"validation-field"}),
+        );
+        assert_eq!(
+            classify("required path is missing"),
+            serde_json::json!({"kind":"validation-required"}),
+        );
+        assert_eq!(
+            classify("Input validation error: malformed payload"),
+            serde_json::json!({"kind":"validation-generic"}),
+        );
+    }
+
+    /// 채팅 mention 후보 추출은 bracket 우선, word 후순위, case-insensitive dedupe를 보존해야 한다.
+    #[test]
+    fn parse_mention_candidates_json_preserves_typescript_order_and_dedupe() {
+        let candidates = parse_mention_candidates_json(
+            "@browser @[Project Plan.md] @[Project Plan.md] @[entity: Tamsin] @Notes/today.md @missing",
+        );
+
+        assert_eq!(
+            candidates,
+            "[{\"raw\":\"@[Project Plan.md]\",\"name\":\"Project Plan.md\"},{\"raw\":\"@[entity: Tamsin]\",\"name\":\"entity: Tamsin\"},{\"raw\":\"@browser\",\"name\":\"browser\"},{\"raw\":\"@Notes/today.md\",\"name\":\"Notes/today.md\"},{\"raw\":\"@missing\",\"name\":\"missing\"}]",
+        );
+    }
+
+    /// Obsidian `[[...]]` 링크는 별칭·heading·URL 인코딩을 정규화한 target으로 수집한다.
+    #[test]
+    fn parse_mention_candidates_json_collects_wiki_links_in_document_order() {
+        assert_eq!(
+            parse_mention_candidates_json(
+                "[[monithub%20개요.pdf]] 요약해줘, ![[브로슈어/1차#요약|별칭]] 그리고 @[Project Plan.md] [[Projects/Alpha/]]",
+            ),
+            concat!(
+                "[{\"raw\":\"[[monithub%20개요.pdf]]\",\"name\":\"monithub 개요.pdf\",\"link\":true}",
+                ",{\"raw\":\"![[브로슈어/1차#요약|별칭]]\",\"name\":\"브로슈어/1차\",\"link\":true}",
+                ",{\"raw\":\"@[Project Plan.md]\",\"name\":\"Project Plan.md\"}",
+                ",{\"raw\":\"[[Projects/Alpha/]]\",\"name\":\"Projects/Alpha/\",\"link\":true}]",
+            ),
+        );
+        assert_eq!(parse_mention_candidates_json("[[Note"), "[]");
+        assert_eq!(parse_mention_candidates_json("[[]]"), "[]");
+    }
+
+    /// 도구 입력 경로는 링크 표기·별칭·heading·URL 인코딩을 한 번에 벗겨낸다.
+    #[test]
+    fn normalize_vault_link_target_json_unwraps_links() {
+        assert_eq!(
+            normalize_vault_link_target_json("[[monithub%20개요.pdf]]"),
+            "\"monithub 개요.pdf\"",
+        );
+        assert_eq!(
+            normalize_vault_link_target_json("![[Note#H|A]]"),
+            "\"Note\""
+        );
+        assert_eq!(
+            normalize_vault_link_target_json("  Folder/Note.md  "),
+            "\"Folder/Note.md\""
+        );
+        assert_eq!(normalize_vault_link_target_json("[[]]"), "\"\"");
+    }
+
+    /// 작업공간 키워드는 실제 경로와 별도로 구분하고 브래킷 경로를 보존한다.
+    #[test]
+    fn workspace_mentions_preserve_literal_paths() {
+        assert_eq!(
+            parse_mention_candidates_json("@current @tabs @[current] @CURRENT"),
+            r#"[{"raw":"@[current]","name":"current"},{"raw":"@current","name":"current","workspace":"current"},{"raw":"@tabs","name":"tabs","workspace":"tabs"}]"#,
+        );
+    }
+
+    /// 태그 뒤 문장 구분자는 지목에 포함하지 않고 브래킷 경로는 그대로 보존한다.
+    #[test]
+    fn tag_mentions_preserve_boundaries() {
+        assert_eq!(
+            parse_mention_candidates_json(
+                "@#Research, @#research @#📚/notes! @[#Research] @#1984 @#"
+            ),
+            r##"[{"raw":"@[#Research]","name":"#Research"},{"raw":"@#Research","name":"#Research","tag":"#research"},{"raw":"@#📚/notes","name":"#📚/notes","tag":"#📚/notes"}]"##,
+        );
+        assert_eq!(
+            plan_chat_context_mentions_json(r#"["tag","server"]"#),
+            r#"{"fileIndices":[],"folderIndices":[],"tagIndices":[0],"serverIndices":[1],"useAutoSearch":false,"autoSearchReason":"disabled"}"#
+        );
+    }
+
+    /// vault exclude path matching은 기존 `TypeScript` pattern 계약을 보존해야 한다.
+    #[test]
+    fn is_excluded_path_matches_typescript_patterns() {
+        for pattern in ["./Code", "././Code/", "Code//", "Code/./", "**/Code/**"] {
+            assert!(is_excluded_path("Code/note.md", pattern), "{pattern}");
+            assert!(!is_excluded_path("Codebase/note.md", pattern), "{pattern}");
+        }
+        assert!(is_excluded_path("Archive/old.txt", "archive"));
+        assert!(is_excluded_path("foo/.git/config", "**/.git"));
+        assert!(is_excluded_path(".git/config", ".git/**"));
+        assert!(is_excluded_path("Projects/drafts/note.md", "**/drafts"));
+        assert!(is_excluded_path("src/main.test.ts", "src/*.test.ts"));
+        assert!(is_excluded_path("images/logo.PNG", "png"));
+        assert!(!is_excluded_path("notes/today.md", "png\0jpg"));
+    }
+
+    /// MCP JSON 설정 검증과 포맷은 Rust에서 처리한다.
+    #[test]
+    fn mcp_json_is_validated_and_formatted_in_rust() {
+        let valid = r#"{"mcpServers":{"context7":{"command":"node","args":["-y","@upstash/context7-mcp"],"env":{"A":"1"}}}}"#;
+        let expected_plan = serde_json::json!({
+            "valid": true,
+            "data": {
+                "mcpServers": {
+                    "context7": {
+                        "command": "node",
+                        "args": ["-y", "@upstash/context7-mcp"],
+                        "env": {"A": "1"}
+                    }
+                }
+            }
+        });
+        let parse_json = |json_text: &str, label: &str| -> JsonValue {
+            let result = serde_json::from_str::<JsonValue>(json_text);
+            assert!(result.is_ok(), "{label} should be valid JSON");
+            result.unwrap_or_else(|_| JsonValue::Null)
+        };
+
+        let valid_plan = parse_json(&validate_mcp_json(valid), "valid MCP plan");
+        assert_eq!(valid_plan, expected_plan);
+
+        assert_eq!(
+            parse_json(&validate_mcp_json(r"{}"), "invalid root plan")
+                .get("valid")
+                .and_then(JsonValue::as_bool),
+            Some(false),
+        );
+        assert_eq!(
+            parse_json(
+                &validate_mcp_json(r#"{"mcpServers":[]}"#),
+                "invalid mcpServers type plan"
+            )
+            .get("errorCode")
+            .and_then(|value| value.as_str()),
+            Some("invalid-mcp-servers"),
+        );
+    }
+
+    #[test]
+    fn implicit_folder_query_paths_match_hangul_romanization_without_false_prefixes() {
+        assert_eq!(
+            plan_implicit_folder_query_paths_json(
+                "오로라 프로젝트의 진행 상황은?",
+                r#"["archive","aurora","aurora-old","SuperpowerInsideChats"]"#,
+            ),
+            r#"["aurora"]"#,
+        );
+        assert_eq!(
+            plan_implicit_folder_query_paths_json("이 볼트를 요약해줘", r#"["archive","aurora"]"#),
+            "[]",
+        );
+    }
+
+    #[test]
+    fn folder_lexical_evidence_prefers_files_with_query_terms() {
+        assert_eq!(
+            plan_folder_lexical_evidence_indices_json(
+                "Aurora migration",
+                r#"["aurora/Overview.txt unrelated","aurora/Migration Plan.txt Aurora migration steps","archive/Other.txt migration"]"#,
+                2,
+                "all",
+            ),
+            "[1]",
+        );
+        assert_eq!(
+            plan_folder_lexical_evidence_indices_json(
+                "Aurora migration",
+                r#"["aurora/Overview.txt unrelated","aurora/Migration Plan.txt Aurora migration steps","archive/Other.txt migration"]"#,
+                3,
+                "any",
+            ),
+            "[1,0,2]",
+        );
+        assert_eq!(
+            plan_folder_lexical_evidence_indices_json("missing", r#"["alpha","beta"]"#, 3, "all",),
+            "[]",
+        );
+        assert_eq!(
+            plan_folder_lexical_evidence_indices_json(
+                "배포 계획을 알려줘",
+                r#"["Migration\ndeployment deployment deployment deployment","Release Plan\nshort","Meeting\nnotes"]"#,
+                1,
+                "all",
+            ),
+            "[]",
+        );
+        assert_eq!(
+            plan_folder_lexical_evidence_indices_json(
+                "퀼런",
+                r#"["Ledger\n기록","Quillon\n오린 퀼런"]"#,
+                2,
+                "all",
+            ),
+            "[1]",
+        );
+        assert_eq!(
+            plan_folder_lexical_evidence_indices_json(
+                "Quillon OR Orin",
+                r#"["A\nQuillon","B\nOrin","C\nQuillon Orin"]"#,
+                3,
+                "all",
+            ),
+            "[2]",
+        );
+    }
+
+    #[test]
+    fn context7_implicit_offer_requires_programming_intent() {
+        assert!(should_offer_context7_for_prompt(
+            "TypeScript API 사용법을 알려줘"
+        ));
+        assert!(!should_offer_context7_for_prompt(
+            "오로라 프로젝트의 진행 상황을 알려줘"
+        ));
+    }
+
+    /// `IndexedDB` prefixes isolate vaults and legacy names stay retireable.
+    #[test]
+    fn indexed_db_storage_layout_is_planned_in_rust() {
+        let raw = plan_indexed_db_storage_layout_json(
+            "superpower-inside",
+            r"D:\\Vaults\\Research",
+            "Research",
+        );
+        assert!(
+            raw.contains("superpower-inside:rag-v2:"),
+            "owned prefixes should be isolated behind the current contract: {raw}"
+        );
+        assert!(
+            raw.contains("superpower-inside:Research:VectorStore")
+                && raw.contains("superpower-inside:Research:BM25Index"),
+            "the layout should identify legacy databases to retire: {raw}"
+        );
+    }
+
+    /// MCP 연결 상태 계산은 `Rust`가 담당한다.
+    #[test]
+    fn mcp_connection_state_is_planned_in_rust() {
+        assert_eq!(
+            get_mcp_connection_state_rust(0, 0, 0, false),
+            "idle".to_owned(),
+        );
+        assert_eq!(
+            get_mcp_connection_state_rust(2, 1, 1, true),
+            "connecting".to_owned(),
+        );
+        assert_eq!(
+            get_mcp_connection_state_rust(2, 2, 0, false),
+            "connected".to_owned(),
+        );
+        assert_eq!(
+            get_mcp_connection_state_rust(2, 1, 1, false),
+            "partial-error".to_owned(),
+        );
+        assert_eq!(
+            get_mcp_connection_state_rust(2, 0, 2, false),
+            "error".to_owned(),
+        );
+    }
+
+    /// MCP 시작 오류는 키를 숨긴 뒤 표시 길이를 제한한다.
+    #[test]
+    fn mcp_connection_diagnostics_hide_credentials_before_truncation() {
+        let message = format_mcp_connection_error(
+            "MCP error -32000: Connection closed",
+            "private-key-long\nAttributeError: list_tools",
+            r#"["private-key", "private-key-long"]"#,
+        );
+        assert!(message.contains("AttributeError: list_tools"));
+        assert!(message.contains("[REDACTED]"));
+        assert!(!message.contains("private-key"));
+        assert!(!message.contains("-long"));
+        assert_eq!(format_mcp_connection_error("failure", "", "[]"), "failure");
+        assert_eq!(format_mcp_connection_error("failure", "stderr", "{}"), "");
+        let long = format!("{}private-key", "한".repeat(5000));
+        let bounded = format_mcp_connection_error("failure", &long, r#"["private-key"]"#);
+        assert_eq!(bounded.chars().count(), 4096);
+        assert!(!bounded.contains("private-key"));
+    }
+
+    /// MCP 경로 힌트 판정은 `Rust`가 담당한다.
+    #[test]
+    fn mcp_path_hint_is_planned_in_rust() {
+        assert!(should_append_mcp_path_hint_rust("npx", "spawn npx ENOENT"));
+        assert!(should_append_mcp_path_hint_rust("uvx", "spawn uvx ENOENT"));
+        assert!(!should_append_mcp_path_hint_rust(
+            "/opt/homebrew/bin/npx",
+            "spawn npx ENOENT"
+        ));
+        assert!(!should_append_mcp_path_hint_rust(
+            "npx",
+            "permission denied"
+        ));
+    }
+}

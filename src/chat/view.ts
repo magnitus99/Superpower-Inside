@@ -36,7 +36,7 @@ import { SaveAnswerModal } from './save-answer-modal';
 import { summarizeSessionTitle } from './session-title';
 import { captureWorkspaceMentionFiles, type WorkspaceMentionFiles } from './workspace-mentions';
 import { collectTagMentionFiles } from './tag-mentions';
-import { planTagMentionsRust, planPluginAwareIndicesRust } from '../rag/rust-core';
+import { planTagMentionsRust, planPluginAwareIndicesRust } from '../core/rust-core';
 import { renderComposerReferencePreview } from './composer-reference-preview';
 import { openSessionHistoryModal } from './session-modal';
 import {
@@ -113,7 +113,7 @@ import {
   type ComposerDraftSnapshot,
 } from './chat-composer';
 import { evaluateToolTrace } from './quality-evaluation';
-import { renderRagIndexingProgress } from '../rag/indexing-progress-view';
+import { renderSearchIndexingProgress } from '../core/indexing-progress-view';
 import {
   createChatReadinessSnapshot,
   type ChatReadinessItem,
@@ -183,7 +183,7 @@ import { isDomInstance } from '../utils/dom';
 import { promptWithModal } from '../utils/modal-prompts';
 import { EditMessageModal } from './edit-modal';
 import { MCP_STATUS_CHANGE_EVENT } from '../mcp/connection-state';
-import { planNativeToolCompatibilityFallbackRust } from '../rag/rust-core';
+import { planNativeToolCompatibilityFallbackRust } from '../core/rust-core';
 import { prepareLoadedSessionMessages } from './session-recovery';
 import { buildProviderConversation } from './provider-conversation';
 import { prepareProviderRequest } from '../llm/request-budget';
@@ -305,7 +305,7 @@ export class ChatView extends ItemView {
   private activeRun: ChatRunHandle<AbortController> | null;
   private runTokenSequence: number;
   private lastUserPrompt: string | null;
-  private skipAutoRagOnce = false;
+  private skipAutoSearchOnce = false;
   private pendingSubmittedDraft: ComposerDraftSnapshot | null;
   private pendingRegeneration: RegenerationDraft | null;
   private readonly sourcePanel: SourcePanel;
@@ -441,7 +441,7 @@ export class ChatView extends ItemView {
     this.registerSessionFileEvents();
     this.registerRefreshBusEvents();
     void this.plugin
-      .prepareRagForChat()
+      .prepareSearchForChat()
       .then(() => this.renderChatReadiness())
       .catch(() => this.renderChatReadiness());
   }
@@ -840,7 +840,7 @@ export class ChatView extends ItemView {
     }
     const searchStatus = this.plugin.getSearchStatusSnapshot?.();
     // null은 현재 snapshot의 확정된 idle이며 이전 별칭 요약으로 대체하지 않습니다.
-    const indexing = searchStatus ? searchStatus.indexing : this.plugin.getRagIndexingProgressSummary?.() ?? null;
+    const indexing = searchStatus ? searchStatus.indexing : this.plugin.getSearchIndexingProgressSummary?.() ?? null;
     const snapshot = createChatReadinessSnapshot({
       enabledProviderCount: this.getEnabledProviderCount(),
       availableModelCount: this.getAvailableModelCount(),
@@ -871,7 +871,7 @@ export class ChatView extends ItemView {
         for (const child of Array.from(row.children)) {
           if (!child.classList.contains('superpower-inside-indexing-progress')) setHidden(child as HTMLElement, true);
         }
-        renderRagIndexingProgress(row, indexing);
+        renderSearchIndexingProgress(row, indexing);
         const widget = row.querySelector<HTMLElement>('.superpower-inside-indexing-progress');
         if (widget) setHidden(widget, false);
         continue;
@@ -2378,7 +2378,7 @@ export class ChatView extends ItemView {
         await this.regenerateFromAssistant(msg.id);
         return;
       case 'send-without-rag':
-        this.skipAutoRagOnce = true;
+        this.skipAutoSearchOnce = true;
         await this.regenerateFromAssistant(msg.id);
         return;
       case 'copy-debug':
@@ -2900,8 +2900,8 @@ export class ChatView extends ItemView {
     if (!text || this.isStreaming) return;
     // "검색 없이 보내기"는 이번 실행 전체에 적용하고, 전체 볼트 연구 분기가
     // buildPromptContext를 건너뛰어도 다음 요청으로 남지 않게 여기서 소비합니다.
-    const skipAutoRag = this.skipAutoRagOnce;
-    this.skipAutoRagOnce = false;
+    const skipAutoRag = this.skipAutoSearchOnce;
+    this.skipAutoSearchOnce = false;
     const workspaceFiles = captureWorkspaceMentionFiles(this.app);
     const regeneration = this.pendingRegeneration;
     const previousUserQuestions = selectPreviousUserQuestions(
@@ -3066,7 +3066,7 @@ export class ChatView extends ItemView {
         this.preparationErrorEl?.setText(t('answerNotePreparing'));
         setHidden(this.preparationErrorEl, false);
         const detail = error instanceof Error ? error.message : String(error);
-        new Notice(t('contextRagLoadFailed', { error: redactDebugDetail(detail) }), 5000);
+        new Notice(t('contextSearchLoadFailed', { error: redactDebugDetail(detail) }), 5000);
       }
       return;
     }
@@ -3265,7 +3265,7 @@ export class ChatView extends ItemView {
         mentionOnlyServers.length === 0 &&
         (wholeVaultResearch || promptContext.vaultSearchEnabled === true);
       if (indexedVaultReview) {
-        await this.plugin.prepareRagForChat();
+        await this.plugin.prepareSearchForChat();
         if (!isChatRunActive(this.activeRun, run)) return;
         const deferAnswer = toolsEnabled && explicitlyMentionedServers.length > 0;
         const localSearchQuestion =
@@ -3327,8 +3327,8 @@ export class ChatView extends ItemView {
           discoveryCandidates: searchSource?.discoveryCandidates,
           discoveryPaths: indexedPaths,
           getFollowupPaths: async () => {
-            const { getRagCandidateFiles } = await import('../utils/vault');
-            const files = await getRagCandidateFiles(
+            const { getSearchCandidateFiles } = await import('../utils/vault');
+            const files = await getSearchCandidateFiles(
               this.app.vault, this.plugin.settings.rag, this.plugin.settings.chat,
             );
             return isReviewCurrent() ? files.map((file) => file.path) : [];
@@ -5162,7 +5162,7 @@ export class ChatView extends ItemView {
         }
         let resumedResearchDocumentCount: number | undefined;
         if (message.indexedReviewDiagnostics && explicitlyMentionedServers.length > 0) {
-          await this.plugin.prepareRagForChat();
+          await this.plugin.prepareSearchForChat();
           if (!isChatRunActive(this.activeRun, run)) return;
           const resumeFolderScopes = this.parseMentions(currentQuestion)
             .filter((mention) => mention.type === 'folder')
@@ -5427,7 +5427,7 @@ export class ChatView extends ItemView {
     workspaceFiles: WorkspaceMentionFiles = captureWorkspaceMentionFiles(this.app),
     provider?: LLMProvider,
     signal?: AbortSignal,
-    deferAutoRagToReview = false,
+    deferAutoSearchToReview = false,
     skipAutoRag = false,
   ): Promise<ContextBuildResult> {
     const parts: string[] = [];
@@ -5461,10 +5461,10 @@ export class ChatView extends ItemView {
       pluginDocumentation === null &&
       !this.parseMentions(lastUserText).some((mention) => mention.type === 'tag')
     ) {
-      await this.plugin.prepareRagForChat();
+      await this.plugin.prepareSearchForChat();
     }
-    const { getRagCandidateFiles, isExplicitRagReadAllowed } = await import('../utils/vault');
-    const candidateFiles = await getRagCandidateFiles(
+    const { getSearchCandidateFiles, isExplicitSearchReadAllowed } = await import('../utils/vault');
+    const candidateFiles = await getSearchCandidateFiles(
       this.app.vault,
       this.plugin.settings.rag,
       this.plugin.settings.chat,
@@ -5474,7 +5474,7 @@ export class ChatView extends ItemView {
       workspaceFiles,
       candidatePaths: new Set(candidateFiles.map((file) => file.path)),
       isExplicitReadAllowed: (file) =>
-        isExplicitRagReadAllowed(
+        isExplicitSearchReadAllowed(
           this.app.vault,
           file,
           this.plugin.settings.rag,
@@ -5485,7 +5485,7 @@ export class ChatView extends ItemView {
       deferImplicitFolderEvidenceToTools,
       explicitContextOnly: pluginDocumentation !== null,
       enableVaultSearch: !skipAutoRag && pluginDocumentation === null,
-      deferAutoRagToReview,
+      deferAutoSearchToReview,
       signal,
       queryExpander: (question) => expandVaultSearchPlan(question, previousUserQuestions),
     });

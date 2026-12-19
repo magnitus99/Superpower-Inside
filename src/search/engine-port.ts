@@ -1,7 +1,7 @@
 import type { IndexedSearchConfidence } from './confidence';
 
 // 검색 화면과 검색 엔진의 계약.
-// 엔진(src/rag/rust-core.ts planIndexedEvidenceRust/verifyIndexedEvidenceRust)이 구절 선택·검증·순위를
+// 엔진(src/core/rust-core.ts planIndexedEvidenceRust/verifyIndexedEvidenceRust)이 구절 선택·검증·순위를
 // 담당하고, UI는 받은 순서 그대로 그룹핑·강조·표시만 한다.
 
 export interface SearchFilters {
@@ -12,8 +12,8 @@ export interface SearchFilters {
   modifiedAfter?: number;
 }
 
-/** 하이브리드 후보 단계의 준비 상태. 초기화 중에는 빈 no-candidate로 확정하지 않는다. */
-export type SearchCandidateState = 'ready' | 'indexing' | 'initializing' | 'unavailable';
+/** 검색 후보 준비 상태. 색인 준비 중에는 빈 결과로 확정하지 않는다. */
+export type SearchCandidateState = 'ready' | 'indexing' | 'unavailable';
 
 export interface SearchRequest {
   query: string;
@@ -82,7 +82,7 @@ export interface SearchDiagnostics {
 }
 
 export interface SearchCoverage {
-  /** `all`은 전체 색인, `candidates`는 하이브리드 후보 경로만 검토한 범위입니다. */
+  /** `all`은 전체 색인, `candidates`는 후보 범위만 검토한 범위입니다. */
   documentScope: 'all' | 'candidates';
   status: 'supported' | 'incomplete' | 'budget-exhausted';
   reviewedDocuments: number;

@@ -7,7 +7,7 @@ import {
   createGeminiOAuthProvider,
 } from './gemini-provider';
 import { prepareProviderRequest } from './request-budget';
-import { normalizeProviderUsageRust, planChatGPTRust } from '../rag/rust-core';
+import { normalizeProviderUsageRust, planChatGPTRust } from '../core/rust-core';
 import type {
   CustomOpenAIProviderConfig,
   ProviderApiFormat,
@@ -277,7 +277,7 @@ export function normalizeForOllama(messages: ChatMessage[]): Record<string, unkn
 }
 
 export interface LLMProvider {
-  readonly contextBudget?: import('../rag/rust-core').ModelContextBudget;
+  readonly contextBudget?: import('../core/rust-core').ModelContextBudget;
   readonly capability: ProviderCapabilitySnapshot;
   getObservedModel?(): string | undefined;
   chat(

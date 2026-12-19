@@ -20,12 +20,11 @@ function fixture() {
     contentHash: filePath,
     sourceMtime: 1,
     sourceSize: 100,
-    vectorCount: 1,
+    passageCount: 1,
     updated: 1,
   }));
   const entries = paths.map((filePath, index) => ({
     id: filePath,
-    vector: [],
     metadata: {
       filePath,
       startLine: 0,

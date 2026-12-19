@@ -7,7 +7,6 @@ export function buildChatTraceConfigSnapshot(
 ): ChatTraceConfigSnapshot {
   return {
     rag: {
-      minScore: settings.rag.minScore,
       excludePaths: settings.rag.excludePaths,
       excludeExts: settings.rag.excludeExts,
       excludeChatFolder: settings.rag.excludeChatFolder,

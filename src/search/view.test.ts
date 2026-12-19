@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { t } from '../i18n';
-import type { SearchStatusSnapshot } from '../rag/search-status';
+import type { SearchStatusSnapshot } from '../core/search-status';
 import type { SearchEvidence, SearchPort, SearchResponse } from './engine-port';
 
 const dom = vi.hoisted(() => {
@@ -208,7 +208,6 @@ type TestElement = InstanceType<typeof dom.TestElement>;
 interface HarnessOptions {
   port: SearchPort | null;
   totalDocuments?: number;
-  staleDocuments?: number;
   readiness?: SearchStatusSnapshot['readiness'];
   indexing?: SearchStatusSnapshot['indexing'];
 }
@@ -247,13 +246,15 @@ function createHarness(options: HarnessOptions) {
     getSearchStatusSnapshot: () => ({
       readiness: state.readiness,
       keywordIndex: 'ready',
-      ragStatus:
+      searchStatus:
         options.totalDocuments === undefined
           ? null
           : {
-              totalDocuments: options.totalDocuments,
-              staleDocuments: options.staleDocuments ?? 0,
-              missingDocuments: 0,
+              totalCandidates: options.totalDocuments,
+              indexedDocuments: options.totalDocuments,
+              failedDocuments: 0,
+              excludedDocuments: 0,
+              lastCalculatedAt: 1,
             },
       indexing: state.indexing,
     }),
@@ -371,8 +372,6 @@ describe('검색 화면 구조', () => {
         phase: 'file',
         completedFiles: 2,
         totalFiles: 5,
-        currentFileEmbeddedChunks: null,
-        currentFileTotalChunks: null,
         etaRemainingMs: null,
       },
     });
@@ -380,14 +379,14 @@ describe('검색 화면 구조', () => {
     const root = contentOf(harness.view);
     const index = root.querySelector('.superpower-inside-search-index');
 
-    expect(index?.querySelector('.superpower-inside-indexing-headline')?.textContent).toBe(t('chatReadinessRagIndexing'));
+    expect(index?.querySelector('.superpower-inside-indexing-headline')?.textContent).toBe(t('chatReadinessSearchIndexing'));
     expect(index?.querySelector('.superpower-inside-indexing-value-completed')?.textContent).toBe('2 / 5');
     expect(index?.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
     // 버튼을 비활성화하면 브라우저의 Enter 암시 제출도 막히므로 대기 등록은 허용합니다.
     expect(root.querySelector('.superpower-inside-search-run')?.disabled).toBe(false);
   });
 
-  it('준비 중에는 키워드 색인만 남아도 부분 색인 검색을 막고 대기 등록은 받는다', async () => {
+  it('준비 중에는 부분 색인 검색을 막고 대기 등록은 받는다', async () => {
     const harness = createHarness({
       port: null,
       totalDocuments: 10,
@@ -396,18 +395,14 @@ describe('검색 화면 구조', () => {
         phase: 'preparing',
         completedFiles: 0,
         totalFiles: 0,
-        currentFileEmbeddedChunks: null,
-        currentFileTotalChunks: null,
         etaRemainingMs: null,
-        keywordRestore: { processedDocuments: 1_200, expectedDocuments: 0 },
       },
     });
     await harness.view.onOpen();
     const root = contentOf(harness.view);
     const index = root.querySelector('.superpower-inside-search-index');
 
-    expect(index?.textOf()).toContain(t('chatReadinessRagIndexing'));
-    expect(index?.textOf()).toContain('1,200');
+    expect(index?.textOf()).toContain(t('chatReadinessSearchIndexing'));
     // 부분 색인을 정상 결과로 쓰지 않지만, 질의를 대기 등록할 수 있도록 제출은 엽니다.
     expect(root.querySelector('.superpower-inside-search-run')?.disabled).toBe(false);
   });
@@ -422,10 +417,7 @@ describe('검색 화면 구조', () => {
         phase: 'preparing',
         completedFiles: 0,
         totalFiles: 0,
-        currentFileEmbeddedChunks: null,
-        currentFileTotalChunks: null,
         etaRemainingMs: null,
-        keywordRestore: { processedDocuments: 12, expectedDocuments: 100 },
       },
     });
     await harness.view.onOpen();
@@ -463,8 +455,6 @@ describe('검색 화면 구조', () => {
         phase: 'preparing',
         completedFiles: 0,
         totalFiles: 0,
-        currentFileEmbeddedChunks: null,
-        currentFileTotalChunks: null,
         etaRemainingMs: null,
       },
     });
@@ -507,8 +497,6 @@ describe('검색 화면 구조', () => {
       phase: 'file',
       completedFiles: 1,
       totalFiles: 4,
-      currentFileEmbeddedChunks: null,
-      currentFileTotalChunks: null,
       etaRemainingMs: null,
     });
     await flush();
@@ -553,8 +541,6 @@ describe('검색 화면 구조', () => {
       phase: 'file',
       completedFiles: 1,
       totalFiles: 4,
-      currentFileEmbeddedChunks: null,
-      currentFileTotalChunks: null,
       etaRemainingMs: null,
     });
     await flush();
@@ -595,8 +581,6 @@ describe('검색 화면 구조', () => {
       phase: 'file',
       completedFiles: 1,
       totalFiles: 4,
-      currentFileEmbeddedChunks: null,
-      currentFileTotalChunks: null,
       etaRemainingMs: null,
     });
     await flush();
@@ -636,8 +620,6 @@ describe('검색 화면 구조', () => {
         phase: 'preparing',
         completedFiles: 0,
         totalFiles: 0,
-        currentFileEmbeddedChunks: null,
-        currentFileTotalChunks: null,
         etaRemainingMs: null,
       },
     });
@@ -672,7 +654,7 @@ describe('검색 화면 구조', () => {
     const root = contentOf(harness.view);
 
     expect(root.querySelector('.superpower-inside-search-index')?.textOf()).toContain(
-      t('chatReadinessRagNotReady'),
+      t('chatReadinessSearchNotReady'),
     );
     expect(root.querySelector('.superpower-inside-search-run')?.disabled).toBe(false);
   });
@@ -707,17 +689,6 @@ describe('검색 화면 구조', () => {
       t('searchIndexMissing'),
     );
     expect(root.querySelector('.superpower-inside-search-run')?.disabled).toBe(true);
-  });
-
-  it('오래된 색인이면 갱신 대기 수를 알린다', async () => {
-    const harness = createHarness({ port: null, totalDocuments: 10, staleDocuments: 3 });
-    await harness.view.onOpen();
-    const root = contentOf(harness.view);
-
-    expect(root.querySelector('.superpower-inside-search-index')?.textOf()).toBe(
-      t('searchIndexStale', { count: 3 }),
-    );
-    expect(root.querySelector('.superpower-inside-search-run')?.disabled).toBe(false);
   });
 
   it('검색 엔진 포트가 없으면 사용 불가 상태를 표시한다', async () => {
@@ -913,7 +884,7 @@ describe('공유 진행 widget 수명', () => {
     const { view, setReadiness } = createHarness({ port: null, totalDocuments: 0, readiness: 'preparing', indexing: null });
     await view.onOpen();
     const root = view.containerEl.children[1] as unknown as TestElement;
-    const indexing: NonNullable<SearchStatusSnapshot['indexing']> = { phase: 'preparing', activity: 'preparing', completedFiles: 0, totalFiles: 0, currentFileEmbeddedChunks: null, currentFileTotalChunks: null, etaRemainingMs: null, work: { stage: 'restoring-keyword-documents', unit: 'documents', processedUnits: 41984, totalUnits: 135835, elapsedMs: 252000, lastProgressAgeMs: 1000, remainingMs: 540000, ratePerSecond: 166, confidence: 'low', etaReason: 'observed-rate' } };
+    const indexing: NonNullable<SearchStatusSnapshot['indexing']> = { phase: 'preparing', activity: 'preparing', completedFiles: 0, totalFiles: 0, etaRemainingMs: null, work: { stage: 'restoring-keyword-documents', unit: 'documents', processedUnits: 41984, totalUnits: 135835, elapsedMs: 252000, lastProgressAgeMs: 1000, remainingMs: 540000, ratePerSecond: 166, confidence: 'low', etaReason: 'observed-rate' } };
     setReadiness('preparing', indexing);
     const widget = root.querySelector('.superpower-inside-indexing-progress')!;
     expect(widget.textOf()).toContain('41,984 / 135,835');
@@ -927,7 +898,7 @@ describe('공유 진행 widget 수명', () => {
     await view.onClose();
   });
   it('old serving ready에서 building 갱신·terminal에도 같은 버튼과 펼침을 유지한다', async () => {
-    const indexing: NonNullable<SearchStatusSnapshot['indexing']> = { phase: 'all', activity: 'indexing', servingAvailable: true, totalFilesKnown: true, completedFiles: 1200, totalFiles: 4000, currentFileEmbeddedChunks: null, currentFileTotalChunks: null, etaRemainingMs: null };
+    const indexing: NonNullable<SearchStatusSnapshot['indexing']> = { phase: 'all', activity: 'indexing', servingAvailable: true, totalFilesKnown: true, completedFiles: 1200, totalFiles: 4000, etaRemainingMs: null };
     const { view, setReadiness } = createHarness({ port: null, totalDocuments: 1200, readiness: 'ready', indexing });
     await view.onOpen();
     const root = view.containerEl.children[1] as unknown as TestElement;
@@ -944,7 +915,7 @@ describe('공유 진행 widget 수명', () => {
     expect(widget?.textOf()).toContain('1,201 / 4,000');
     setReadiness('ready', { ...indexing, activity: 'partial' });
     expect(widget?.querySelector('button')).toBe(button);
-    expect(widget?.textOf()).toContain(t('ragSharedPartialDetail'));
+    expect(widget?.textOf()).toContain(t('searchSharedPartialDetail'));
     expect(button?.getAttribute('aria-expanded')).toBe('true');
     await view.onClose();
   });

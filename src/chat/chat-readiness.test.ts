@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   createChatReadinessSnapshot,
   resolveChatRetrievalReadiness,
-  selectRagContextEngine,
 } from './chat-readiness';
 
 
@@ -145,15 +144,13 @@ describe('검색 준비 상태 요약', () => {
         phase: 'file',
         completedFiles: 12,
         totalFiles: 40,
-        currentFileEmbeddedChunks: 30,
-        currentFileTotalChunks: 120,
         etaRemainingMs: 95_000,
       },
     });
     expect(snapshot.items[0]).toEqual(
       expect.objectContaining({
         kind: 'rag',
-        detail: '파일 색인 · 문서 12/40개 · 현재 문서 30/120 청크 · 남은 시간 1m 35s',
+        detail: '파일 색인 · 문서 12/40개 · 남은 시간 1m 35s',
       }),
     );
   });
@@ -168,31 +165,10 @@ describe('검색 준비 상태 요약', () => {
         phase: 'preparing',
         completedFiles: 0,
         totalFiles: 0,
-        currentFileEmbeddedChunks: null,
-        currentFileTotalChunks: null,
         etaRemainingMs: null,
       },
     });
     expect(snapshot.items[0]?.detail).toBe('준비 · 남은 시간 계산 중');
-  });
-
-  it('키워드 색인 복원 중에는 읽은 문서 수를 보여 준다', () => {
-    const snapshot = createChatReadinessSnapshot({
-      enabledProviderCount: 1,
-      availableModelCount: 1,
-      selectedModel: 'model-a',
-      retrieval: 'preparing',
-      indexing: {
-        phase: 'preparing',
-        completedFiles: 0,
-        totalFiles: 0,
-        currentFileEmbeddedChunks: null,
-        currentFileTotalChunks: null,
-        etaRemainingMs: null,
-        keywordRestore: { processedDocuments: 1_200, expectedDocuments: 5_400 },
-      },
-    });
-    expect(snapshot.items[0]?.detail).toBe('키워드 색인을 다시 읽는 중 · 문서 1200/5400');
   });
 
   it('초기화 실패·건너뜀과 색인 사용 불가는 제한 상태로 남긴다', () => {
@@ -214,49 +190,16 @@ describe('검색 준비 상태 요약', () => {
     ).toBe('degraded');
   });
 
-  it('한 검색 백엔드가 살아 있으면 다른 백엔드의 제한을 검색 불가로 낮추지 않는다', () => {
-    // 임베딩 초기화가 건너뛰어도 BM25 색인이 준비됐으면 lexical 검색은 가능합니다.
-    expect(
-      resolveChatRetrievalReadiness({
-        initializing: false,
-        failed: true,
-        keywordIndex: 'ready',
-        indexing: false,
-        searchBackendReady: true,
-      }),
-    ).toBe('ready');
-    // 키워드 작업자가 실패해도 벡터 색인이 준비됐으면 검색은 가능합니다.
-    expect(
-      resolveChatRetrievalReadiness({
-        initializing: false,
-        failed: true,
-        keywordIndex: 'unavailable',
-        indexing: false,
-        searchBackendReady: true,
-      }),
-    ).toBe('ready');
-  });
-});
-
-describe('검색 컨텍스트 엔진 경계', () => {
-  it('ready일 때만 색인 엔진을 컨텍스트 구성에 전달한다', () => {
-    const engine = { query: () => Promise.resolve([]) };
-    expect(selectRagContextEngine(engine, 'ready')).toBe(engine);
-    expect(selectRagContextEngine(engine, 'preparing')).toBeNull();
-    expect(selectRagContextEngine(engine, 'degraded')).toBeNull();
-    expect(selectRagContextEngine(null, 'ready')).toBeNull();
-  });
 });
 
 describe('serving ready와 building 안내의 분리', () => {
-  const indexing = { phase: 'all', activity: 'indexing', servingAvailable: true, completedFiles: 1200, totalFiles: 4000, totalFilesKnown: true, currentFileEmbeddedChunks: null, currentFileTotalChunks: null, etaRemainingMs: null } as const;
+  const indexing = { phase: 'all', activity: 'indexing', servingAvailable: true, completedFiles: 1200, totalFiles: 4000, totalFilesKnown: true, etaRemainingMs: null } as const;
   const input = { enabledProviderCount: 1, availableModelCount: 1, selectedModel: 'example:model', retrieval: 'ready', indexing } as const;
   it.each(['indexing', 'settling', 'partial', 'failed', 'paused', 'cancelled'] as const)('%s 안내가 있어도 ready 검색과 전송을 유지한다', activity => {
     const snapshot = createChatReadinessSnapshot({ ...input, indexing: { ...indexing, activity } });
     expect(snapshot).toMatchObject({ status: 'ready', blocksSend: false });
     expect(snapshot.items).toHaveLength(1);
     expect(snapshot.items[0].kind).toBe('rag');
-    expect(selectRagContextEngine(indexing, input.retrieval)).toBe(indexing);
   });
   it('building 숫자보다 연결·선택 모델 차단을 우선한다', () => {
     expect(createChatReadinessSnapshot({ ...input, enabledProviderCount: 0 }).items.map(item => item.kind)).toEqual(['provider']);

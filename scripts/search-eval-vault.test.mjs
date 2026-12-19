@@ -92,13 +92,13 @@ describe('실볼트 하네스의 독립 합성 호스트', () => {
     expect(report.candidateReadiness).toBe('ready');
   });
 
-  it('제품 포트가 없으면 구형 ragEngine으로 조용히 대체하지 않는다', () => {
+  it('제품 포트가 없으면 구형 검색 엔진으로 조용히 대체하지 않는다', () => {
     const outputs = [];
     runInNewContext(buildEvaluationCode({ queries: 1, statusPath: 'status', outputPath: 'report' }), {
-      app: { plugins: { plugins: { 'superpower-inside': { ragEngine: {} } } } },
+      app: { plugins: { plugins: { 'superpower-inside': { searchEngine: {} } } } },
       require: () => ({ writeFileSync: (_target, content) => outputs.push(JSON.parse(content)) }),
       process: { pid: 1 },
     });
-    expect(outputs.at(-1)).toEqual({ completed: false, stage: 'new-search-port-required' });
+    expect(outputs.at(-1)).toEqual({ completed: false, stage: 'search-port-required' });
   });
 });

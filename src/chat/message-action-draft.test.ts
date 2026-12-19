@@ -5,7 +5,7 @@ import { prepareChatProviderForModel } from '../llm/provider-resolution';
 import { resolveProviderCapability } from '../llm/provider-capabilities';
 import type { LLMProvider } from '../llm/providers';
 import * as indexedSearch from '../search/indexed-search-deps';
-import { getRagCandidateFiles } from '../utils/vault';
+import { getSearchCandidateFiles } from '../utils/vault';
 import { reviewIndexedVault, type IndexedVaultReviewResult } from '../agent/indexed-vault-review';
 
 vi.mock('obsidian', () => ({
@@ -25,7 +25,7 @@ vi.mock('../agent/indexed-vault-review', async (importOriginal) => ({
 }));
 vi.mock('../utils/vault', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../utils/vault')>()),
-  getRagCandidateFiles: vi.fn(() => Promise.resolve([])),
+  getSearchCandidateFiles: vi.fn(() => Promise.resolve([])),
 }));
 
 afterEach(() => vi.unstubAllGlobals());
@@ -94,7 +94,7 @@ function createReviewResult(
 
 interface ActionView {
   inputArea: { value: string };
-  skipAutoRagOnce?: boolean;
+  skipAutoSearchOnce?: boolean;
   handleSend(text?: string, sourceMessage?: ChatMessageWithMeta): Promise<void>;
   regenerateFromAssistant(messageId: string): Promise<void>;
   repairSourceWarning(warning: SourceValidationWarning, messageId: string): void;
@@ -263,7 +263,7 @@ function fakeLexicalService(
         })),
         inventory: { terms: [], phrases: [] },
       }),
-  } as unknown as import('../rag/lexical-index-service').LexicalIndexService;
+  } as unknown as import('../core/lexical-index-service').LexicalIndexService;
 }
 
 describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
@@ -385,7 +385,7 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
     const resumeLoop = vi.fn<(options: { baseMessages: import('../llm/providers').ChatMessage[] }) => Promise<void>>()
       .mockResolvedValue(undefined);
     Object.assign(view, {
-      plugin: { settings, prepareRagForChat: vi.fn(), getRetrievalReadiness: () => readiness },
+      plugin: { settings, prepareSearchForChat: vi.fn(), getRetrievalReadiness: () => readiness },
       updateMessage: vi.fn((id: string, _content: string, _done: boolean, _reasoning?: string,
         _toolCalls?: ChatMessageWithMeta['toolCalls'], meta?: Partial<ChatMessageWithMeta>) => {
         const message = storedMessages.find((item) => item.id === id);
@@ -571,7 +571,7 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
       parseMentions: () => [{ type: 'folder', name: 'Synthetic' }, { type: 'tag', name: 'limited' }],
       plugin: {
         settings: { pluginAwareEnabled: false, chat: { defaultModel: 'ollama:synthetic' } },
-        getRetrievalReadiness: () => 'ready', prepareRagForChat: vi.fn(),
+        getRetrievalReadiness: () => 'ready', prepareSearchForChat: vi.fn(),
       },
     });
     vi.mocked(reviewIndexedVault).mockResolvedValue(createReviewResult());
@@ -604,7 +604,7 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
       plugin: {
         ...plugin,
         getRetrievalReadiness: () => readiness,
-        prepareRagForChat: vi.fn(),
+        prepareSearchForChat: vi.fn(),
         documentCorpus: {
           getIndexedFilePaths: () => Promise.resolve([]),
           getEntriesByFilePaths: () => Promise.resolve([]),
@@ -738,8 +738,8 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
       plugin: {
         settings: { pluginAwareEnabled: false, chat: { defaultModel: 'ollama:synthetic' } },
         getRetrievalReadiness: () => 'ready',
-        prepareRagForChat: vi.fn(),
-        ragEngine: null,
+        prepareSearchForChat: vi.fn(),
+        searchEngine: null,
         documentCorpus: {
           getIndexedFilePaths: () => Promise.resolve(['Synthetic.md']),
           getEntriesByFilePaths: () => Promise.resolve([]),
@@ -771,7 +771,7 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
       vaultSearchEnabled: true,
     });
     const matchedPath = 'Synthetic/Matched.md';
-    vi.mocked(getRagCandidateFiles).mockResolvedValueOnce([
+    vi.mocked(getSearchCandidateFiles).mockResolvedValueOnce([
       { path: matchedPath }, { path: 'Synthetic/Other.md' },
     ] as import('obsidian').TFile[]);
     const service = fakeLexicalService(
@@ -782,7 +782,7 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
     Object.assign(view, {
       plugin: {
         ...plugin,
-        prepareRagForChat: vi.fn(),
+        prepareSearchForChat: vi.fn(),
         getLexicalIndexService: () => service,
       },
     });
@@ -815,13 +815,13 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
       plugin: {
         settings: { pluginAwareEnabled: false, chat: { defaultModel: 'ollama:synthetic' } },
         getRetrievalReadiness: () => 'ready',
-        prepareRagForChat: vi.fn(),
+        prepareSearchForChat: vi.fn(),
         documentCorpus: {
           getIndexedFilePaths: () => Promise.resolve(['Synthetic.md']),
           getEntriesByFilePaths: () => Promise.resolve([]),
           getFileIndexRecords: () => Promise.resolve([]),
         },
-        ragEngine: null,
+        searchEngine: null,
       },
       getEffectiveMcpServerNames: () => ['optional-server'],
       collectToolDefinitions,
@@ -893,13 +893,13 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
         plugin: {
           settings: { pluginAwareEnabled: false, chat: { defaultModel: 'ollama:synthetic' } },
           getRetrievalReadiness: () => 'ready',
-          prepareRagForChat: vi.fn(),
+          prepareSearchForChat: vi.fn(),
           documentCorpus: {
             getIndexedFilePaths: () => Promise.resolve(['Synthetic.md']),
             getEntriesByFilePaths: () => Promise.resolve([]),
             getFileIndexRecords: () => Promise.resolve([]),
           },
-          ragEngine: null,
+          searchEngine: null,
           logger: { warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
         },
         getEffectiveMcpServerNames: () => ['optional-server'],
@@ -956,8 +956,8 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
       plugin: {
         settings: { pluginAwareEnabled: false, chat: { defaultModel: 'ollama:synthetic' } },
         getRetrievalReadiness: () => 'ready',
-        prepareRagForChat: vi.fn(),
-        ragEngine: null,
+        prepareSearchForChat: vi.fn(),
+        searchEngine: null,
       },
     });
     vi.mocked(reviewIndexedVault).mockResolvedValue(createReviewResult());
@@ -974,10 +974,10 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
     Object.assign(view, {
       plugin: {
         settings: { pluginAwareEnabled: false, chat: { defaultModel: 'ollama:synthetic' } },
-        prepareRagForChat: vi.fn(),
-        ragEngine: null,
+        prepareSearchForChat: vi.fn(),
+        searchEngine: null,
       },
-      skipAutoRagOnce: true,
+      skipAutoSearchOnce: true,
     });
     context.mockResolvedValue({
       systemPrompt: null,
@@ -990,7 +990,7 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
     await view.handleSend('이 볼트 전체를 조사해서 요약해줘');
 
     expect(context.mock.calls[0]?.[7]).toBe(true);
-    expect(view.skipAutoRagOnce).toBe(false);
+    expect(view.skipAutoSearchOnce).toBe(false);
     expect(reviewIndexedVault).not.toHaveBeenCalled();
     expect(stream).toHaveBeenCalled();
   });
@@ -1001,8 +1001,8 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
     Object.assign(view, {
       plugin: {
         settings: { pluginAwareEnabled: false, chat: { defaultModel: 'ollama:synthetic' } },
-        prepareRagForChat: vi.fn(),
-        ragEngine: null,
+        prepareSearchForChat: vi.fn(),
+        searchEngine: null,
       },
       getMentionedServerNames: () => ['synthetic-server'],
       getMentionOnlyServers: () => ['synthetic-server'],
@@ -1038,8 +1038,8 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
     Object.assign(view, {
       plugin: {
         settings: { pluginAwareEnabled: false, chat: { defaultModel: 'ollama:synthetic' } },
-        prepareRagForChat: vi.fn(),
-        ragEngine: null,
+        prepareSearchForChat: vi.fn(),
+        searchEngine: null,
         getRetrievalReadiness: () => 'ready',
       },
       getMentionedServerNames: () => ['external'],
@@ -1105,7 +1105,7 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
       warnings: [],
       vaultSearchEnabled: true,
     });
-    vi.mocked(getRagCandidateFiles).mockResolvedValueOnce([
+    vi.mocked(getSearchCandidateFiles).mockResolvedValueOnce([
       { path: 'Synthetic/Hybrid.md' },
     ] as import('obsidian').TFile[]);
     const corpus = {
@@ -1125,7 +1125,7 @@ describe('행동 전송과 일반 전송의 초안 수명 주기', () => {
       sourceReader: vi.fn(),
     };
     const pluginBase = (view as unknown as { plugin: Record<string, unknown> }).plugin;
-    Object.assign(view, { plugin: { ...pluginBase, prepareRagForChat: vi.fn(), getLexicalIndexService: () => null } });
+    Object.assign(view, { plugin: { ...pluginBase, prepareSearchForChat: vi.fn(), getLexicalIndexService: () => null } });
     const collect = vi.spyOn(indexedSearch, 'collectIndexedSearchSource').mockResolvedValue(source);
     try {
       vi.mocked(reviewIndexedVault).mockImplementationOnce(async (options) => {
@@ -1337,7 +1337,7 @@ describe('전수 검수 뒤 승인 대기 재개', () => {
       plugin: {
         settings: { pluginAwareEnabled: false, chat: { mcpMentionOnly: true } },
         getRetrievalReadiness: () => 'ready',
-        prepareRagForChat: vi.fn().mockResolvedValue(undefined),
+        prepareSearchForChat: vi.fn().mockResolvedValue(undefined),
         getLexicalIndexService: () =>
           fakeLexicalService(['Current/Fresh.md'], [
             { path: 'Current/Fresh.md', score: 1, startLine: 1, endLine: 1 },
@@ -1371,7 +1371,7 @@ describe('전수 검수 뒤 승인 대기 재개', () => {
       runToolResponseLoop,
       formatErrorDetail: () => '합성 오류',
     });
-    vi.mocked(getRagCandidateFiles).mockResolvedValueOnce([
+    vi.mocked(getSearchCandidateFiles).mockResolvedValueOnce([
       { path: 'Current/Fresh.md' },
     ] as import('obsidian').TFile[]);
     await view.approveToolCall('answer', 'pending-call');

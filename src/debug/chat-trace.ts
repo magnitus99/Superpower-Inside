@@ -43,7 +43,6 @@ function redactedClip(value: string | undefined, limit = MAX_TEXT_CHARS): string
 /** 추적에 함께 남기는 설정 스냅샷입니다. */
 export interface ChatTraceConfigSnapshot {
   rag: {
-    minScore: number;
     excludePaths: string[];
     excludeExts: string[];
     excludeChatFolder: boolean;

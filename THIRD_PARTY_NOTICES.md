@@ -337,7 +337,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## fflate 0.8.4
 
-내장 RAG WASM의 gzip payload를 오프라인 Node·브라우저에서 동기 복원하는 데 포함합니다.
+내장 WASM 코어의 gzip payload를 오프라인 Node·브라우저에서 동기 복원하는 데 포함합니다.
 
 https://github.com/101arrowz/fflate
 

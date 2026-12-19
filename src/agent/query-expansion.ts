@@ -1,5 +1,5 @@
 import type { LLMProvider } from '../llm/providers';
-import { planQueryExpansionRust, type RustIndexedSearchFacet } from '../rag/rust-core';
+import { planQueryExpansionRust, type RustIndexedSearchFacet } from '../core/rust-core';
 import { t } from '../i18n';
 
 const MAX_EXPANSION_TERMS_PER_FACET = 8;

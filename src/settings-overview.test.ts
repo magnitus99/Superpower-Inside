@@ -14,7 +14,7 @@ vi.mock('obsidian', () => ({
   Setting: class {},
 }));
 import { setLanguage, t } from './i18n';
-import type { RagStatusSummary } from './rag/status-summary';
+import type { SearchStatusSummary } from './core/status-summary';
 import {
   buildSettingsOverviewSnapshot,
   resolveSettingsRetrievalReadiness,
@@ -42,25 +42,22 @@ function buildRuntime(
   override: Partial<SettingsOverviewRuntimeState> = {},
 ): SettingsOverviewRuntimeState {
   return {
-    ragStatus: null,
+    searchStatus: null,
     mcpConnectionState: 'idle',
     mcpServers: [],
-    isRagIndexing: false,
+    isSearchIndexing: false,
     retrievalReadiness: 'ready',
     ...override,
   };
 }
 
-function buildRagStatus(override: Partial<RagStatusSummary> = {}): RagStatusSummary {
+function buildSearchStatus(override: Partial<SearchStatusSummary> = {}): SearchStatusSummary {
   return {
-    totalDocuments: 12,
-    healthyDocuments: 12,
-    missingDocuments: 0,
-    staleDocuments: 0,
-    unknownDocuments: 0,
+    totalCandidates: 12,
+    indexedDocuments: 12,
+    failedDocuments: 0,
     excludedDocuments: 3,
     lastCalculatedAt: 1_780_371_000_000,
-    updateRequiredDocuments: [],
     ...override,
   };
 }
@@ -261,12 +258,7 @@ describe('설정 Overview snapshot', () => {
         mcpServers: [{ name: 'context7', command: 'npx', args: [], env: {} }],
       }),
       runtime: buildRuntime({
-        ragStatus: buildRagStatus({
-          staleDocuments: 1,
-          updateRequiredDocuments: [
-            { path: 'stale.md', status: 'stale', reason: '수정됨', mtime: 1, size: 1 },
-          ],
-        }),
+        searchStatus: buildSearchStatus({ failedDocuments: 1 }),
         mcpConnectionState: 'error',
         mcpServers: [{ name: 'context7', status: 'error', error: 'spawn failed' }],
       }),
@@ -290,17 +282,17 @@ describe('설정 Overview snapshot', () => {
     const preparing = buildSettingsOverviewSnapshot({
       settings: buildSettings(),
       runtime: buildRuntime({
-        ragStatus: buildRagStatus(),
-        isRagIndexing: true,
+        searchStatus: buildSearchStatus(),
+        isSearchIndexing: true,
         retrievalReadiness: 'preparing',
       }),
     });
 
     expect(preparing.retrievalReadiness).toBe('preparing');
     expect(preparing.rag).toMatchObject({
-      value: t('chatReadinessRagIndexing'),
-      statusLabel: t('chatReadinessRagIndexing'),
-      detail: t('chatReadinessRagIndexingDetail'),
+      value: t('chatReadinessSearchIndexing'),
+      statusLabel: t('chatReadinessSearchIndexing'),
+      detail: t('chatReadinessSearchIndexingDetail'),
       tone: 'neutral',
       target: 'rag',
     });
@@ -312,25 +304,25 @@ describe('설정 Overview snapshot', () => {
     const degraded = buildSettingsOverviewSnapshot({
       settings: buildSettings(),
       runtime: buildRuntime({
-        ragStatus: buildRagStatus(),
-        isRagIndexing: true,
+        searchStatus: buildSearchStatus(),
+        isSearchIndexing: true,
         retrievalReadiness: 'degraded',
       }),
     });
 
     expect(degraded.retrievalReadiness).toBe('degraded');
     expect(degraded.rag).toMatchObject({
-      value: t('chatReadinessRagNotReady'),
-      statusLabel: t('chatReadinessRagNotReady'),
-      detail: t('chatReadinessRagNotReadyDetail'),
+      value: t('chatReadinessSearchNotReady'),
+      statusLabel: t('chatReadinessSearchNotReady'),
+      detail: t('chatReadinessSearchNotReadyDetail'),
       tone: 'danger',
       target: 'rag',
     });
     expect(degraded.rag.value).not.toBe(t('overviewLatest'));
     expect(degraded.attentionItems).toContainEqual({
       id: 'rag-retrieval-degraded',
-      label: t('chatReadinessRagNotReady'),
-      detail: t('chatReadinessRagNotReadyDetail'),
+      label: t('chatReadinessSearchNotReady'),
+      detail: t('chatReadinessSearchNotReadyDetail'),
       tone: 'danger',
       target: 'rag',
       actionLabel: t('overviewOpenRag'),

@@ -1,5 +1,5 @@
 import type { IndexedEvidenceCandidate, IndexedVaultReviewOptions } from './indexed-vault-review';
-import { pageIndexedDiscoveryRust, scopeIndexedDiscoveryRust } from '../rag/rust-core';
+import { pageIndexedDiscoveryRust, scopeIndexedDiscoveryRust } from '../core/rust-core';
 import { LiteralInventoryError, type LiteralInventoryHandle, type LiteralInventorySummary } from './literal-inventory-contract';
 import { appLogger } from '../utils/logger';
 

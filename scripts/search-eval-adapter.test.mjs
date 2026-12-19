@@ -16,7 +16,7 @@ describe('엔진 어댑터 입력 매핑', () => {
     expect(input.documents).toHaveLength(1);
     expect(input.documents[0].startLine).toBe(1);
     expect(input.documents[0].text.trimEnd()).toBe(document.text.trimEnd());
-    expect(input.candidates).toEqual(hits.map((hit, index) => ({ ...hit, source: 'bm25', rank: index + 1 })));
+    expect(input.candidates).toEqual(hits.map((hit, index) => ({ ...hit, source: 'lexical', rank: index + 1 })));
     expect(input.inventory).toEqual({ indexedCount: 2, unreviewedCount: 1, notIndexedCount: 0 });
   });
 

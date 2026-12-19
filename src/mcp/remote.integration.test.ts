@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MCPClientManager } from './client';
 import { buildMcpJsonEditorValue, standardToInternal } from '../settings';
 import { validateMcpJson } from '../utils/mcp-json';
-import { migrateStoredMcpServersRust } from '../rag/rust-core';
+import { migrateStoredMcpServersRust } from '../core/rust-core';
 
 vi.mock('obsidian', () => ({
   App: class {},

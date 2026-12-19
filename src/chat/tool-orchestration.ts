@@ -1,5 +1,5 @@
 import type { ChatMessage, ToolDefinition } from '../llm/providers';
-import { planAgenticToolTurnRust, type RustAgenticToolTurnPlan } from '../rag/rust-core';
+import { planAgenticToolTurnRust, type RustAgenticToolTurnPlan } from '../core/rust-core';
 import type { ContextAttachment, ToolCallRecord } from './types';
 
 export interface AgenticToolTurnOptions {
@@ -27,7 +27,7 @@ export function planAgenticToolTurn(
     answer: options.answer,
     vaultSearchEnabled: options.contextAttachments.some(
       (attachment) =>
-        (attachment.type === 'rag' && attachment.autoRagReason !== 'disabled') ||
+        (attachment.type === 'rag' && attachment.autoSearchReason !== 'disabled') ||
         (attachment.type === 'folder' && attachment.scopeOnly === true),
     ),
     hasAttachedEvidence: options.contextAttachments.some(

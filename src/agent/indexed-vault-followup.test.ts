@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatMessage, StreamChunk } from '../llm/providers';
-import { planModelContextRust } from '../rag/rust-core';
+import { planModelContextRust } from '../core/rust-core';
 import { searchIndexedFollowup } from './indexed-vault-followup';
 import type { IndexedVaultReviewOptions, IndexedVaultSearchResult } from './indexed-vault-review';
 

@@ -120,8 +120,8 @@ async function start() {
     logger,
     refreshBus: new RefreshBus(),
     mcpRegistry: null,
-    prepareRagForChat: async () => false,
-    isRagIndexing: () => false,
+    prepareSearchForChat: async () => false,
+    isSearchIndexing: () => false,
     // ?retrieval=preparing|degraded로 검색 준비 안내를 검수합니다.
     getRetrievalReadiness: () =>
       ['preparing', 'degraded'].includes(params.get('retrieval') ?? '')
@@ -160,19 +160,21 @@ async function start() {
     app,
     logger,
     refreshBus: plugin.refreshBus,
-    getRagRuntimeState: () => ({
-      ragStatus: params.has('noindex')
+    getSearchRuntimeState: () => ({
+      searchStatus: params.has('noindex')
         ? null
         : {
-            totalDocuments: Number(params.get('docs') ?? 12),
-            staleDocuments: Number(params.get('stale') ?? 0),
-            missingDocuments: 0,
+            totalCandidates: Number(params.get('docs') ?? 12),
+            indexedDocuments: Number(params.get('docs') ?? 12),
+            failedDocuments: 0,
+            excludedDocuments: 0,
+            lastCalculatedAt: Date.now(),
           },
-      ragIndexingStatus: params.has('indexing')
+      searchIndexingStatus: params.has('indexing')
         ? { running: true, progress: { completedFiles: 3, totalFiles: 12 } }
         : null,
     }),
-    isRagIndexing: () => params.has('indexing'),
+    isSearchIndexing: () => params.has('indexing'),
     // 검색 화면은 색인 상태 스냅샷을 직접 받습니다.
     // ?readiness=preparing|degraded와 ?docs=N 조합으로 준비·제한 화면을 검수합니다.
     getSearchStatusSnapshot: () => ({
@@ -183,20 +185,20 @@ async function start() {
           ? params.get('readiness')
           : 'ready',
       keywordIndex: params.has('noindex') ? 'unavailable' : 'ready',
-      ragStatus: params.has('noindex')
+      searchStatus: params.has('noindex')
         ? null
         : {
-            totalDocuments: Number(params.get('docs') ?? 12),
-            staleDocuments: Number(params.get('stale') ?? 0),
-            missingDocuments: 0,
+            totalCandidates: Number(params.get('docs') ?? 12),
+            indexedDocuments: Number(params.get('docs') ?? 12),
+            failedDocuments: 0,
+            excludedDocuments: 0,
+            lastCalculatedAt: Date.now(),
           },
       indexing: progressSummary ?? (params.has('indexing')
         ? {
             completedFiles: 3,
             totalFiles: 12,
             phase: 'all',
-            currentFileEmbeddedChunks: null,
-            currentFileTotalChunks: null,
             etaRemainingMs: null,
           }
         : null),
@@ -430,23 +432,19 @@ async function start() {
     Object.assign(plugin, {
       getLexicalIndexService: () => service,
       getRetrievalReadiness: () => scenarios.readiness,
-      isRagIndexing: () => status.state === 'loading' || status.state === 'building',
-      getRagRuntimeState: () => {
+      isSearchIndexing: () => status.state === 'loading' || status.state === 'building',
+      getSearchRuntimeState: () => {
         const current = service?.getStatus() ?? null;
         const indexed = current?.indexedDocuments ?? 0;
         const failed = current?.failedDocuments ?? 0;
         return {
-          ragStatus: service
+          searchStatus: service
             ? {
-                totalDocuments: indexed,
-                healthyDocuments: indexed,
-                missingDocuments: 0,
-                staleDocuments: 0,
-                unknownDocuments: failed,
+                totalCandidates: current?.totalCandidates ?? indexed,
+                indexedDocuments: indexed,
                 failedDocuments: failed,
                 excludedDocuments: Math.max(0, (current?.totalCandidates ?? 0) - indexed - failed),
                 lastCalculatedAt: Date.now(),
-                updateRequiredDocuments: [],
               }
             : null,
           hasIndexer: Boolean(service),
@@ -455,8 +453,8 @@ async function start() {
           initRunning: status.state === 'loading' || status.state === 'building',
         };
       },
-      ensureRagRuntimeInitialized: async () => false,
-      initRAG: async () => {
+      ensureSearchRuntimeInitialized: async () => false,
+      initSearchIndex: async () => {
         initCalls++;
       },
     });
@@ -470,7 +468,7 @@ async function start() {
         if (!condition) throw Error(`설정 인덱스 검수 실패: ${name}`);
         checks.push(name);
       };
-      const body = tab.ragStatusBody;
+      const body = tab.searchStatusBody;
       check(Boolean(body), '실제 설정 상태 본문');
       const readBand = () => {
         const band = body.querySelector('.superpower-inside-settings-band');
@@ -489,10 +487,10 @@ async function start() {
       check(state.band !== null, '상태 밴드 DOM');
       const expectedStatus =
         scenarios.readiness === 'ready'
-          ? t('ragOverviewReady')
+          ? t('searchOverviewReady')
           : scenarios.readiness === 'degraded'
-            ? t('chatReadinessRagNotReady')
-            : t('chatReadinessRagIndexing');
+            ? t('chatReadinessSearchNotReady')
+            : t('chatReadinessSearchIndexing');
       check(state.headline === expectedStatus, '준비 상태 라벨');
       check(
         state.meta === `${formatNumber(status.indexedDocuments)} / ${formatNumber(status.totalCandidates)}`,
@@ -500,9 +498,9 @@ async function start() {
       );
       const expectedDetail =
         scenarios.readiness === 'degraded'
-          ? t('chatReadinessRagNotReadyDetail')
+          ? t('chatReadinessSearchNotReadyDetail')
           : scenarios.readiness === 'preparing'
-            ? t('chatReadinessRagIndexingDetail')
+            ? t('chatReadinessSearchIndexingDetail')
             : '';
       check(state.detail === expectedDetail, '상태 상세');
       const expectedTone =
@@ -518,9 +516,9 @@ async function start() {
       const blocked = indexing || !hasService;
       check(button.disabled === blocked, '재색인 버튼 disabled 계약');
       const expectedReason = indexing
-        ? t('ragAutoUpdateAlreadyRunning')
+        ? t('searchAutoUpdateAlreadyRunning')
         : !hasService
-          ? t('ragIndexerNotInitializedBase')
+          ? t('searchIndexerNotInitializedBase')
           : '';
       check((button.title ?? '') === expectedReason, '재색인 버튼 사유');
       const reasonEl = body.querySelector('.superpower-inside-settings-band-reason');
@@ -570,7 +568,7 @@ async function start() {
             status.totalCandidates,
           );
         }
-        tab.updateRagIndexingProgress();
+        tab.updateSearchIndexingProgress();
         check(tab.reindexAllButton === beforeButton, '상태 갱신 후 버튼 DOM 유지');
         if (focusable) check(document.activeElement === beforeButton, '상태 갱신 후 focus 유지');
         check(

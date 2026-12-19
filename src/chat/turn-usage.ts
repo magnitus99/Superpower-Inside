@@ -1,5 +1,5 @@
 import type { ChatOptions, LLMProvider, TokenUsage } from '../llm/providers';
-import { planTurnUsageRust } from '../rag/rust-core';
+import { planTurnUsageRust } from '../core/rust-core';
 import type { TurnUsageSnapshot } from './types';
 
 /** 연구·도구 라운드·재시도를 포함한 한 응답의 공급자 보고를 보존합니다. */

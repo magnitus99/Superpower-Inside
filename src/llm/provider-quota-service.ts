@@ -1,6 +1,6 @@
 import type { ProviderProfileConfig } from '../settings';
 import type { AppLogger } from '../utils/logger';
-import { normalizeQuotaIntervalSecondsRust } from '../rag/rust-core';
+import { normalizeQuotaIntervalSecondsRust } from '../core/rust-core';
 import {
   fetchProviderQuota,
   getProviderQuotaIdentity,

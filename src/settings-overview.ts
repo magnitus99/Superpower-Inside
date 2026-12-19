@@ -1,8 +1,8 @@
 import type { ChatRetrievalReadiness } from './chat/chat-readiness';
 import type { MCPConnectionState, MCPServerConnectionStatus } from './mcp/connection-state';
-import type { RagStatusSummary } from './rag/status-summary';
+import type { SearchStatusSummary } from './core/status-summary';
 import { t } from './i18n';
-import { shouldRequireProviderApiKey } from './rag/settings-display';
+import { shouldRequireProviderApiKey } from './core/settings-display';
 import type {
   CustomOpenAIProviderConfig,
   MCPServerConfig,
@@ -25,10 +25,10 @@ export type SettingsOverviewTone = 'neutral' | 'success' | 'warning' | 'danger';
 export type SettingsOverviewTarget = 'general' | 'providers' | 'rag' | 'chat' | 'mcp' | 'advanced';
 
 export interface SettingsOverviewRuntimeState {
-  ragStatus: RagStatusSummary | null;
+  searchStatus: SearchStatusSummary | null;
   mcpConnectionState: MCPConnectionState;
   mcpServers: readonly SettingsOverviewMcpServerState[];
-  isRagIndexing: boolean;
+  isSearchIndexing: boolean;
   retrievalReadiness: ChatRetrievalReadiness;
 }
 
@@ -98,7 +98,7 @@ export function buildSettingsOverviewSnapshot(input: {
   runtime: SettingsOverviewRuntimeState;
 }): SettingsOverviewSnapshot {
   const providerRows = buildProviderRows(input.settings);
-  const rag = buildRagMetric(input.runtime);
+  const rag = buildSearchMetric(input.runtime);
   const mcpRows = buildMcpRows(input.settings.mcpServers, input.runtime.mcpServers);
   const mcp = buildMcpMetric(input.settings.mcpServers, input.runtime, mcpRows);
   const chat = buildChatMetric(input.settings);
@@ -275,17 +275,17 @@ function buildProviderMetric(rows: readonly SettingsOverviewStatusRow[]): Settin
   };
 }
 
-function buildRagMetric(
+function buildSearchMetric(
   runtime: SettingsOverviewRuntimeState,
 ): SettingsOverviewMetric {
-  const status = runtime.ragStatus;
+  const status = runtime.searchStatus;
   if (runtime.retrievalReadiness === 'degraded') {
     return {
       id: 'rag',
-      label: 'RAG',
-      value: t('chatReadinessRagNotReady'),
-      statusLabel: t('chatReadinessRagNotReady'),
-      detail: t('chatReadinessRagNotReadyDetail'),
+      label: t('tabSearch'),
+      value: t('chatReadinessSearchNotReady'),
+      statusLabel: t('chatReadinessSearchNotReady'),
+      detail: t('chatReadinessSearchNotReadyDetail'),
       tone: 'danger',
       target: 'rag',
     };
@@ -293,21 +293,21 @@ function buildRagMetric(
   if (runtime.retrievalReadiness === 'preparing') {
     return {
       id: 'rag',
-      label: 'RAG',
-      value: t('chatReadinessRagIndexing'),
-      statusLabel: t('chatReadinessRagIndexing'),
-      detail: t('chatReadinessRagIndexingDetail'),
+      label: t('tabSearch'),
+      value: t('chatReadinessSearchIndexing'),
+      statusLabel: t('chatReadinessSearchIndexing'),
+      detail: t('chatReadinessSearchIndexingDetail'),
       tone: 'neutral',
       target: 'rag',
     };
   }
-  if (runtime.isRagIndexing) {
+  if (runtime.isSearchIndexing) {
     return {
       id: 'rag',
-      label: 'RAG',
+      label: t('tabSearch'),
       value: t('overviewRunning'),
-      statusLabel: t('ragIndexingInProgress'),
-      detail: t('ragIndexingInProgress'),
+      statusLabel: t('searchIndexingInProgress'),
+      detail: t('searchIndexingInProgress'),
       tone: 'warning',
       target: 'rag',
     };
@@ -315,42 +315,42 @@ function buildRagMetric(
   if (!status) {
     return {
       id: 'rag',
-      label: 'RAG',
+      label: t('tabSearch'),
       value: t('overviewBeforeCalculation'),
       statusLabel: t('overviewBeforeCalculation'),
-      detail: t('overviewRagNotCalculatedDetail'),
+      detail: t('overviewSearchNotCalculatedDetail'),
       tone: 'warning',
       target: 'rag',
     };
   }
 
-  const updateRequiredCount = status.updateRequiredDocuments.length;
+  const failedCount = status.failedDocuments;
   const tone: SettingsOverviewTone =
-    status.totalDocuments === 0 ? 'warning' : updateRequiredCount > 0 ? 'warning' : 'success';
+    status.totalCandidates === 0 ? 'warning' : failedCount > 0 ? 'warning' : 'success';
   const value =
-    status.totalDocuments === 0
+    status.totalCandidates === 0
       ? t('overviewNoTargets')
-      : updateRequiredCount > 0
-        ? t('overviewNeedsCount', { count: updateRequiredCount })
+      : failedCount > 0
+        ? t('overviewNeedsCount', { count: failedCount })
         : t('overviewLatest');
   const detail =
-    status.totalDocuments === 0
+    status.totalCandidates === 0
       ? t('overviewNoIndexingTargetFiles')
-      : updateRequiredCount > 0
-        ? t('overviewRagNeedsDetail', { count: updateRequiredCount })
-        : t('overviewRagHealthyDetail', {
-            healthy: status.healthyDocuments,
-            total: status.totalDocuments,
+      : failedCount > 0
+        ? t('overviewSearchNeedsDetail', { count: failedCount })
+        : t('overviewSearchHealthyDetail', {
+            healthy: status.indexedDocuments,
+            total: status.totalCandidates,
           });
 
   return {
     id: 'rag',
-    label: 'RAG',
+    label: t('tabSearch'),
     value,
     statusLabel:
-      status.totalDocuments === 0
+      status.totalCandidates === 0
         ? t('overviewNoTargets')
-        : updateRequiredCount > 0
+        : failedCount > 0
           ? t('overviewSyncRequired')
           : t('overviewLatest'),
     detail,
@@ -528,8 +528,8 @@ function buildAttentionItems(input: {
   if (input.retrievalReadiness === 'degraded') {
     items.push({
       id: 'rag-retrieval-degraded',
-      label: t('chatReadinessRagNotReady'),
-      detail: t('chatReadinessRagNotReadyDetail'),
+      label: t('chatReadinessSearchNotReady'),
+      detail: t('chatReadinessSearchNotReadyDetail'),
       tone: 'danger',
       target: 'rag',
       actionLabel: t('overviewOpenRag'),
@@ -539,7 +539,7 @@ function buildAttentionItems(input: {
   if (input.rag.tone === 'warning' && input.rag.statusLabel === t('overviewSyncRequired')) {
     items.push({
       id: 'rag-update-required',
-      label: t('overviewRagSyncAttention'),
+      label: t('overviewSearchSyncAttention'),
       detail: input.rag.detail,
       tone: 'warning',
       target: 'rag',

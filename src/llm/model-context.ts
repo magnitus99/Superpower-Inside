@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { planModelContextRust, type ModelContextBudget } from '../rag/rust-core';
+import { planModelContextRust, type ModelContextBudget } from '../core/rust-core';
 import type { ProviderConfig, CustomOpenAIProviderConfig, ProviderStrategyKey } from '../settings';
 import {
   fetchProviderModelsForStrategy,

@@ -1,7 +1,7 @@
 import { t } from '../i18n';
 import { isDomInstance } from '../utils/dom';
 import type { ToolCallRecord } from './types';
-import { planNativeVaultToolRequestRust } from '../rag/rust-core';
+import { planNativeVaultToolRequestRust } from '../core/rust-core';
 import { resolveNamedNativeVaultAction } from '../agent/native-vault-tool';
 
 export interface ToolCallPlaceholderView {

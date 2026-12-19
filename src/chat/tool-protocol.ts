@@ -1,7 +1,7 @@
 import { NATIVE_VAULT_TOOL_NAME } from '../agent/native-vault-tool';
 import { t } from '../i18n';
 import type { ToolDefinition } from '../llm/providers';
-import { planCompatibilityToolCallsRust, stripCompatibilityToolCallsRust } from '../rag/rust-core';
+import { planCompatibilityToolCallsRust, stripCompatibilityToolCallsRust } from '../core/rust-core';
 import type { ToolCallRecord } from './types';
 
 export interface CompatibilityToolParseResult {

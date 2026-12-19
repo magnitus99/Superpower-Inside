@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { coversFacet } from './current-facet-search';
-import { planIndexedEvidenceRust } from '../rag/rust-core';
+import { planIndexedEvidenceRust } from '../core/rust-core';
 import { prepareCurrentEvidenceSource, resolveCurrentIndexedPassage, reviewIndexedVault, type IndexedVaultReviewOptions } from './indexed-vault-review';
 
 const path = 'Synthetic/vent.md';
@@ -17,8 +17,8 @@ function options(row: string): IndexedVaultReviewOptions {
   const candidates = [{ path, score: 1, source: 'lexical' as const, rank: 1, startLine: 1, endLine: 1, queryIndex: 1 }];
   return { question: plan.facets[0].query, scopes: ['Synthetic'], indexedPaths: [path], searchPlan: plan,
     candidates, discoveryCandidates: candidates, discoveryPaths: [path], getFollowupPaths: () => Promise.resolve([path]),
-    corpus: { getFileIndexRecords: () => Promise.resolve([{ filePath: path, contentHash: 'old', sourceMtime: 1, sourceSize: 1, vectorCount: 1, updated: 1 }]),
-      getEntriesByFilePaths: () => Promise.resolve([{ id: 'c1', vector: [], metadata: { filePath: path, startLine: 1, endLine: 1, text: alpha, contentHash: 'old' } }]) },
+    corpus: { getFileIndexRecords: () => Promise.resolve([{ filePath: path, contentHash: 'old', sourceMtime: 1, sourceSize: 1, passageCount: 1, updated: 1 }]),
+      getEntriesByFilePaths: () => Promise.resolve([{ id: 'c1', metadata: { filePath: path, startLine: 1, endLine: 1, text: alpha, contentHash: 'old' } }]) },
     executionMode: 'engine-only', provider: { streamChat: vi.fn(() => { throw Error('unexpected provider request'); }) },
     sourceReader: () => Promise.resolve({ revision: '2:4', text, chunks: [{ startLine: 1, endLine: 1, text: alpha }, { startLine: 3, endLine: 3, text: row }] }),
   };

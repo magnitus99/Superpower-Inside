@@ -1,7 +1,7 @@
 import { t } from '../i18n';
 import type { ChatMessage, TokenUsage } from '../llm/providers';
 import { prepareProviderRequest } from '../llm/request-budget';
-import { pageIndexedDiscoveryRust, planModelContextRust, planIndexedFollowupRust, scopeIndexedDiscoveryRust } from '../rag/rust-core';
+import { pageIndexedDiscoveryRust, planModelContextRust, planIndexedFollowupRust, scopeIndexedDiscoveryRust } from '../core/rust-core';
 import { appLogger } from '../utils/logger';
 import type { IndexedVaultReviewOptions, IndexedVaultSearchResult } from './indexed-vault-review';
 

@@ -1,4 +1,4 @@
-import { validateMcpJsonRust, type RustMcpJsonValidationResult } from '../rag/rust-core';
+import { validateMcpJsonRust, type RustMcpJsonValidationResult } from '../core/rust-core';
 import { t } from '../i18n';
 
 type LegacyMcpJsonValidationResult = {

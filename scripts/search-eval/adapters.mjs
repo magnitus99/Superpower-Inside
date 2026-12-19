@@ -227,7 +227,7 @@ export function buildEnginePlanInput(question, candidates, documentsByPath, cand
   return {
     question, documents,
     candidates: candidates.map((candidate, index) => ({
-      path: candidate.path, source: 'bm25', rank: index + 1,
+      path: candidate.path, source: 'lexical', rank: index + 1,
       score: candidate.score, startLine: candidate.startLine,
     })),
     inventory: {
@@ -441,12 +441,12 @@ function buildSearchText(document, fields, content) {
 }
 
 async function importGeneratedWasmModule() {
-  const sourcePath = path.join(repository, '.local/generated/rag-wasm/rag_wasm.js');
+  const sourcePath = path.join(repository, '.local/generated/core-wasm/core_wasm.js');
   const tempRoot = path.join(repository, ARTIFACT_PATHS.searchEval);
   execFileSync('git', ['check-ignore', '--quiet', path.join(tempRoot, 'probe')], { cwd: repository });
   mkdirSync(tempRoot, { recursive: true });
   const tempDir = mkdtempSync(path.join(tempRoot, 'wasm-'));
-  const modulePath = path.join(tempDir, 'rag_wasm.mjs');
+  const modulePath = path.join(tempDir, 'core_wasm.mjs');
   writeFileSync(modulePath, readFileSync(sourcePath, 'utf8'));
   try {
     return await import(pathToFileURL(modulePath).href);

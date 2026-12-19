@@ -1,5 +1,5 @@
 import { getLanguage, t } from '../i18n';
-import { summarizeProviderQuotaRust } from '../rag/rust-core';
+import { summarizeProviderQuotaRust } from '../core/rust-core';
 import type { ProviderProfileConfig } from '../settings';
 import type { ProviderQuotaState } from './provider-quota-service';
 import type { ProviderQuotaSummary } from './provider-quota-types';

@@ -1,7 +1,7 @@
 import { ItemView, Notice, TFile, setIcon, type WorkspaceLeaf } from 'obsidian';
 import { t } from '../i18n';
-import { renderRagIndexingProgress } from '../rag/indexing-progress-view';
-import { describeSearchStatus, type SearchStatusSnapshot } from '../rag/search-status';
+import { renderSearchIndexingProgress } from '../core/indexing-progress-view';
+import { describeSearchStatus, type SearchStatusSnapshot } from '../core/search-status';
 import type { PluginLike } from '../settings';
 import {
   groupEvidenceByPath,
@@ -49,9 +49,9 @@ function searchStatusSignature(snapshot: SearchStatusSnapshot): string {
   return [
     snapshot.readiness,
     snapshot.indexing ? 'indexing' : 'idle',
-    snapshot.ragStatus?.totalDocuments ?? -1,
-    snapshot.ragStatus?.staleDocuments ?? -1,
-    snapshot.ragStatus?.missingDocuments ?? -1,
+    snapshot.searchStatus?.indexedDocuments ?? -1,
+    snapshot.searchStatus?.failedDocuments ?? -1,
+    snapshot.searchStatus?.totalCandidates ?? -1,
   ].join('|');
 }
 
@@ -183,7 +183,7 @@ export class SearchView extends ItemView {
     });
 
     root.addEventListener('keydown', (event) => this.handleKeydown(event));
-    this.unsubscribeRefresh = this.host.refreshBus.on('rag', () => this.handleRagRefresh());
+    this.unsubscribeRefresh = this.host.refreshBus.on('rag', () => this.handleSearchRefresh());
     this.renderIndexState();
     this.renderIdle();
   }
@@ -340,12 +340,12 @@ export class SearchView extends ItemView {
     if (!message) message = el.createSpan({ cls: 'superpower-inside-search-index-message' });
     const snapshot = this.host.getSearchStatusSnapshot();
     this.noteStatusSnapshot(snapshot);
-    const status = snapshot.ragStatus;
-    const hasDocuments = (status?.totalDocuments ?? 0) > 0;
+    const status = snapshot.searchStatus;
+    const hasDocuments = (status?.indexedDocuments ?? 0) > 0;
     const indexing = snapshot.indexing;
     message.toggleClass(HIDDEN_CLASS, !!indexing);
     if (indexing) {
-      renderRagIndexingProgress(el, indexing);
+      renderSearchIndexingProgress(el, indexing);
       el.querySelector<HTMLElement>('.superpower-inside-indexing-progress')?.toggleClass(HIDDEN_CLASS, false);
       // 안내 표시가 실제 readiness나 기존 검색 가능 범위를 바꾸지는 않습니다.
       this.setRunEnabled(snapshot.readiness === 'preparing' || hasDocuments);
@@ -380,11 +380,6 @@ export class SearchView extends ItemView {
     }
     this.setRunEnabled(true);
     message.setText('');
-    const pending = status.staleDocuments + status.missingDocuments;
-    if (pending > 0) {
-      message.setText(t('searchIndexStale', { count: pending }));
-      el.addClass(WARNING_CLASS);
-    }
   }
 
   private renderIdle(): void {
@@ -574,7 +569,7 @@ export class SearchView extends ItemView {
   }
 
   /** 준비가 끝나면 보존한 검색을 한 번만 이어갑니다. */
-  private handleRagRefresh(): void {
+  private handleSearchRefresh(): void {
     this.renderIndexState();
     this.resumePendingSearch();
   }

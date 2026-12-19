@@ -1,6 +1,6 @@
 import Dexie from 'dexie';
 import type { DataAdapter } from 'obsidian';
-import { planRetiredArtifactsRust } from '../rag/rust-core';
+import { planRetiredArtifactsRust } from '../core/rust-core';
 import type { AppLogger } from '../utils/logger';
 import type { GeneratedArtifactFeature, GeneratedArtifactRecord } from './generated-artifacts';
 

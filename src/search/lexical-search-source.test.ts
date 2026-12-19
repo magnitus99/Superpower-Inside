@@ -6,7 +6,7 @@ import {
   type LexicalIndexCandidate,
   type LexicalIndexHost,
   type LexicalIndexReadResult,
-} from '../rag/lexical-index-service';
+} from '../core/lexical-index-service';
 import { collectLexicalSearchSource } from './lexical-search-source';
 import { collectIndexedSearchSource } from './indexed-search-deps';
 import type { SuperpowerInsideSettings } from '../settings';

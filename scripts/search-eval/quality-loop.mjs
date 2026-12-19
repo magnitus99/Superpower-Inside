@@ -14,8 +14,8 @@ export { publicReport };
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('../../', import.meta.url));
-export const reportPath = '.thinkrail/context/quality-loop-report.json';
-export const vaultReportPath = '.thinkrail/context/quality-loop-vault-report.json';
+export const reportPath = '.local/cache/search-eval/quality-loop-report.json';
+export const vaultReportPath = '.local/cache/search-eval/quality-loop-vault-report.json';
 export function attemptLedger() { return { provider: 0, embedding: 0, network: 0, releases: 0, suppressedOutput: 0 }; }
 export function assertNoAttempts(ledger) { if (!['provider', 'embedding', 'network'].every(key => ledger[key] === 0)) throw new Error('quality-attempt-blocked'); }
 
@@ -97,7 +97,7 @@ export async function runSyntheticQuality() {
         passed: quality.passed && current && aggregationPass && discoveryMissing === 0 });
     }
     assertNoAttempts(ledger);
-    return { schemaVersion: 1, status: mandatoryGate(rows) ? 'passed' : 'failed', scope: 'synthetic-product-runtime', semantic: 'unverified-no-prepared-vectors', rows, ledger };
+    return { schemaVersion: 1, status: mandatoryGate(rows) ? 'passed' : 'failed', scope: 'synthetic-product-runtime', semantic: 'unverified-offline-lexical-only', rows, ledger };
   } finally { product?.close(); restore(); }
 }
 

@@ -2,9 +2,9 @@ import { TFile, TFolder, type App } from 'obsidian';
 import { createRequire } from 'node:module';
 import { describe, expect, it, vi } from 'vitest';
 import type { QueryResult } from './native-vault-query-types';
-import { createContentHash } from '../rag/hash';
-import type { RAGConfig, ChatConfig } from '../settings';
-import { RagNativeVaultFileScope } from './rag-native-vault-file-scope';
+import { createContentHash } from '../core/hash';
+import type { SearchConfig, ChatConfig } from '../settings';
+import { SearchNativeVaultFileScope } from './native-vault-file-scope';
 import { NativeVaultToolRuntime } from './native-vault-tool';
 import {
   ObsidianNativeVaultToolPort,
@@ -325,11 +325,10 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       );
       const visible = createFile('visible.md', 'public [[private]]');
       const app = createApp([hidden, visible], { 'visible.md': { 'private.md': 1 } });
-      const rag: RAGConfig = {
+      const rag: SearchConfig = {
         excludePaths: [],
         excludeExts: [],
         excludeChatFolder: false,
-        minScore: 0,
       };
       const chat: ChatConfig = {
         saveFolder: 'Chats',
@@ -340,7 +339,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
         autoSaveDebounceMs: 1000,
         mcpMentionOnly: false,
       };
-      const scope = new RagNativeVaultFileScope(
+      const scope = new SearchNativeVaultFileScope(
         app,
         () => rag,
         () => chat,
@@ -969,7 +968,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
         chunkRange: { startLine: 4, endLine: 5 },
         entry: {
           id: 'alpha',
-          vector: [],
           metadata: {
             filePath: alpha.path,
             text: '인덱스의 고객 문제 후보',
@@ -1181,7 +1179,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
         chunkRange: { startLine: 1, endLine: 1 },
         entry: {
           id: 'alpha',
-          vector: [],
           metadata: {
             filePath: alpha.path,
             text: '후보',
@@ -1224,7 +1221,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
         chunkRange: { startLine: 0, endLine: 0 },
         entry: {
           id: 'genesis',
-          vector: [],
           metadata: {
             filePath: 'archive/Ledger.md',
             text: '원장 본문',
@@ -1655,7 +1651,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
         chunkRange: { startLine: 40, endLine: 640 },
         entry: {
           id: 'record',
-          vector: [],
           metadata: {
             filePath: 'Archive/Record.md',
             text: '무관한 과거 문장\n고객 이탈의 직접 원인\n후속 기록',
@@ -1728,7 +1723,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
         chunkRange: { startLine: 1, endLine: 1 },
         entry: {
           id: 'stale-log',
-          vector: [],
           metadata: {
             filePath: excluded.path,
             text: excluded.content,
@@ -1978,7 +1972,6 @@ function createQueryResult(
     chunkRange: { startLine, endLine: startLine },
     entry: {
       id,
-      vector: [],
       metadata: {
         filePath: path,
         text: `indexed evidence for ${path}`,

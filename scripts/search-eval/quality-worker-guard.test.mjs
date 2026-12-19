@@ -34,7 +34,7 @@ async function evaluate(operation, selectedPolicy = policy) {
     }
   };`;
   runInNewContext(buildQualityVaultCode({ root: 'synthetic-root', outputPath: 'report', statusPath: 'status' }), {
-    app: { plugins: { plugins: { 'superpower-inside': { acquireRagEngineOnlySnapshot: async () => ({ lexicalIndexService: { search() {} }, release() {} }) } } } },
+    app: { plugins: { plugins: { 'superpower-inside': { acquireSearchEngineOnlySnapshot: async () => ({ lexicalIndexService: { search() {} }, release() {} }) } } } },
     superpowerQualityLoopCases: [{ question: 'absent', terms: ['absent'], information: [], expectNoAnswer: true }],
     __workerPolicy: selectedPolicy, __pdfBytes: pdfBytes, TextEncoder, Blob: LocalBlob, URL: LocalURL, Worker: LocalWorker,
     fetch: () => { hostNetworkCalls++; },

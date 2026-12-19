@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { requestUrl, type App, type SecretStorage } from 'obsidian';
 import { t } from '../i18n';
-import { planChatGPTRust } from '../rag/rust-core';
+import { planChatGPTRust } from '../core/rust-core';
 import { readSecretStorage, secretIdSegment } from '../secrets/provider-secrets';
 import type { AppLogger } from '../utils/logger';
 

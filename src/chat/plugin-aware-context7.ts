@@ -1,7 +1,7 @@
 import type { MCPServerConnectionStatus } from '../mcp/connection-state';
 import { getContext7McpServerName } from '../mcp/context7';
 import type { MCPServerConfig } from '../settings';
-import { planPluginAwareIndicesRust } from '../rag/rust-core';
+import { planPluginAwareIndicesRust } from '../core/rust-core';
 import type { ActivePluginInfo } from '../utils/obsidian-compat';
 
 interface PluginAwareMcpRegistryLike {

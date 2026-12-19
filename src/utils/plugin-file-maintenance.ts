@@ -7,7 +7,7 @@ import {
 import {
   planPluginOwnedFileMaintenanceRust,
   type RustPluginOwnedFileRecord,
-} from '../rag/rust-core';
+} from '../core/rust-core';
 
 export const LEGACY_PLUGIN_DATA_DIRECTORY = '.superpower-inside';
 export const DEFAULT_DIAGNOSTICS_EVENT_LOG_MAX_BYTES = 4 * 1024 * 1024;

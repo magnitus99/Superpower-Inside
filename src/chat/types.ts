@@ -84,7 +84,7 @@ export type SourceSelectionReason =
   | 'structural-evidence'
   | 'keyword';
 
-export type AutoRagReason =
+export type AutoSearchReason =
   | 'no-mentions'
   | 'server-only'
   | 'server-and-vault'
@@ -132,7 +132,7 @@ export interface ContextAttachment {
   fileCount?: number;
   scopeOnly?: boolean;
   filteredCount?: number;
-  autoRagReason?: AutoRagReason;
+  autoSearchReason?: AutoSearchReason;
   folderLimitReason?: FolderLimitReason;
 }
 
@@ -162,7 +162,7 @@ export interface ToolRoundLog {
 }
 
 export interface ContextBudgetSnapshot {
-  modelContext?: import('../rag/rust-core').ModelContextBudget;
+  modelContext?: import('../core/rust-core').ModelContextBudget;
   maxChars: number;
   usedChars: number;
   remainingChars?: number;

@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { parseMentionCandidatesRust } from '../rag/rust-core';
+import { parseMentionCandidatesRust } from '../core/rust-core';
 import type { MentionResolver } from './mention-parser';
 
 export interface ComposerLoadingState {

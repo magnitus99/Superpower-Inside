@@ -137,7 +137,7 @@ describe('밀도 비교와 관측 범위의 정직성', () => {
     const item = { ...testCase, question: 'Zephyr', terms: ['zephyr'] };
     const expected = lexicalOracle(current, item.terms);
     const literal = literalProtocolFixture(current, item.terms, [], discovered);
-    return evaluateVaultRuntime({}, { acquireRagEngineOnlySnapshot: async () => ({ lexicalIndexService: { search() {} }, release() {} }) }, {
+    return evaluateVaultRuntime({}, { acquireSearchEngineOnlySnapshot: async () => ({ lexicalIndexService: { search() {} }, release() {} }) }, {
       createEngineOnlyVaultHost: () => ({}), readOracleDocuments: async () => current,
       runProductCase: async (_host, _case, _ledger, _signal, consume) => {
         const value = { source: { discoveryCandidates: discovered.map((path) => ({ path })) }, result: { readLiteralDiscoveryPage: literal.readPage, dossier: { literalInventory: literal.inventory, evidence, matchInventory: [{ query: 'zephyr', totalDocuments: expected.documents, totalOccurrences: expected.occurrences }] } } };

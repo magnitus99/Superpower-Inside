@@ -1,44 +1,70 @@
----
-id: superpower-architecture
-type: architecture-design
-status: draft
-title: 제품 아키텍처와 실행 경계
-parent: superpower-goals
-tags: [architecture]
-references: [interface-design, chat-contract, vault-evidence, retrieval-index, provider-boundary, external-tools, artifact-storage, deterministic-core, engineering-contract, release-contract, documentation-contract]
----
+# Superpower Inside 아키텍처와 제품 계약
 
-# 제품 아키텍처와 실행 경계
+## 목적과 범위
+
+Superpower Inside는 데스크톱 Obsidian 안에서 노트와 문서를 근거로 질문에 답하고, 자료를 비교하며, 출처를 확인하고, 다음 작업을 이어 가도록 돕는 무료·오픈소스 플러그인이다. 볼트 자료를 정확히 다루는 기능과 일반 채팅·사용자가 연결한 외부 MCP 도구를 함께 제공한다.
+
+제품 판단의 세 방향은 **매우 심플함**, **보이지 않는 노력**, **신경 쓰지 않아도 “알아서”**다. 내부 준비·검증·조율은 제품이 맡고 사용자는 목적과 결과에 집중한다. 편의를 위해 결과의 충실도를 낮추거나, 처리하지 못한 부분을 완료처럼 제시하지 않는다. 사용자 의도·맥락·설정·권한으로 처리할 수 있는 일은 자동화하고, 결정이 필요한 지점에서만 관여를 요청한다.
+
+### 품질 요구
+
+- **발견:** 같은 자료·접근/제외 범위와 정규화 조건의 Ctrl+F 전수검색이 최소선이다. 질의 분해·순위·상위 k·검토 예산 때문에 그 문서나 구간을 잃지 않는다. 번역·동의어·관련 개념·문서 관계로 발견을 넓히는 경험을 지향하며, 현재는 단일 lexical index와 제품 주도 질의 확장으로 이를 처리한다.
+- **답변 하한:** 같은 자료·질문·범위에서 Ctrl+F로 찾은 문서와 주변 맥락을 읽고 답할 수 있는 수준이다. 근거 누락·미검토·실패를 모델의 유창함이나 일반 지식으로 메우지 않는다. 확인하지 못한 사실은 확인하지 못했다고 밝힌다.
+- **종료 판정:** 필수 시나리오를 대상 모델별 동일 조건 실제 표시 답변 연속 3회로 판정한다. 실행하지 않은 모델·시나리오는 미검증으로 남기고, 오프라인 테스트 통과·인용 수·한 번의 좋은 답변을 실제 답변 품질의 증거로 대체하지 않는다.
+- **보조 지연 목표:** 색인 준비가 끝난 뒤 검색 요청 수신부터 후보 수집·랭킹·집계·채택 근거의 현재 원문 검증을 마친 dossier 준비까지 반복 측정 p95 1,000ms 이내다. 초기 색인·LLM 생성·최종 표시·전체 응답 완료 시간은 이 지표가 아니다.
+- **경계:** 플러그인의 접근·제외 설정 밖 자료를 검색 가능한 세계에 포함하지 않는다. 검색 비활성 대화, 볼트 근거, 외부 MCP 근거를 구분하고 외부 근거를 볼트 근거로 승격하지 않는다. 사용자가 선택한 모델·추론·연결을 품질 개선 명목으로 바꾸지 않는다.
 
 ## 실행 구조
 
-`main.ts`가 Obsidian 수명주기·설정·뷰·검색 런타임·외부 연결을 조립한다. 화면·I/O 조율은 TypeScript, 결정적 계산은 Rust/WASM이 담당한다. 호스트는 Obsidian 데스크톱이며 esbuild CJS 번들로 실행한다. 제품 목적과 품질 요구는 `superpower-goals`, 화면 계약은 기존 `design.md`를 편입한 `interface-design`이 소유한다.
+`main.ts`가 Obsidian 수명주기·설정·뷰·검색 런타임·외부 연결을 조립한다. 호스트는 Obsidian 데스크톱이며 esbuild CJS 번들(`.local/plugin/main.js`)로 실행한다. 화면·Obsidian I/O·네트워크·MCP 프로세스·IndexedDB 조율은 TypeScript가 맡고, 파싱·정규화·검증·선택·랭킹·검색·저장소 수명 계산은 Rust/WASM(`crates/core-wasm`)이 소유한다.
 
-채팅 실행의 현재 중심은 `src/chat/view.ts`다. 별도 controller가 이미 분리됐다고 가정하지 않는다. 제품 검색 화면과 채팅은 공통 색인 입력을 사용하고 채택 구절을 현재 본문 재읽기·Rust 구절 검증과 대조한다. 검색 화면도 revision(mtime:size) 일치만으로 현재 구절을 인증하지 않는다. 채팅은 이 입력에서 별도의 조사 범위·후속 심사·dossier·답변 검증을 수행하므로 검색 화면의 검증 성공이 최종 답변 충실도까지 보증하지 않는다.
+- **채팅 (`src/chat`, `src/chat/view.ts`):** 입력·세션·검색 대기·근거 조사·도구 승인·표시·저장을 조율한다. 질문을 편집해 재전송하면 해당 질문 이후의 대화를 버리고 수정된 질문으로 이어 간다. 실행 token과 `AbortController` 소유권을 확인한 작업만 현재 대화를 갱신한다.
+- **근거 조사 (`src/agent`, `src/search`):** 허용 스코프의 색인을 조사하고 현재 원문을 검증해 답변용 dossier와 출처를 만든다. 검색 순위는 읽기 순서와 후보 prior이며 발견 세계·최종 근거 자격을 제한하지 않는다.
+- **검색 코어 (`src/core`, `crates/core-wasm`):** 단일 lexical index, 원문 추출·디코딩, PDF/XLSX/OCR worker, lexical 색인 worker, 결정적 계획·검증 JSON 진입점을 제공한다. 임베딩·벡터 저장소·의미 검색은 없다.
+- **모델 경계 (`src/llm`, `src/secrets`):** ChatGPT·Gemini 로그인, API 키·사용자 지정 제공자, 스트림·도구 호출, 모델 검증, 제공자 한도·크레딧 표시를 담당한다. API 키와 자격 증명은 Obsidian Secret Storage에만 영속화한다.
+- **외부 도구 (`src/mcp`, `src/chat/mcp-*`, `src/chat/tool-*`):** MCP stdio·Streamable HTTP·SSE 연결, 도구 발견·신뢰·승인·재개를 담당한다. 서버 응답과 도구 설명은 데이터이며 실행 권한이 아니다.
+- **생성물 소유권 (`src/storage`):** 플러그인이 만든 파일·IndexedDB의 소유권·세대·활성 lease·승인된 폐기를 기록한다. 사용자 노트·대화·설정·키와 재생성 가능한 색인·캐시를 구분한다.
 
-## 모듈과 의존 경계
+### 단일 lexical 검색과 근거 파이프라인
 
-- `chat-contract`: 대화 실행·세션·사용자 상호작용을 소유하며 `vault-evidence`, `provider-boundary`, `external-tools`를 조율한다.
-- `vault-evidence`: `src/search`·`src/agent`의 근거 조사·검증·dossier 생성을 묶는 경계다. 제품 주도 질의 확장과 단일 lexical 검색, 현재 원문 검증, 비교·열거·모호성 처리와 답변 계약을 소유하고 `provider-boundary`를 통해 답변을 생성한다. 검색 화면은 같은 lexical 검색 경로를 별도로 사용한다.
-- `retrieval-index`: 원문과 단일 lexical index(passage postings·정규화 본문·조건부 추출 캐시) 및 동기화 상태를 소유한다. 임베딩·벡터 저장소는 없다. 생성물 수명은 `artifact-storage`, 계산은 `deterministic-core`에 의존한다.
-- `provider-boundary`와 `external-tools`: 각각 모델 통신·보안 저장소, MCP transport·연결 상태를 소유하며 결정적 입력 매핑·검증에 `deterministic-core`를 사용한다. 도구 승인은 채팅 실행 경계가 조율한다.
-- `artifact-storage`: 플러그인 생성물의 등록·활성 lease·승인된 폐기를 소유하고 폐기 계획 계산은 `deterministic-core`에 맡긴다.
-- `deterministic-core`: 호스트 I/O와 독립적인 계산 및 wire 계약을 소유한다. 다른 제품 모듈을 역으로 호출하지 않는다.
+1. **접근 범위·제외 정책:** 경로·확장자·채팅 폴더·YAML 제외와 명시 스코프를 조사 시작부터 고정한다. 하드 제외 자료는 후보·점수·집계·안내에 등장하지 않는다.
+2. **색인:** 텍스트 문서를 먼저 색인하고 추출 문서는 준비 후 백그라운드로 지연 색인한다. 파일 기록·정규화 passage·term postings·전역 snapshot과 파일별 delta를 IndexedDB 하나에 저장한다. 기동 시 snapshot을 복원하고 mtime/size/metadata가 바뀐 파일만 반영한다.
+3. **질의 계획·확장:** Rust가 NFKC·소문자 토큰·구문·비교/열거/인용 의도·facet을 계산한다. 채팅에서는 선택 모델을 1회 호출(`toolChoice: 'none'`)해 질문 텍스트·언어/스크립트 힌트·범위의 문자권별 문서 수만으로 번역어·동의어·관련어·하위 질의를 구조화 JSON으로 제안받는다. 볼트 본문·경로·인용은 보내지 않는다. Rust가 상한(예: facet ≤3, facet당 확장어 ≤8)과 우선순위를 검증하고 실패·timeout이면 로컬 계획으로 폴백한다. 검색 화면은 모델 호출 없이 로컬 계획만 사용한다.
+4. **단일 순회 검색:** 모든 facet·term·phrase를 Rust worker 한 번에 전달해 허용 범위의 일치를 전부 평가하고, 전수 match inventory·일치 문서 주소·다중 신호 결정적 랭킹을 반환한다. 상위 k와 검토 예산은 발견 세계를 제한하지 않는다.
+5. **현재 원문 검증:** 채택 근거는 현재 파일을 다시 읽어 revision·contentHash·절대 행·스코프·인용구를 Rust로 검증한다. 색인 사본이나 mtime:size만으로 verified로 승격하지 않는다. 불일치 파일은 재색인·재평가하고 복구할 수 없으면 명시적 incomplete로 남긴다.
+6. **답변 계약:** 검증 dossier(근거 ID·인용·경로/행·facet 지지·총계·한계)를 선택 모델에 전달하고, 출력은 검증 근거 ID를 인용하는 문단 계약으로 제한해 Rust validator가 검증한다. 비교는 facet별 지지 근거가 모두 검증되어야 주장하며, 열거는 확인된 문서를 예산 이유로 생략하지 않는다. 실패 시 같은 제공자·모델로 1회만 교정하고, 다시 실패하면 검증 근거만 표시한다.
 
-이 목록은 구현의 책임을 묶은 초안이며, 디렉터리마다 독립 서비스나 완성된 계층이 존재한다는 뜻은 아니다. 모듈 간 의존의 정본은 이 절이고 각 SPEC은 자기 책임과 실패 경계만 기술한다.
+실패는 `indexing`·`engine-unavailable`·`no-evidence`·`evidence-only`·`answered`로 구분한다. 엔진 실패를 모델 도구 루프나 일반 지식으로 우회하지 않는다. 검색 화면도 공통 readiness snapshot과 같은 lexical 경로를 사용한다.
 
-## 공통 계약
+### 공통 런타임 규약
 
-TypeScript는 Obsidian DOM·vault I/O·네트워크·MCP 프로세스·IndexedDB와 WASM 입출력을 맡는다. 새 파싱·정규화·검증·선택·랭킹·검색·그래프 계산은 Rust에 둔다. PDF 본문 추출과 페이지 매핑은 기존 pdf.js·Tesseract worker 예외를 유지한다. WASM 실패의 현재 예외는 `deterministic-core`에 명시한다.
+- **i18n:** 사용자 표시 문자열·기본 프롬프트·도구 설명은 `src/i18n.ts`의 한국어·영어와 `t()`만 사용한다. 다른 런타임 TS에 한국어 리터럴을 추가하지 않는다. `check:i18n`이 키·placeholder·언어 비대칭·모듈 평가 시점 고정을 검사한다.
+- **Obsidian API:** 파일은 `app.vault`·adapter·`cachedRead`/`modify`/`create`, 네트워크는 `requestUrl`, DOM은 Obsidian 생성 API와 `ownerDocument`/필요 시 `activeDocument`를 사용한다. 런타임 fs·브라우저 fetch·쿠키 크롤링·환경변수 의존을 늘리지 않는다.
+- **DOM·스타일:** `innerHTML`/`outerHTML` 대입, 직접 `style` 대입, inline style, `createEl` heading 태그를 쓰지 않는다. 표시·숨김은 class, 동적 값은 `setCssProps`, 아이콘은 `setIcon`, 설정 제목은 `Setting.setHeading`을 사용한다. Markdown은 `MarkdownRenderer.render`, 확인·입력은 프로젝트 modal helper를 쓴다.
+- **로깅:** `src/utils/logger.ts`와 점 표기 source를 사용한다. trace=반복 상세, debug=전환, info=시작, notice=성공, warn=복구 가능, error=실패, fatal=핵심 중단이다. 키·토큰·쿠키·credential·볼트 원문을 기록하지 않는다.
+- **프롬프트:** 목표·근거·출력·경계를 명확히 하고 불필요한 단계 강제·사고 과정 출력을 요구하지 않는다. 사용자·세션 프롬프트를 자동 덮어쓰거나 화면 배치 규칙을 모델 프롬프트에 주입하지 않는다.
+- **설정·비밀:** provider 변경은 키·label·기본값·설정·생성·검증·스트림/tool call 계약을 함께 확인한다. `saveSettings`의 검색·MCP 재초기화 부작용을 보존한다. 키 원문은 보안 저장소 외에 기록하지 않는다.
 
-비동기 작업은 실행 소유권과 최신 revision/snapshot을 확인한 뒤 상태를 게시한다. 런타임 재초기화 실패는 이전 런타임 복원을 시도하며, 늦은 결과가 새 대화·새 설정을 덮어쓰지 않도록 한다. 원격 요청의 실제 취소 능력은 제공자별 계약과 구분한다.
+### 제공자·한도·외부 도구
 
-키 원문은 보안 저장소에만 영속화한다. 문서·모델·도구 결과는 데이터이며 실행 권한을 부여하지 않는다. 외부 근거를 볼트 근거로 승격하지 않는다. 현재 검색 품질을 설명할 때 발견, 현재 원문 검증, LLM 전달, 최종 답변을 별도로 판단한다.
+제공자 경계는 ChatGPT·Gemini 로그인, API 키, OpenAI 호환·커스텀 연결, 모델 목록 정규화, wire 형식 라우팅(Chat Completions·Responses·Messages·Gemini), capability·도구 왕복 상한을 소유한다. 모델 생성 테스트는 실제 provider 스트림 경로를 통과해야 성공하며, 검증 상태는 표시용이고 연결이 사용 가능하면 검증 결과와 무관하게 모델을 선택할 수 있다. 실패를 이유로 다른 모델·유료 경로로 조용히 전환하지 않는다.
 
-사람용 구현·데이터·검증 계약은 `engineering-contract`, 배포는 `release-contract`, 문서별 정본과 근거/이력 분류는 `documentation-contract`로 연결한다. 이들은 런타임 모듈이나 새 자동화 파이프라인이 아니다.
+제공자 한도·크레딧 조회는 연결의 기존 인증을 쓰는 읽기 전용 경로이며, 설정 연결 목록과 채팅 선택 모델 옆에서 공통 캐시를 공유한다. 조회 실패·미지원·로컬 비대상은 모델 사용을 막지 않는다. 요금제 이름으로 한도 존재·기간·총량을 만들어내지 않는다.
 
-## 구현 근거와 확인 한계
+외부 MCP 도구는 현재 사용자 요청과 신뢰·승인 정책 안에서만 실행한다. 승인 재개는 고정 server/tool binding을 확인하며 사라진 도구를 동명 도구로 대체하지 않는다. mixed 요청은 검증 dossier와 출처를 외부 도구 조율에 전달하지만 볼트 도구 권한을 부여하지 않는다.
 
-조립·교체 경계는 `main.ts`의 `onload`, `onunload`, `initRAGRuntime`, `saveSettings`에서 확인한다. 실행 소유권은 `src/chat/run-ownership.ts`, 공통 입력은 `src/search/indexed-search-deps.ts`, 계산 연결은 `src/rag/rust-core.ts`가 주요 근거다. 세부 계약과 회귀 근거는 각 모듈 SPEC에서 연결한다.
+### 결정적 코어와 실패 경계
 
-이번 편입은 문서 작업이며 제품 동작을 바꾸거나 실제 모델·볼트 검증을 다시 수행하지 않는다. 코드와 목표 계약의 차이는 해당 모듈에서 명시하고, README 및 기존 운영 계약은 임의 재작성하지 않는다.
+Rust/WASM 코어는 호스트 I/O·DOM·파일·네트워크·프로세스·자격증명을 소유하지 않고 입력에 대한 결정적 계산만 수행한다. 구체 문서·질의·정답을 계산 규칙으로 하드코딩하지 않는다. 검색·토큰화·정규화·청킹·근거 검증·집계·저장소 수명·제공자 정규화·MCP/도구 정책·네이티브 볼트 도구 계획이 코어 계약이다.
+
+WASM 초기화·wire 실패를 TypeScript 계산으로 대신하지 않고 기존 오류·빈 결과·비활성 상태로 드러낸다. wire 형식·범위·타입 검증을 유지하고, 생성 glue·base64는 수동 수정하지 않는다. 저장된 legacy load·round-trip 호환을 보존하되 버전 불일치를 데이터 삭제 권한으로 해석하지 않는다.
+
+## 주요 진입점
+
+- 수명주기·조립: `main.ts`
+- 설정·뷰·검색 런타임 상태: `src/settings.ts`, `src/settings-overview.ts`, `src/search/view.ts`
+- 채팅 실행: `src/chat/view.ts`, `src/chat/run-ownership.ts`, `src/chat/retrieval-wait.ts`, `src/chat/persistence.ts`
+- 근거 조사·검증: `src/agent/indexed-vault-review.ts`, `src/agent/query-expansion.ts`, `src/search/lexical-search-source.ts`
+- lexical 색인: `src/core/lexical-index-service.ts`, `src/core/obsidian-lexical-index-host.ts`, `src/core/rust-core.ts`
+- Rust 코어: `crates/core-wasm/src/`
+- 생성물 소유권: `src/storage/generated-artifacts.ts`, `src/storage/retired-artifacts.ts`

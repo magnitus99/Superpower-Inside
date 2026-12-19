@@ -1,5 +1,5 @@
 import Dexie from 'dexie';
-import { updateGeneratedArtifactRegistryRust } from '../rag/rust-core';
+import { updateGeneratedArtifactRegistryRust } from '../core/rust-core';
 import { appLogger } from '../utils/logger';
 
 export interface GeneratedArtifactRecord {
