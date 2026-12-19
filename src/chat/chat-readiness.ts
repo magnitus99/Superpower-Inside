@@ -1,6 +1,5 @@
 import { t } from '../i18n';
 import type { SearchIndexingProgressSummary } from '../core/indexing-progress';
-import { formatSearchEtaDuration } from '../core/indexing-progress';
 import { getSearchIndexingProgressDisplay } from '../core/indexing-progress-view';
 
 export type ChatReadinessStatus = 'ready' | 'degraded' | 'blocked';
@@ -42,7 +41,7 @@ export interface ChatReadinessSnapshot {
 }
 
 export interface ChatRetrievalRuntimeState {
-  /** RAG 런타임 초기화가 아직 진행 중입니다. */
+  /** 검색 런타임 초기화가 아직 진행 중입니다. */
   initializing: boolean;
   /** 초기화 실패·건너뜀처럼 스스로 풀리지 않는 제한입니다. */
   failed: boolean;
@@ -66,45 +65,10 @@ export function resolveChatRetrievalReadiness(
   return 'ready';
 }
 
-/** 색인 단계 이름을 사용자 문구로 바꿉니다. */
-function describeIndexingPhase(phase: SearchIndexingProgressSummary['phase']): string {
-  switch (phase) {
-    case 'preparing':
-      return t('chatReadinessIndexingPhasePreparing');
-    case 'file':
-      return t('chatReadinessIndexingPhaseFile');
-    case 'pending':
-      return t('chatReadinessIndexingPhasePending');
-    case 'all':
-      return t('chatReadinessIndexingPhaseAll');
-    case 'paused':
-      return t('chatReadinessIndexingPhasePaused');
-    default:
-      return t('chatReadinessIndexingPhaseIdle');
-  }
-}
-
-/** 색인 진행 중이면 단계·문서 범위·남은 시간을 한 줄로 요약합니다. */
+/** 색인 진행 중이면 공유 진행 안내와 같은 한 줄 설명을 돌려줍니다. */
 export function describeIndexingProgress(indexing: SearchIndexingProgressSummary | null): string {
   if (!indexing) return t('chatReadinessSearchIndexingDetail');
-  if (indexing.activity || indexing.work) return getSearchIndexingProgressDisplay(indexing).detail;
-  const parts = [describeIndexingPhase(indexing.phase)];
-  if (indexing.totalFiles > 0) {
-    parts.push(
-      t('chatReadinessIndexingDocumentRange', {
-        completed: String(indexing.completedFiles),
-        total: String(indexing.totalFiles),
-      }),
-    );
-  }
-  parts.push(
-    indexing.etaRemainingMs === null
-      ? t('chatReadinessIndexingEtaCalculating')
-      : t('chatReadinessIndexingEta', {
-          eta: formatSearchEtaDuration(indexing.etaRemainingMs),
-        }),
-  );
-  return parts.join(' · ');
+  return getSearchIndexingProgressDisplay(indexing).detail;
 }
 
 /** 현재 입력으로 준비 상태 스냅샷을 만든다. */
@@ -132,17 +96,22 @@ export function createChatReadinessSnapshot(input: ChatReadinessInput): ChatRead
   }
 
   // 전송을 막는 문제가 있을 때는 검색 안내로 주의를 나누지 않습니다.
-  if (!items.some((item) => item.severity === 'blocking') && (input.retrieval !== 'ready' || input.indexing)) {
+  if (
+    !items.some((item) => item.severity === 'blocking') &&
+    (input.retrieval !== 'ready' || input.indexing)
+  ) {
     const preparing = input.retrieval === 'preparing';
     const display = input.indexing ? getSearchIndexingProgressDisplay(input.indexing) : null;
     items.push({
       kind: 'rag',
       severity: 'notice',
       tone: display?.tone ?? (preparing ? 'neutral' : 'warning'),
-      label: display?.headline ?? t(preparing ? 'chatReadinessSearchIndexing' : 'chatReadinessSearchNotReady'),
-      detail: input.indexing || preparing
-        ? describeIndexingProgress(input.indexing ?? null)
-        : t('chatReadinessSearchNotReadyDetail'),
+      label:
+        display?.headline ??
+        t(preparing ? 'chatReadinessSearchIndexing' : 'chatReadinessSearchNotReady'),
+      detail: display
+        ? display.detail
+        : t(preparing ? 'chatReadinessSearchIndexingDetail' : 'chatReadinessSearchNotReadyDetail'),
     });
   }
 

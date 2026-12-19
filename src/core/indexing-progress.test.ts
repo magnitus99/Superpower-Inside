@@ -1,16 +1,57 @@
 import { describe, expect, it } from 'vitest';
-import { formatSearchEtaDuration } from './indexing-progress';
+import type { SearchStatusSummary } from './status-summary';
+import { getPendingSearchDocuments, isSearchStatusUpToDate } from './status-summary';
 
-describe('색인 남은 시간 표기', () => {
-  it('1분 미만은 초로 반올림한다', () => {
-    expect(formatSearchEtaDuration(0)).toBe('0s');
-    expect(formatSearchEtaDuration(59_400)).toBe('1m');
+function status(override: Partial<SearchStatusSummary> = {}): SearchStatusSummary {
+  return {
+    totalCandidates: 4000,
+    indexedDocuments: 3700,
+    failedDocuments: 0,
+    deferredDocuments: 300,
+    lastError: null,
+    lastErrorStage: null,
+    lastCalculatedAt: 1,
+    ...override,
+  };
+}
+
+describe('검색 색인 현황 계산', () => {
+  it('백그라운드 대기와 미처리 후보를 남은 문서 수에 포함한다', () => {
+    expect(getPendingSearchDocuments(status())).toBe(300);
+    expect(getPendingSearchDocuments(status({ indexedDocuments: 1200 }))).toBe(2800);
+    expect(
+      getPendingSearchDocuments(status({ indexedDocuments: 4000, deferredDocuments: 0 })),
+    ).toBe(0);
+    expect(
+      getPendingSearchDocuments(
+        status({
+          totalCandidates: 10,
+          indexedDocuments: 8,
+          failedDocuments: 1,
+          deferredDocuments: 0,
+        }),
+      ),
+    ).toBe(1);
   });
 
-  it('분과 시간 단위를 함께 표기한다', () => {
-    expect(formatSearchEtaDuration(60_000)).toBe('1m');
-    expect(formatSearchEtaDuration(95_000)).toBe('1m 35s');
-    expect(formatSearchEtaDuration(3_600_000)).toBe('1h');
-    expect(formatSearchEtaDuration(5_400_000)).toBe('1h 30m');
+  it('모든 후보가 실패·대기 없이 색인되었을 때만 최신이다', () => {
+    expect(isSearchStatusUpToDate(status({ indexedDocuments: 4000, deferredDocuments: 0 }))).toBe(
+      true,
+    );
+    expect(isSearchStatusUpToDate(status({ deferredDocuments: 0 }))).toBe(false);
+    expect(
+      isSearchStatusUpToDate(
+        status({
+          indexedDocuments: 3999,
+          failedDocuments: 1,
+          deferredDocuments: 0,
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isSearchStatusUpToDate(
+        status({ totalCandidates: 0, indexedDocuments: 0, deferredDocuments: 0 }),
+      ),
+    ).toBe(false);
   });
 });

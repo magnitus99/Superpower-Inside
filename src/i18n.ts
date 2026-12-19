@@ -411,15 +411,6 @@ export interface I18nKeys {
   chatReadinessModelMissingDetail: string;
   chatReadinessSearchIndexing: string;
   chatReadinessSearchIndexingDetail: string;
-  chatReadinessIndexingPhasePreparing: string;
-  chatReadinessIndexingPhaseFile: string;
-  chatReadinessIndexingPhasePending: string;
-  chatReadinessIndexingPhaseAll: string;
-  chatReadinessIndexingPhasePaused: string;
-  chatReadinessIndexingPhaseIdle: string;
-  chatReadinessIndexingDocumentRange: string;
-  chatReadinessIndexingEta: string;
-  chatReadinessIndexingEtaCalculating: string;
   searchIndexEmpty: string;
   searchStatusReadinessLabel: string;
   chatReadinessSearchNotReady: string;
@@ -929,83 +920,27 @@ export interface I18nKeys {
   vaultIndexingStarted: string;
   vaultIndexingDone: string;
   indexingFailedWithMessage: string;
-  searchPerformancePaused: string;
   searchIndexingInProgress: string;
   searchIndexingProgressFilesValue: string;
-  searchIndexingProgressEtaApprox: string;
-  searchIndexingProgressEtaCalculating: string;
-  searchSharedServing: string;
+  searchSharedPreparing: string;
   searchSharedFirstIndex: string;
-  searchSharedSettling: string;
+  searchSharedIndexingExisting: string;
   searchSharedFailureReason: string;
   searchSharedFailureStage: string;
   searchSharedFailureStageMissing: string;
-  searchSharedNotApplicable: string;
-  searchSharedRestoreFailed: string;
-  searchSharedRestoreFailedDetail: string;
-  searchSharedHistoricalFailed: string;
-  searchSharedHistoricalDetail: string;
-  searchSharedHistoricalFailedValue: string;
-  searchSharedUpdateRequired: string;
-  searchSharedUpdateRequiredDetail: string;
-  searchSharedRestoring: string;
-  searchSharedNoActiveWork: string;
   searchSharedFailureMissing: string;
   searchSharedFailed: string;
-  searchSharedPartial: string;
-  searchSharedStopped: string;
-  searchSharedStoppedDetail: string;
+  searchSharedFailedDetail: string;
+  searchSharedDocumentsLabel: string;
+  searchSharedRemainingLabel: string;
   searchSharedServingDetail: string;
   searchSharedUnavailableDetail: string;
-  searchSharedPartialDetail: string;
   searchSharedDetailsShow: string;
   searchSharedDetailsHide: string;
-  searchWorkOpenStorage: string;
-  searchWorkRestoreCorpus: string;
-  searchWorkRestoreSnapshot: string;
-  searchWorkRestoreDocuments: string;
-  searchWorkLoadModel: string;
-  searchWorkPlanning: string;
-  searchWorkPrepareSource: string;
-  searchWorkLexical: string;
-  searchWorkVerify: string;
-  searchWorkPublish: string;
-  searchWorkWaiting: string;
-  searchWorkCleanup: string;
-  searchWorkCountLabel: string;
-  searchWorkTimeLabel: string;
-  searchWorkStageLabel: string;
-  searchWorkEarlyEstimate: string;
-  searchWorkElapsed: string;
-  searchWorkRemaining: string;
-  searchWorkRecent: string;
-  searchWorkUnknownTotal: string;
-  searchWorkKnownTotal: string;
-  searchWorkFiles: string;
-  searchWorkDocuments: string;
-  searchWorkBytes: string;
-  searchWorkSteps: string;
-  searchWorkReasonStalled: string;
-  searchWorkReasonTotal: string;
-  searchWorkReasonAtomic: string;
-  searchWorkReasonSamples: string;
-  searchSharedStageLabel: string;
   searchSharedStagePreparing: string;
-  searchSharedStageLexical: string;
-  searchSharedStageCommitting: string;
-  searchSharedStageSettled: string;
-  searchSharedCompletedLabel: string;
-  searchSharedProcessedLabel: string;
+  searchSharedStageIndexing: string;
   searchSharedFailedLabel: string;
-  searchSharedPartialLabel: string;
-  searchSharedSkippedLabel: string;
-  searchSharedPipelineEtaLabel: string;
-  searchSharedOverallEtaLabel: string;
-  searchSharedPipelineScope: string;
   searchSharedUnknown: string;
-  searchSharedStoppedValue: string;
-  searchSharedFailedValue: string;
-  searchSharedPartialValue: string;
   searchAutoUpdateAlreadyRunning: string;
   unsetLabel: string;
   chatFolderExcludeCurrentDesc: string;
@@ -1026,12 +961,14 @@ export interface I18nKeys {
   overviewBeforeCalculation: string;
   overviewSearchNotCalculatedDetail: string;
   overviewNoTargets: string;
-  overviewNeedsCount: string;
+  overviewCheckRequired: string;
+  overviewFailedCount: string;
+  overviewIndexingCount: string;
   overviewLatest: string;
   overviewNoIndexingTargetFiles: string;
-  overviewSearchNeedsDetail: string;
+  overviewSearchFailedDetail: string;
   overviewSearchHealthyDetail: string;
-  overviewSyncRequired: string;
+  overviewSearchCheckDetail: string;
   overviewToolCallReady: string;
   overviewConnectionCheck: string;
   overviewNone: string;
@@ -1049,7 +986,7 @@ export interface I18nKeys {
   overviewChatDefaultUnavailable: string;
   overviewProviderApiKeyNeeded: string;
   overviewChatModelAttention: string;
-  overviewSearchSyncAttention: string;
+  overviewSearchAttention: string;
   overviewMcpErrorAttention: string;
   overviewOpenProviders: string;
   overviewOpenGeneral: string;
@@ -1260,7 +1197,6 @@ export interface I18nKeys {
   searchFilterModifiedYear: string;
   searchFilterReset: string;
   searchIndexMissing: string;
-  searchIndexStale: string;
   searchStatusIdle: string;
   searchStatusSearching: string;
   searchStatusWaitingForIndex: string;
@@ -1735,16 +1671,7 @@ const ko: I18nKeys = {
   chatReadinessModelMissing: '모델 선택 필요',
   chatReadinessModelMissingDetail: 'AI 연결에서 모델을 선택하세요.',
   chatReadinessSearchIndexing: '검색 준비 중',
-  chatReadinessSearchIndexingDetail: '새 색인을 준비 중입니다. 기존 검색은 계속 사용할 수 있습니다.',
-  chatReadinessIndexingPhasePreparing: '준비',
-  chatReadinessIndexingPhaseFile: '파일 색인',
-  chatReadinessIndexingPhasePending: '문서 갱신',
-  chatReadinessIndexingPhaseAll: '전체 재색인',
-  chatReadinessIndexingPhasePaused: '일시 중지',
-  chatReadinessIndexingPhaseIdle: '대기',
-  chatReadinessIndexingDocumentRange: '문서 {completed}/{total}개',
-  chatReadinessIndexingEta: '남은 시간 {eta}',
-  chatReadinessIndexingEtaCalculating: '남은 시간 계산 중',
+  chatReadinessSearchIndexingDetail: '볼트 검색은 색인이 끝난 뒤 사용할 수 있습니다. 일반 대화는 가능합니다.',
   chatReadinessSearchNotReady: '검색 준비 안 됨',
   chatReadinessSearchNotReadyDetail: '일부 문서를 검색하지 못할 수 있습니다.',
   chatReadinessSelectModelAction: '모델 선택',
@@ -2319,86 +2246,28 @@ const ko: I18nKeys = {
   vaultIndexingStarted: '볼트 인덱싱 시작...',
   vaultIndexingDone: '{count}개 파일 인덱싱 완료',
   indexingFailedWithMessage: '인덱싱 실패: {message}',
-  searchPerformancePaused: '성능 보호 대기',
   searchIndexingInProgress: '인덱싱 중',
   searchIndexingProgressFilesValue: '{completed} / {total}',
-  searchIndexingProgressEtaApprox: '약 {eta}',
-  searchIndexingProgressEtaCalculating: '계산 중',
-  searchSharedServing: '기존 색인으로 검색 중',
+  searchSharedPreparing: '첫 색인을 준비하는 중',
   searchSharedFirstIndex: '첫 색인을 만드는 중',
-  searchSharedSettling: '새 색인으로 전환 중',
+  searchSharedIndexingExisting: '남은 문서를 색인하는 중',
   searchSharedFailureReason: '실패 이유',
   searchSharedFailureStage: '실패 단계',
   searchSharedFailureStageMissing: '기록되지 않음',
-  searchSharedNotApplicable: '해당 없음',
-  searchSharedRestoreFailed: '키워드 검색을 복원하지 못했습니다',
-  searchSharedRestoreFailedDetail: '저장된 원문은 보존됩니다. 키워드 검색 복원은 완료되지 않았습니다.',
-  searchSharedHistoricalFailed: '이전 색인 구축 실패',
-  searchSharedHistoricalDetail: '이전 구축의 기록이며 현재 실행 중인 작업의 실패가 아닙니다.',
-  searchSharedHistoricalFailedValue: '이전 구축 실패',
-  searchSharedUpdateRequired: '색인 업데이트가 필요합니다',
-  searchSharedUpdateRequiredDetail:
-    '기존 모델 연결을 확인할 수 없어 자동으로 다시 구축하지 않았습니다. 연결 확인 후 설정의 업데이트 시작을 사용하세요.',
-  searchSharedRestoring: '기존 검색을 복원하는 중',
-  searchSharedNoActiveWork: '진행 중인 작업 없음',
   searchSharedFailureMissing: '상세 원인이 기록되지 않았습니다',
-  searchSharedFailed: '업데이트하지 못했습니다',
-  searchSharedPartial: '일부 자료만 반영되었습니다',
-  searchSharedStopped: '업데이트를 중단했습니다',
-  searchSharedStoppedDetail:
-    '자동으로 다시 시작하지 않습니다. 설정의 기존 시작 제어로 재개할 수 있습니다.',
+  searchSharedFailed: '색인하지 못했습니다',
+  searchSharedFailedDetail: '볼트 검색을 사용할 수 없습니다. 일반 대화는 가능합니다.',
+  searchSharedDocumentsLabel: '문서',
+  searchSharedRemainingLabel: '남은 문서',
   searchSharedServingDetail:
-    '업데이트가 끝나지 않아 일부 새 자료나 변경 내용이 반영되지 않을 수 있습니다.',
-  searchSharedUnavailableDetail: '아직 볼트 검색을 사용할 수 없습니다. 일반 대화는 가능합니다.',
-  searchSharedPartialDetail: '일부 자료는 누락되었거나 불완전합니다.',
+    '기존 색인으로 검색할 수 있습니다. 남은 문서는 색인이 끝난 뒤 반영됩니다.',
+  searchSharedUnavailableDetail: '볼트 검색은 색인이 끝난 뒤 사용할 수 있습니다. 일반 대화는 가능합니다.',
   searchSharedDetailsShow: '상세 펼치기',
   searchSharedDetailsHide: '상세 접기',
-  searchWorkOpenStorage: '저장소 확인·열기',
-  searchWorkRestoreCorpus: '원문 코퍼스 복원',
-  searchWorkRestoreSnapshot: '키워드 색인 복원 · 저장 스냅샷 읽기',
-  searchWorkRestoreDocuments: '키워드 색인 복원 · 저장 문서 재적재',
-  searchWorkLoadModel: '모델·자산 준비',
-  searchWorkPlanning: '검색 대상 조사',
-  searchWorkPrepareSource: '원문 준비',
-  searchWorkLexical: '키워드 색인 저장',
-  searchWorkVerify: '전체 원문 검증',
-  searchWorkPublish: '검색 세대 게시·전환',
-  searchWorkWaiting: '작업 정착 대기',
-  searchWorkCleanup: '검색 준비 정리',
-  searchWorkCountLabel: '현재 작업량',
-  searchWorkTimeLabel: '시간',
-  searchWorkStageLabel: '현재 작업',
-  searchWorkEarlyEstimate: '초기 추정',
-  searchWorkElapsed: '경과 {elapsed}',
-  searchWorkRemaining: '이 단계 {eta}',
-  searchWorkRecent: '최근 진행 {age} 전',
-  searchWorkUnknownTotal: '{processed} {unit} 처리 · 전체 확인 중',
-  searchWorkKnownTotal: '{processed} / {total} {unit}',
-  searchWorkFiles: '파일',
-  searchWorkDocuments: '구간',
-  searchWorkBytes: 'bytes',
-  searchWorkSteps: '단계',
-  searchWorkReasonStalled: '계산 중 · 최근 진행 대기',
-  searchWorkReasonTotal: '계산 중 · 전체량 확인 중',
-  searchWorkReasonAtomic: '계산 중 · 단일 작업 완료 대기',
-  searchWorkReasonSamples: '계산 중 · 관측 표본 수집 중',
-  searchSharedStageLabel: '업데이트 단계',
-  searchSharedStagePreparing: '원문 준비',
-  searchSharedStageLexical: '단어 색인 저장',
-  searchSharedStageCommitting: '저장·확인',
-  searchSharedStageSettled: '최종 확인',
-  searchSharedCompletedLabel: '저장 확인 문서',
-  searchSharedProcessedLabel: '처리 종료',
+  searchSharedStagePreparing: '색인 준비',
+  searchSharedStageIndexing: '색인 구축',
   searchSharedFailedLabel: '실패',
-  searchSharedPartialLabel: '일부 저장',
-  searchSharedSkippedLabel: '건너뜀',
-  searchSharedPipelineEtaLabel: '색인 작업 예상',
-  searchSharedOverallEtaLabel: '전체 남은 시간',
-  searchSharedPipelineScope: '색인 작업만 예상합니다. 최종 검증·전환 시간은 포함하지 않습니다.',
   searchSharedUnknown: '확인 중',
-  searchSharedStoppedValue: '중단됨',
-  searchSharedFailedValue: '작업 실패',
-  searchSharedPartialValue: '일부 완료',
   searchAutoUpdateAlreadyRunning: '인덱싱이 이미 실행 중입니다.',
   unsetLabel: '미설정',
   chatFolderExcludeCurrentDesc:
@@ -2420,12 +2289,15 @@ const ko: I18nKeys = {
   overviewBeforeCalculation: '계산 전',
   overviewSearchNotCalculatedDetail: '색인 상태를 아직 계산하지 않았습니다.',
   overviewNoTargets: '대상 없음',
-  overviewNeedsCount: '{count}개 필요',
+  overviewCheckRequired: '확인 필요',
+  overviewFailedCount: '{count}개 색인 실패',
+  overviewIndexingCount: '{count}개 처리 중',
   overviewLatest: '최신',
   overviewNoIndexingTargetFiles: '인덱싱 대상 파일이 없습니다.',
-  overviewSearchNeedsDetail: '{count}개 문서가 missing/stale/unknown 상태입니다.',
+  overviewSearchFailedDetail: '색인하지 못한 문서가 {count}개 있습니다.',
   overviewSearchHealthyDetail: '{healthy}/{total}개 문서가 최신입니다.',
-  overviewSyncRequired: '동기화 필요',
+  overviewSearchCheckDetail:
+    '색인 현황을 확인하세요. {indexed}/{total}개 문서가 색인되었습니다.',
   overviewToolCallReady: '도구 호출 준비됨',
   overviewConnectionCheck: '연결 상태를 확인하세요.',
   overviewNone: '없음',
@@ -2443,7 +2315,7 @@ const ko: I18nKeys = {
   overviewChatDefaultUnavailable: '기본 모델이 활성 Provider 모델 목록에 없습니다.',
   overviewProviderApiKeyNeeded: '{provider} API Key 필요',
   overviewChatModelAttention: '기본 모델 확인 필요',
-  overviewSearchSyncAttention: '검색 색인 동기화 필요',
+  overviewSearchAttention: '검색 색인 확인 필요',
   overviewMcpErrorAttention: 'MCP 연결 오류',
   overviewOpenProviders: 'AI 연결',
   overviewOpenGeneral: '기본 모델 선택',
@@ -2754,7 +2626,6 @@ const ko: I18nKeys = {
   searchIndexEmpty: '색인된 문서가 아직 없습니다.',
   searchStatusReadinessLabel: '검색 준비 상태',
   searchIndexMissing: '색인된 문서가 없어 검색할 수 없습니다. 노트 검색 색인을 먼저 실행하세요.',
-  searchIndexStale: '색인이 오래되었습니다. 갱신 대기 문서 {count}개.',
   searchStatusIdle: '검색어를 입력하세요. 색인만 사용하며 모델을 호출하지 않습니다.',
   searchStatusSearching: '색인에서 찾는 중…',
   searchStatusWaitingForIndex: '색인 준비가 끝나면 같은 검색을 자동으로 한 번 이어갑니다.',
@@ -3242,16 +3113,7 @@ const en: I18nKeys = {
   chatReadinessModelMissing: 'Choose a model',
   chatReadinessModelMissingDetail: 'Choose a model in AI connections.',
   chatReadinessSearchIndexing: 'Preparing search',
-  chatReadinessSearchIndexingDetail: 'Preparing a new index. Existing search stays available.',
-  chatReadinessIndexingPhasePreparing: 'Preparing',
-  chatReadinessIndexingPhaseFile: 'Indexing files',
-  chatReadinessIndexingPhasePending: 'Updating documents',
-  chatReadinessIndexingPhaseAll: 'Full reindex',
-  chatReadinessIndexingPhasePaused: 'Paused',
-  chatReadinessIndexingPhaseIdle: 'Idle',
-  chatReadinessIndexingDocumentRange: '{completed}/{total} documents',
-  chatReadinessIndexingEta: '{eta} left',
-  chatReadinessIndexingEtaCalculating: 'Estimating time left',
+  chatReadinessSearchIndexingDetail: 'Vault search is available after indexing finishes. General chat is available.',
   chatReadinessSearchNotReady: 'Search not ready',
   chatReadinessSearchNotReadyDetail: 'Some documents may be missing from search.',
   chatReadinessSelectModelAction: 'Select model',
@@ -3831,89 +3693,29 @@ const en: I18nKeys = {
   vaultIndexingStarted: 'Vault indexing started...',
   vaultIndexingDone: 'Indexed {count} files',
   indexingFailedWithMessage: 'Indexing failed: {message}',
-  searchPerformancePaused: 'Performance guard paused',
   searchIndexingInProgress: 'Indexing',
   searchIndexingProgressFilesValue: '{completed} / {total}',
-  searchIndexingProgressEtaApprox: 'About {eta}',
-  searchIndexingProgressEtaCalculating: 'Calculating',
-  searchSharedServing: 'Searching with the existing index',
+  searchSharedPreparing: 'Preparing the first index',
   searchSharedFirstIndex: 'Building the first index',
-  searchSharedSettling: 'Switching to the new index',
+  searchSharedIndexingExisting: 'Indexing remaining documents',
   searchSharedFailureReason: 'Failure reason',
   searchSharedFailureStage: 'Failed stage',
   searchSharedFailureStageMissing: 'Not recorded',
-  searchSharedNotApplicable: 'Not applicable',
-  searchSharedRestoreFailed: 'Keyword search could not be restored',
-  searchSharedRestoreFailedDetail:
-    'Stored source text is preserved. Keyword search restoration is incomplete.',
-  searchSharedHistoricalFailed: 'A previous index build failed',
-  searchSharedHistoricalDetail:
-    'This is a previous build record, not a failure in a currently running task.',
-  searchSharedHistoricalFailedValue: 'Previous build failed',
-  searchSharedUpdateRequired: 'An index update is required',
-  searchSharedUpdateRequiredDetail:
-    'The previous model connection could not be verified, so no automatic rebuild was started. Verify the connection, then start an update in settings.',
-  searchSharedRestoring: 'Restoring existing search',
-  searchSharedNoActiveWork: 'No task running',
   searchSharedFailureMissing: 'No detailed cause was recorded',
-  searchSharedFailed: 'The update could not finish',
-  searchSharedPartial: 'Some sources are only partially available',
-  searchSharedStopped: 'The update was stopped',
-  searchSharedStoppedDetail:
-    'The update does not restart automatically. Use the existing start control in settings to resume.',
+  searchSharedFailed: 'Indexing failed',
+  searchSharedFailedDetail: 'Vault search is unavailable. General chat is available.',
+  searchSharedDocumentsLabel: 'Documents',
+  searchSharedRemainingLabel: 'Remaining documents',
   searchSharedServingDetail:
-    'The update is not finished, so some new sources or changes may not be available yet.',
-  searchSharedUnavailableDetail: 'Vault search is not available yet. General chat is available.',
-  searchSharedPartialDetail: 'Some sources are missing or incomplete.',
+    'Search works with the existing index. Remaining documents will appear after indexing finishes.',
+  searchSharedUnavailableDetail:
+    'Vault search is available after indexing finishes. General chat is available.',
   searchSharedDetailsShow: 'Show details',
   searchSharedDetailsHide: 'Hide details',
-  searchWorkOpenStorage: 'Checking and opening storage',
-  searchWorkRestoreCorpus: 'Restoring source corpus',
-  searchWorkRestoreSnapshot: 'Restoring keyword index · reading snapshot',
-  searchWorkRestoreDocuments: 'Restoring keyword index · reloading stored documents',
-  searchWorkLoadModel: 'Preparing model and assets',
-  searchWorkPlanning: 'Surveying search sources',
-  searchWorkPrepareSource: 'Preparing sources',
-  searchWorkLexical: 'Saving keyword index',
-  searchWorkVerify: 'Verifying all sources',
-  searchWorkPublish: 'Publishing and switching search generation',
-  searchWorkWaiting: 'Waiting for work to settle',
-  searchWorkCleanup: 'Cleaning up search preparation',
-  searchWorkCountLabel: 'Current work count',
-  searchWorkTimeLabel: 'Time',
-  searchWorkStageLabel: 'Current work',
-  searchWorkEarlyEstimate: 'early estimate',
-  searchWorkElapsed: 'Elapsed {elapsed}',
-  searchWorkRemaining: 'This stage {eta}',
-  searchWorkRecent: 'Last progress {age} ago',
-  searchWorkUnknownTotal: '{processed} {unit} processed · total unknown',
-  searchWorkKnownTotal: '{processed} / {total} {unit}',
-  searchWorkFiles: 'files',
-  searchWorkDocuments: 'documents',
-  searchWorkBytes: 'bytes',
-  searchWorkSteps: 'steps',
-  searchWorkReasonStalled: 'Calculating · waiting for progress',
-  searchWorkReasonTotal: 'Calculating · total unknown',
-  searchWorkReasonAtomic: 'Calculating · waiting for atomic operation',
-  searchWorkReasonSamples: 'Calculating · collecting observations',
-  searchSharedStageLabel: 'Update stage',
-  searchSharedStagePreparing: 'Preparing sources',
-  searchSharedStageLexical: 'Saving the keyword index',
-  searchSharedStageCommitting: 'Saving and checking',
-  searchSharedStageSettled: 'Final checks',
-  searchSharedCompletedLabel: 'Verified stored files',
-  searchSharedProcessedLabel: 'Processed files',
-  searchSharedFailedLabel: 'Failed files',
-  searchSharedPartialLabel: 'Partially stored files',
-  searchSharedSkippedLabel: 'Skipped files',
-  searchSharedPipelineEtaLabel: 'Estimated indexing work',
-  searchSharedOverallEtaLabel: 'Total time remaining',
-  searchSharedPipelineScope:
-    'This estimates indexing work only. Final verification and cutover time are not included.',
+  searchSharedStagePreparing: 'Preparing the index',
+  searchSharedStageIndexing: 'Building the index',
+  searchSharedFailedLabel: 'Failed',
   searchSharedUnknown: 'Checking',
-  searchSharedStoppedValue: 'Stopped',
-  searchSharedFailedValue: 'Failed',
-  searchSharedPartialValue: 'Partial',
   searchAutoUpdateAlreadyRunning: 'Indexing is already running.',
   unsetLabel: 'Not set',
   chatFolderExcludeCurrentDesc:
@@ -3936,12 +3738,14 @@ const en: I18nKeys = {
   overviewBeforeCalculation: 'Not calculated',
   overviewSearchNotCalculatedDetail: 'Index status has not been calculated yet.',
   overviewNoTargets: 'No targets',
-  overviewNeedsCount: '{count} needed',
+  overviewCheckRequired: 'Needs attention',
+  overviewFailedCount: '{count} failed to index',
+  overviewIndexingCount: '{count} processing',
   overviewLatest: 'Up to date',
   overviewNoIndexingTargetFiles: 'No files are eligible for indexing.',
-  overviewSearchNeedsDetail: '{count} documents are missing, stale, or unknown.',
+  overviewSearchFailedDetail: '{count} documents could not be indexed.',
   overviewSearchHealthyDetail: '{healthy}/{total} documents are up to date.',
-  overviewSyncRequired: 'Sync required',
+  overviewSearchCheckDetail: 'Check the index status. {indexed}/{total} documents are indexed.',
   overviewToolCallReady: 'Tool calls ready',
   overviewConnectionCheck: 'Check the connection state.',
   overviewNone: 'None',
@@ -3959,7 +3763,7 @@ const en: I18nKeys = {
   overviewChatDefaultUnavailable: 'The default model is not in the active provider model list.',
   overviewProviderApiKeyNeeded: '{provider} API Key needed',
   overviewChatModelAttention: 'Default model needs review',
-  overviewSearchSyncAttention: 'Search sync required',
+  overviewSearchAttention: 'Search index needs attention',
   overviewMcpErrorAttention: 'MCP connection error',
   overviewOpenProviders: 'AI connections',
   overviewOpenGeneral: 'Choose default model',
@@ -4286,7 +4090,6 @@ const en: I18nKeys = {
   searchStatusReadinessLabel: 'Search readiness',
   searchIndexMissing:
     'No documents are indexed yet, so search is unavailable. Run the note search index first.',
-  searchIndexStale: 'The index is stale. {count} documents are waiting for an update.',
   searchStatusIdle: 'Enter a query. Search uses the index only and makes no model calls.',
   searchStatusSearching: 'Searching the index…',
   searchStatusWaitingForIndex:

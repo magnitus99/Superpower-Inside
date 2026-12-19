@@ -1,4 +1,4 @@
-import { getLanguage, t } from '../i18n';
+import { getLanguage, isLocalizedValue, t } from '../i18n';
 import type { IndexedMatchCount } from '../agent/indexed-vault-review';
 import { isDomInstance } from '../utils/dom';
 import type {
@@ -313,10 +313,17 @@ function normalizeContextAttachmentDetail(attachment: ContextAttachment): string
 }
 
 function isVaultSearchSkipped(attachment: ContextAttachment): boolean {
+  if (attachment.autoSearchReason === 'disabled' || attachment.autoSearchReason === 'server-only') {
+    return true;
+  }
+  const detail = attachment.detail?.trim();
+  if (!detail) return false;
+  const normalized = detail.toLowerCase();
   return (
-    attachment.autoSearchReason === 'disabled' ||
-    attachment.autoSearchReason === 'server-only' ||
-    attachment.detail?.toLowerCase().includes('auto rag is disabled') === true
+    normalized.includes('auto rag is disabled') ||
+    normalized.includes('auto search is disabled') ||
+    isLocalizedValue('contextAutoSearchReasonDisabled', detail) ||
+    isLocalizedValue('contextAutoSearchReasonServerOnly', detail)
   );
 }
 

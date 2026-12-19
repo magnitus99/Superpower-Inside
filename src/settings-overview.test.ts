@@ -15,6 +15,7 @@ vi.mock('obsidian', () => ({
 }));
 import { setLanguage, t } from './i18n';
 import type { SearchStatusSummary } from './core/status-summary';
+import { formatSearchFailureSummary } from './core/indexing-progress-view';
 import {
   buildSettingsOverviewSnapshot,
   resolveSettingsRetrievalReadiness,
@@ -45,7 +46,6 @@ function buildRuntime(
     searchStatus: null,
     mcpConnectionState: 'idle',
     mcpServers: [],
-    isSearchIndexing: false,
     retrievalReadiness: 'ready',
     ...override,
   };
@@ -56,7 +56,9 @@ function buildSearchStatus(override: Partial<SearchStatusSummary> = {}): SearchS
     totalCandidates: 12,
     indexedDocuments: 12,
     failedDocuments: 0,
-    excludedDocuments: 3,
+    deferredDocuments: 0,
+    lastError: null,
+    lastErrorStage: null,
     lastCalculatedAt: 1_780_371_000_000,
     ...override,
   };
@@ -278,12 +280,11 @@ describe('설정 Overview snapshot', () => {
     ]);
   });
 
-  it('검색 준비 중과 제한 상태를 RAG 최신 상태보다 우선한다', () => {
+  it('검색 준비 중과 제한 상태를 최신 상태보다 우선한다', () => {
     const preparing = buildSettingsOverviewSnapshot({
       settings: buildSettings(),
       runtime: buildRuntime({
         searchStatus: buildSearchStatus(),
-        isSearchIndexing: true,
         retrievalReadiness: 'preparing',
       }),
     });
@@ -297,15 +298,21 @@ describe('설정 Overview snapshot', () => {
       target: 'rag',
     });
     expect(preparing.rag.value).not.toBe(t('overviewLatest'));
-    expect(preparing.attentionItems.map((item) => item.id)).not.toContain(
-      'rag-retrieval-degraded',
-    );
+    expect(preparing.attentionItems.map((item) => item.id)).not.toContain('rag-retrieval-degraded');
 
+    const degradedDetail = formatSearchFailureSummary(
+      'indexing',
+      'SyntheticError: index build interrupted',
+    );
     const degraded = buildSettingsOverviewSnapshot({
       settings: buildSettings(),
       runtime: buildRuntime({
-        searchStatus: buildSearchStatus(),
-        isSearchIndexing: true,
+        searchStatus: buildSearchStatus({
+          indexedDocuments: 10,
+          failedDocuments: 2,
+          lastError: 'SyntheticError: index build interrupted',
+          lastErrorStage: 'indexing',
+        }),
         retrievalReadiness: 'degraded',
       }),
     });
@@ -314,7 +321,7 @@ describe('설정 Overview snapshot', () => {
     expect(degraded.rag).toMatchObject({
       value: t('chatReadinessSearchNotReady'),
       statusLabel: t('chatReadinessSearchNotReady'),
-      detail: t('chatReadinessSearchNotReadyDetail'),
+      detail: degradedDetail,
       tone: 'danger',
       target: 'rag',
     });
@@ -322,10 +329,91 @@ describe('설정 Overview snapshot', () => {
     expect(degraded.attentionItems).toContainEqual({
       id: 'rag-retrieval-degraded',
       label: t('chatReadinessSearchNotReady'),
-      detail: t('chatReadinessSearchNotReadyDetail'),
+      detail: degradedDetail,
       tone: 'danger',
       target: 'rag',
       actionLabel: t('overviewOpenRag'),
+    });
+  });
+
+  it('모든 후보가 색인되면 최신으로 표시하고 실패 문서가 있으면 확인 필요로 표시한다', () => {
+    const healthy = buildSettingsOverviewSnapshot({
+      settings: buildSettings(),
+      runtime: buildRuntime({ searchStatus: buildSearchStatus() }),
+    });
+    expect(healthy.rag).toMatchObject({
+      value: t('overviewLatest'),
+      statusLabel: t('overviewLatest'),
+      detail: t('overviewSearchHealthyDetail', { healthy: 12, total: 12 }),
+      tone: 'success',
+    });
+
+    const failed = buildSettingsOverviewSnapshot({
+      settings: buildSettings(),
+      runtime: buildRuntime({
+        searchStatus: buildSearchStatus({
+          indexedDocuments: 11,
+          failedDocuments: 1,
+        }),
+      }),
+    });
+    expect(failed.rag).toMatchObject({
+      value: t('overviewFailedCount', { count: 1 }),
+      statusLabel: t('overviewCheckRequired'),
+      detail: t('overviewSearchFailedDetail', { count: 1 }),
+      tone: 'warning',
+    });
+    expect(failed.rag.detail).not.toMatch(/missing|stale|unknown/);
+    expect(failed.attentionItems).toContainEqual(
+      expect.objectContaining({
+        id: 'rag-update-required',
+        label: t('overviewSearchAttention'),
+        detail: t('overviewSearchFailedDetail', { count: 1 }),
+      }),
+    );
+  });
+
+  it('백그라운드 추출 대기 문서가 남으면 최신 대신 처리 중으로 요약한다', () => {
+    const pending = buildSettingsOverviewSnapshot({
+      settings: buildSettings(),
+      runtime: buildRuntime({
+        searchStatus: buildSearchStatus({
+          totalCandidates: 4000,
+          indexedDocuments: 3600,
+          deferredDocuments: 400,
+        }),
+      }),
+    });
+    expect(pending.rag).toMatchObject({
+      value: t('overviewIndexingCount', { count: 400 }),
+      statusLabel: t('searchIndexingInProgress'),
+      detail: t('searchSharedServingDetail'),
+      tone: 'neutral',
+    });
+    expect(pending.rag.value).not.toBe(t('overviewLatest'));
+    expect(pending.rag.detail).not.toBe(
+      t('overviewSearchHealthyDetail', { healthy: 3600, total: 4000 }),
+    );
+    expect(pending.attentionItems.map((item) => item.id)).not.toContain('rag-update-required');
+  });
+
+  it('인덱싱 대상이 없으면 최신으로 표시하지 않는다', () => {
+    const empty = buildSettingsOverviewSnapshot({
+      settings: buildSettings(),
+      runtime: buildRuntime({
+        searchStatus: buildSearchStatus({
+          totalCandidates: 0,
+          indexedDocuments: 0,
+          failedDocuments: 0,
+          deferredDocuments: 0,
+        }),
+      }),
+    });
+    expect(empty.rag).toMatchObject({
+      value: t('overviewNoTargets'),
+      statusLabel: t('overviewNoTargets'),
+      detail: t('overviewNoIndexingTargetFiles'),
+      tone: 'warning',
     });
   });
 

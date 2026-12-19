@@ -4,7 +4,9 @@ const defaultSearchStatus = () => ({
   totalCandidates: 12,
   indexedDocuments: 12,
   failedDocuments: 0,
-  excludedDocuments: 0,
+  deferredDocuments: 0,
+  lastError: null,
+  lastErrorStage: null,
   lastCalculatedAt: Date.now(),
 });
 
@@ -30,6 +32,7 @@ export function prepareSettingsPlugin(plugin) {
       failedDocuments: 0,
       totalCandidates: 12,
       lastError: null,
+      lastErrorStage: null,
       lastInitializeMs: null,
       lastSyncMs: null,
       restoreDecision: 'none',

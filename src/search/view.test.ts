@@ -212,6 +212,22 @@ interface HarnessOptions {
   indexing?: SearchStatusSnapshot['indexing'];
 }
 
+function progress(
+  override: Partial<NonNullable<SearchStatusSnapshot['indexing']>> = {},
+): NonNullable<SearchStatusSnapshot['indexing']> {
+  return {
+    activity: 'indexing',
+    completedFiles: 0,
+    totalFiles: 0,
+    totalFilesKnown: false,
+    failedFiles: 0,
+    searchAvailable: false,
+    error: null,
+    failureStage: null,
+    ...override,
+  };
+}
+
 function createHarness(options: HarnessOptions) {
   const opened: Array<{ path: string; line: number | undefined }> = [];
   const errors: unknown[] = [];
@@ -253,7 +269,9 @@ function createHarness(options: HarnessOptions) {
               totalCandidates: options.totalDocuments,
               indexedDocuments: options.totalDocuments,
               failedDocuments: 0,
-              excludedDocuments: 0,
+              deferredDocuments: 0,
+              lastError: null,
+              lastErrorStage: null,
               lastCalculatedAt: 1,
             },
       indexing: state.indexing,
@@ -368,19 +386,14 @@ describe('검색 화면 구조', () => {
     const harness = createHarness({
       port: null,
       readiness: 'preparing',
-      indexing: {
-        phase: 'file',
-        completedFiles: 2,
-        totalFiles: 5,
-        etaRemainingMs: null,
-      },
+      indexing: progress({ completedFiles: 2, totalFiles: 5, totalFilesKnown: true }),
     });
     await harness.view.onOpen();
     const root = contentOf(harness.view);
     const index = root.querySelector('.superpower-inside-search-index');
 
-    expect(index?.querySelector('.superpower-inside-indexing-headline')?.textContent).toBe(t('chatReadinessSearchIndexing'));
-    expect(index?.querySelector('.superpower-inside-indexing-value-completed')?.textContent).toBe('2 / 5');
+    expect(index?.querySelector('.superpower-inside-indexing-headline')?.textContent).toBe(t('searchSharedFirstIndex'));
+    expect(index?.querySelector('.superpower-inside-indexing-value-documents')?.textContent).toBe('2 / 5');
     expect(index?.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
     // 버튼을 비활성화하면 브라우저의 Enter 암시 제출도 막히므로 대기 등록은 허용합니다.
     expect(root.querySelector('.superpower-inside-search-run')?.disabled).toBe(false);
@@ -391,18 +404,13 @@ describe('검색 화면 구조', () => {
       port: null,
       totalDocuments: 10,
       readiness: 'preparing',
-      indexing: {
-        phase: 'preparing',
-        completedFiles: 0,
-        totalFiles: 0,
-        etaRemainingMs: null,
-      },
+      indexing: progress({ activity: 'preparing' }),
     });
     await harness.view.onOpen();
     const root = contentOf(harness.view);
     const index = root.querySelector('.superpower-inside-search-index');
 
-    expect(index?.textOf()).toContain(t('chatReadinessSearchIndexing'));
+    expect(index?.textOf()).toContain(t('searchSharedPreparing'));
     // 부분 색인을 정상 결과로 쓰지 않지만, 질의를 대기 등록할 수 있도록 제출은 엽니다.
     expect(root.querySelector('.superpower-inside-search-run')?.disabled).toBe(false);
   });
@@ -413,12 +421,7 @@ describe('검색 화면 구조', () => {
       port,
       totalDocuments: 10,
       readiness: 'preparing',
-      indexing: {
-        phase: 'preparing',
-        completedFiles: 0,
-        totalFiles: 0,
-        etaRemainingMs: null,
-      },
+      indexing: progress({ activity: 'preparing' }),
     });
     await harness.view.onOpen();
     const root = contentOf(harness.view);
@@ -451,12 +454,7 @@ describe('검색 화면 구조', () => {
       port,
       totalDocuments: 10,
       readiness: 'preparing',
-      indexing: {
-        phase: 'preparing',
-        completedFiles: 0,
-        totalFiles: 0,
-        etaRemainingMs: null,
-      },
+      indexing: progress({ activity: 'preparing' }),
     });
     await harness.view.onOpen();
     const root = contentOf(harness.view);
@@ -493,12 +491,11 @@ describe('검색 화면 구조', () => {
     await flush();
     expect(port).toHaveBeenCalledTimes(1);
 
-    harness.setReadiness('preparing', {
-      phase: 'file',
+    harness.setReadiness('preparing', progress({
       completedFiles: 1,
       totalFiles: 4,
-      etaRemainingMs: null,
-    });
+      totalFilesKnown: true,
+    }));
     await flush();
     resolveFirst(response([evidence()]));
     await flush();
@@ -537,12 +534,11 @@ describe('검색 화면 구조', () => {
     await flush();
     expect(port).toHaveBeenCalledTimes(1);
 
-    harness.setReadiness('preparing', {
-      phase: 'file',
+    harness.setReadiness('preparing', progress({
       completedFiles: 1,
       totalFiles: 4,
-      etaRemainingMs: null,
-    });
+      totalFilesKnown: true,
+    }));
     await flush();
     // 첫 응답이 오기 전에 다시 ready가 되어도 즉시 재개할 수 있어야 합니다.
     harness.setReadiness('ready');
@@ -577,12 +573,11 @@ describe('검색 화면 구조', () => {
     await flush();
     expect(port).toHaveBeenCalledTimes(1);
 
-    harness.setReadiness('preparing', {
-      phase: 'file',
+    harness.setReadiness('preparing', progress({
       completedFiles: 1,
       totalFiles: 4,
-      etaRemainingMs: null,
-    });
+      totalFilesKnown: true,
+    }));
     await flush();
     if (input) input.value = 'second query';
     root.querySelector('form')?.dispatchEvent('submit');
@@ -616,12 +611,7 @@ describe('검색 화면 구조', () => {
       port,
       totalDocuments: 10,
       readiness: 'preparing',
-      indexing: {
-        phase: 'preparing',
-        completedFiles: 0,
-        totalFiles: 0,
-        etaRemainingMs: null,
-      },
+      indexing: progress({ activity: 'preparing' }),
     });
     await harness.view.onOpen();
     const root = contentOf(harness.view);
@@ -884,21 +874,29 @@ describe('공유 진행 widget 수명', () => {
     const { view, setReadiness } = createHarness({ port: null, totalDocuments: 0, readiness: 'preparing', indexing: null });
     await view.onOpen();
     const root = view.containerEl.children[1] as unknown as TestElement;
-    const indexing: NonNullable<SearchStatusSnapshot['indexing']> = { phase: 'preparing', activity: 'preparing', completedFiles: 0, totalFiles: 0, etaRemainingMs: null, work: { stage: 'restoring-keyword-documents', unit: 'documents', processedUnits: 41984, totalUnits: 135835, elapsedMs: 252000, lastProgressAgeMs: 1000, remainingMs: 540000, ratePerSecond: 166, confidence: 'low', etaReason: 'observed-rate' } };
+    const indexing = progress({
+      completedFiles: 41984,
+      totalFiles: 135835,
+      totalFilesKnown: true,
+    });
     setReadiness('preparing', indexing);
     const widget = root.querySelector('.superpower-inside-indexing-progress')!;
     expect(widget.textOf()).toContain('41,984 / 135,835');
-    expect(widget.textOf()).toContain('9m');
     setReadiness('ready', null);
     expect(widget.hasClass('superpower-inside-hidden')).toBe(true);
-    setReadiness('preparing', { ...indexing, work: { ...indexing.work!, processedUnits: 42112 } });
+    setReadiness('preparing', { ...indexing, completedFiles: 42112 });
     expect(root.querySelector('.superpower-inside-indexing-progress')).toBe(widget);
     expect(widget.hasClass('superpower-inside-hidden')).toBe(false);
     expect(widget.textOf()).toContain('42,112 / 135,835');
     await view.onClose();
   });
-  it('old serving ready에서 building 갱신·terminal에도 같은 버튼과 펼침을 유지한다', async () => {
-    const indexing: NonNullable<SearchStatusSnapshot['indexing']> = { phase: 'all', activity: 'indexing', servingAvailable: true, totalFilesKnown: true, completedFiles: 1200, totalFiles: 4000, etaRemainingMs: null };
+  it('기존 색인 사용 가능 상태에서 갱신·실패 전환에도 같은 버튼과 펼침을 유지한다', async () => {
+    const indexing = progress({
+      completedFiles: 1200,
+      totalFiles: 4000,
+      totalFilesKnown: true,
+      searchAvailable: true,
+    });
     const { view, setReadiness } = createHarness({ port: null, totalDocuments: 1200, readiness: 'ready', indexing });
     await view.onOpen();
     const root = view.containerEl.children[1] as unknown as TestElement;
@@ -913,9 +911,15 @@ describe('공유 진행 widget 수명', () => {
     expect(button?.focused).toBe(true);
     expect(button?.getAttribute('aria-expanded')).toBe('true');
     expect(widget?.textOf()).toContain('1,201 / 4,000');
-    setReadiness('ready', { ...indexing, activity: 'partial' });
+    setReadiness('ready', {
+      ...indexing,
+      activity: 'failed',
+      error: 'synthetic failure',
+      failureStage: 'indexing',
+    });
     expect(widget?.querySelector('button')).toBe(button);
-    expect(widget?.textOf()).toContain(t('searchSharedPartialDetail'));
+    expect(widget?.textOf()).toContain(t('searchSharedFailed'));
+    expect(widget?.textOf()).toContain('synthetic failure');
     expect(button?.getAttribute('aria-expanded')).toBe('true');
     await view.onClose();
   });

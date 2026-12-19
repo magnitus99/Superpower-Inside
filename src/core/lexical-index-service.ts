@@ -14,6 +14,7 @@ import {
   createLexicalIndexEngine,
   type LexicalIndexEngine,
 } from './lexical-index-engine';
+import type { SearchIndexingFailureStage } from './indexing-progress';
 
 const INDEX_SCHEMA_VERSION = 1;
 const DEFAULT_MAX_PASSAGE_CHARS = 2048;
@@ -70,6 +71,7 @@ export interface LexicalIndexStatus {
   failedDocuments: number;
   totalCandidates: number;
   lastError: string | null;
+  lastErrorStage: SearchIndexingFailureStage | null;
   lastInitializeMs: number | null;
   lastSyncMs: number | null;
   restoreDecision: 'none' | 'snapshot' | 'snapshot-rejected' | 'deltas';
@@ -142,6 +144,7 @@ export class LexicalIndexService {
   private readonly records = new Map<string, LexicalFileRecord>();
   private state: LexicalIndexState = 'idle';
   private lastError: string | null = null;
+  private lastErrorStage: SearchIndexingFailureStage | null = null;
   private lastInitializeMs: number | null = null;
   private lastSyncMs: number | null = null;
   private restoreDecision: LexicalIndexStatus['restoreDecision'] = 'none';
@@ -183,6 +186,7 @@ export class LexicalIndexService {
       failedDocuments: records.filter((record) => record.status === 'failed').length,
       totalCandidates: this.totalCandidates,
       lastError: this.lastError,
+      lastErrorStage: this.lastErrorStage,
       lastInitializeMs: this.lastInitializeMs,
       lastSyncMs: this.lastSyncMs,
       restoreDecision: this.restoreDecision,
@@ -241,9 +245,10 @@ export class LexicalIndexService {
     this.records.clear();
     this.sequence = 0;
     this.deltaCount = 0;
+    this.compactedSinceBuild = false;
     const engine = this.engine;
     if (!engine) {
-      this.fail('lexical-index-unavailable');
+      this.fail('lexical-index-unavailable', 'preparing');
       return;
     }
     await engine.reset(this.tokenizerVersion);
@@ -307,10 +312,11 @@ export class LexicalIndexService {
     const startedAt = performance.now();
     this.state = 'loading';
     this.lastError = null;
+    this.lastErrorStage = null;
     this.emitStatus();
     try {
       if (!Number.isSafeInteger(this.tokenizerVersion) || this.tokenizerVersion <= 0) {
-        this.fail('tokenizer-version-unavailable');
+        this.fail('tokenizer-version-unavailable', 'preparing');
         return;
       }
       const engine = createLexicalIndexEngine(this.tokenizerVersion);
@@ -355,7 +361,7 @@ export class LexicalIndexService {
         this.reportError(error);
       });
     } catch (error) {
-      this.fail(error instanceof Error ? error.message : String(error));
+      this.fail(error instanceof Error ? error.message : String(error), 'preparing');
     }
   }
 
@@ -590,6 +596,7 @@ export class LexicalIndexService {
       await flushWrites();
       this.totalCandidates = candidates.length;
       this.lastError = null;
+      this.lastErrorStage = null;
       if (this.deltaCount >= this.compactThreshold || wasBuilding) {
         await this.compact();
       }
@@ -598,11 +605,12 @@ export class LexicalIndexService {
       this.emitStatus();
       if (deferred.length > 0) this.startDeferred(deferred);
     } catch (error) {
-      this.reportError(error);
+      this.lastError = error instanceof Error ? error.message : String(error);
       if (!this.compactedSinceBuild) {
+        this.lastErrorStage = 'indexing';
         this.state = 'failed';
-        this.emitStatus();
       }
+      this.emitStatus();
     }
   }
 
@@ -613,6 +621,7 @@ export class LexicalIndexService {
       this.deferredPending.add(candidate.path);
       this.deferredQueue.push(candidate);
     }
+    this.emitStatus();
     if (this.deferredPromise) return;
     const drain: Promise<void> = this.drainDeferred()
       .then(async () => {
@@ -834,8 +843,9 @@ export class LexicalIndexService {
     await db.transaction('rw', db.meta, db.files, db.deltas, operation);
   }
 
-  private fail(message: string): void {
+  private fail(message: string, stage: SearchIndexingFailureStage): void {
     this.lastError = message;
+    this.lastErrorStage = stage;
     this.state = 'failed';
     this.emitStatus();
   }

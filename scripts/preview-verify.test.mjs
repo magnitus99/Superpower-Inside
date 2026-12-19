@@ -11,8 +11,16 @@ import { createIndexingPreviewSummary } from './obsidian-preview/progress.mjs';
 
 describe('헤드리스 Chrome 검수', () => {
   it('실패 사유가 있는 화면과 미기록 화면을 별개로 검수한다', () => {
-    expect(createIndexingPreviewSummary('failed')).toMatchObject({ activity: 'failed', lastInitError: expect.any(String), lastInitStage: 'opening-storage' });
-    expect(createIndexingPreviewSummary('failed-missing')).toMatchObject({ activity: 'failed', lastInitError: null, lastInitStage: null });
+    expect(createIndexingPreviewSummary('failed')).toMatchObject({
+      activity: 'failed',
+      error: expect.any(String),
+      failureStage: 'indexing',
+    });
+    expect(createIndexingPreviewSummary('failed-missing')).toMatchObject({
+      activity: 'failed',
+      error: null,
+      failureStage: null,
+    });
   });
   it('고정 뷰포트·테마·빈/오류 상태와 전체 설정 화면을 포함한다', () => {
     const names = PREVIEW_CASES.map((scenario) => scenario.name);
@@ -21,6 +29,8 @@ describe('헤드리스 Chrome 검수', () => {
       expect.arrayContaining([
         'settings-index-ready-light',
         'settings-index-ready-dark-narrow',
+        'settings-index-pending-light',
+        'settings-index-pending-dark-narrow-en',
         'settings-general-light',
         'settings-general-dark-narrow',
         'settings-general-zoom',
@@ -36,11 +46,29 @@ describe('헤드리스 Chrome 검수', () => {
         'provider-picker-dark-narrow',
       ]),
     );
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'progress-chat-preparing',
+        'progress-chat-indexing',
+        'progress-chat-indexing-existing',
+        'progress-search-indexing-existing',
+        'progress-chat-failed',
+        'progress-failed-missing-en',
+      ]),
+    );
+    expect(names).not.toEqual(
+      expect.arrayContaining([
+        'progress-all-opening',
+        'restore-history-chat',
+        'progress-chat-user-paused',
+      ]),
+    );
     expect(PREVIEW_CASES.every((scenario) => scenario.query.includes('check'))).toBe(true);
     expect(PREVIEW_CASES.some((scenario) => scenario.width <= 360)).toBe(true);
     expect(PREVIEW_CASES.some((scenario) => scenario.width >= 800)).toBe(true);
     expect(PREVIEW_CASES.some((scenario) => scenario.query.includes('theme=dark'))).toBe(true);
     expect(PREVIEW_CASES.some((scenario) => scenario.query.includes('theme=light'))).toBe(true);
+    expect(PREVIEW_CASES.some((scenario) => scenario.query.includes('lang=en'))).toBe(true);
     expect(PREVIEW_CASES.some((scenario) => scenario.reducedMotion === true)).toBe(true);
   });
 
@@ -63,11 +91,18 @@ describe('헤드리스 Chrome 검수', () => {
     expect(selectPreviewCases(cases, ['--only', 'missing-'])).toEqual([]);
   });
 
-  it('현재 복원 오류·과거 이력·명시 업데이트·복원 진행을 분리한다', () => {
-    expect(createIndexingPreviewSummary('restore-failed')).toMatchObject({ failure: { source: 'restore' }, updateRequired: true });
-    expect(createIndexingPreviewSummary('restore-history')).toMatchObject({ failure: { source: 'saved', error: null } });
-    expect(createIndexingPreviewSummary('restore-required')).toMatchObject({ updateRequired: true });
-    expect(createIndexingPreviewSummary('restore-progress')).toMatchObject({ restoring: true, activity: 'preparing' });
+  it('도달할 수 없는 복원·일시 중지 상태는 더 이상 fixture로 만들지 않는다', () => {
+    expect(createIndexingPreviewSummary('restore-failed')).toBeNull();
+    expect(createIndexingPreviewSummary('restore-history')).toBeNull();
+    expect(createIndexingPreviewSummary('restore-required')).toBeNull();
+    expect(createIndexingPreviewSummary('restore-progress')).toBeNull();
+    expect(createIndexingPreviewSummary('user-paused')).toBeNull();
+    expect(createIndexingPreviewSummary('performance-paused')).toBeNull();
+    expect(createIndexingPreviewSummary('indexing-existing')).toMatchObject({
+      activity: 'indexing',
+      searchAvailable: true,
+      totalFilesKnown: true,
+    });
   });
 
   it('플랫폼별 Chrome 후보와 실행 파일 선택을 분리한다', () => {

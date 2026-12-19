@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setLanguage } from '../i18n';
+import { setLanguage, t } from '../i18n';
 import { planModelContextRust } from '../core/rust-core';
 import {
   SourcePanel,
@@ -530,6 +530,28 @@ describe('SourcePanel view model contract', () => {
         title: 'Vault search was skipped for this question.',
       },
     ]);
+  });
+
+  it('구버전과 현재 자동 검색 스킵 문구를 첨부 필드 없이도 건너뜀으로 표시한다', () => {
+    const skipped = (id: string, detail: string): ContextAttachment => ({
+      id,
+      type: 'rag',
+      name: 'auto',
+      label: 'Related notes',
+      status: 'missing',
+      detail,
+    });
+    const views = createContextAttachmentChipViews([
+      skipped('legacy-en', 'Auto RAG is disabled for this turn.'),
+      skipped('current-en', 'Auto search is disabled for this turn.'),
+      skipped('current-ko', '자동 검색이 이 턴에서 비활성화되었습니다.'),
+      skipped('server-only', t('contextAutoSearchReasonServerOnly')),
+    ]);
+    expect(views.map((view) => view.label)).toEqual(
+      Array(4).fill(t('contextChipVaultSearchSkipped')),
+    );
+    expect(views.every((view) => view.className.includes('rag skipped'))).toBe(true);
+    expect(views.every((view) => view.title === t('contextChipDetailSkipped'))).toBe(true);
   });
 
   it('이미 첨부된 검색 근거와 검색 오류를 빈 결과와 구분한다', () => {

@@ -11,6 +11,7 @@ import type {
   AssistantQuestion,
   ToolCallRecord,
 } from './types';
+import { isAutoSearchReason } from './types';
 import { appLogger } from '../utils/logger';
 import {
   planChatMessagesRust,
@@ -598,7 +599,7 @@ function chatMessageFromRustPlan(plan: RustChatMessagePlan): ChatMessageWithMeta
     toolCalls,
     citations: plan.citations as SourceCitation[] | undefined,
     sourceWarnings: plan.sourceWarnings as SourceValidationWarning[] | undefined,
-    contextAttachments: plan.contextAttachments as ContextAttachment[] | undefined,
+    contextAttachments: restoreContextAttachments(plan.contextAttachments),
     assistantQuestion: plan.assistantQuestion as AssistantQuestion | undefined,
     branchOf: plan.branchOf,
     branchRoot: plan.branchRoot,
@@ -620,6 +621,20 @@ function chatMessageFromRustPlan(plan: RustChatMessagePlan): ChatMessageWithMeta
     errorRetryAt: plan.errorRetryAt,
     actionHistory: plan.actionHistory as ChatMessageWithMeta['actionHistory'],
   };
+}
+
+function restoreContextAttachments(raw: unknown): ContextAttachment[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.map((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      return entry as ContextAttachment;
+    }
+    const { autoRagReason, ...rest } = entry as Record<string, unknown>;
+    if (rest.autoSearchReason === undefined && isAutoSearchReason(autoRagReason)) {
+      return { ...rest, autoSearchReason: autoRagReason } as unknown as ContextAttachment;
+    }
+    return rest as unknown as ContextAttachment;
+  });
 }
 
 function restoreCompactToolResumePayloads(

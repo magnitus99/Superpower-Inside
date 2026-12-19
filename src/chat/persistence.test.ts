@@ -836,6 +836,73 @@ describe('chat persistence', () => {
 
     expect(loaded.messages[0].toolCalls).toEqual([legacyToolCall]);
   });
+
+  it('레거시 autoRagReason 첨부를 autoSearchReason으로 복원하고 다시 저장한다', async () => {
+    const vault = createVault();
+    const createdAt = '2026-05-16T00:00:00.000Z';
+    const meta = {
+      id: 'msg-legacy-skip',
+      schemaVersion: 2,
+      role: 'user',
+      timestamp: Date.parse(createdAt),
+      createdAt,
+      updatedAt: createdAt,
+      status: 'complete',
+      contextAttachments: [
+        {
+          id: 'rag:auto',
+          type: 'rag',
+          name: 'auto',
+          label: 'Auto RAG',
+          status: 'missing',
+          detail: '자동 RAG가 이 턴에서 비활성화되었습니다.',
+          autoRagReason: 'disabled',
+        },
+      ],
+    };
+    vault.writeFile(
+      'Chats/legacy-skip.md',
+      [
+        '---',
+        'title: "Legacy skip"',
+        'messages: 1',
+        '---',
+        '',
+        '<!-- superpower-inside-message',
+        JSON.stringify(meta, null, 2),
+        '-->',
+        '### 1. User',
+        '',
+        '#### Content',
+        '',
+        '<!-- superpower-inside-content-start encoding="base64" -->',
+        encodeTestBlock('질문'),
+        '<!-- superpower-inside-content-end -->',
+        '<!-- /superpower-inside-message -->',
+      ].join('\n'),
+    );
+
+    const loaded = await loadChat(vault, 'Chats/legacy-skip.md');
+    expect(loaded.messages[0].contextAttachments).toEqual([
+      {
+        id: 'rag:auto',
+        type: 'rag',
+        name: 'auto',
+        label: 'Auto RAG',
+        status: 'missing',
+        detail: '자동 RAG가 이 턴에서 비활성화되었습니다.',
+        autoSearchReason: 'disabled',
+      },
+    ]);
+    expect(loaded.messages[0].contextAttachments?.[0]).not.toHaveProperty('autoRagReason');
+
+    const saved = await saveChat(vault, loaded.messages, 'Chats', undefined, {
+      filePath: 'Chats/legacy-skip.md',
+    });
+    const raw = await vault.cachedRead(saved);
+    expect(raw).toContain('"autoSearchReason": "disabled"');
+    expect(raw).not.toContain('"autoRagReason"');
+  });
 });
 
 const traceConfig: ChatTraceConfigSnapshot = {

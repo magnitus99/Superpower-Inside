@@ -18,6 +18,7 @@ interface FakeFile {
 class FakeHost implements LexicalIndexHost {
   readonly files = new Map<string, FakeFile>();
   readCount = 0;
+  deferredRead: Promise<void> | null = null;
 
   constructor(readonly dbName: string) {}
 
@@ -49,14 +50,15 @@ class FakeHost implements LexicalIndexHost {
     );
   }
 
-  readText(path: string): Promise<LexicalIndexReadResult> {
+  async readText(path: string): Promise<LexicalIndexReadResult> {
     this.readCount++;
     const file = this.files.get(path);
-    if (!file || file.failure) return Promise.reject(new Error(file?.failure ?? 'missing-file'));
-    return Promise.resolve({
+    if (!file || file.failure) throw new Error(file?.failure ?? 'missing-file');
+    if (file.candidate.deferred && this.deferredRead) await this.deferredRead;
+    return {
       text: file.content ?? '',
       contentHash: `hash:${file.candidate.mtime}:${file.content?.length ?? 0}`,
-    });
+    };
   }
 }
 
@@ -167,6 +169,62 @@ describe('LexicalIndexService', () => {
       expect((await searchTerm(service, 'stable'))?.documents.map((document) => document.path)).toEqual([
         'ok.md',
       ]);
+    } finally {
+      service.dispose();
+    }
+  });
+
+  it('reports deferred background documents and clears the count after extraction', async () => {
+    const dbName = `lexical-service-${crypto.randomUUID()}`;
+    const host = new FakeHost(dbName);
+    host.put('note.md', 'Fast note content.\n');
+    host.put('report.pdf', 'Extracted report content.\n');
+    const deferred = host.files.get('report.pdf');
+    if (!deferred) throw new Error('missing-deferred-fixture');
+    deferred.candidate.deferred = true;
+    let release!: () => void;
+    host.deferredRead = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const statuses: Array<ReturnType<LexicalIndexService['getStatus']>> = [];
+    const service = new LexicalIndexService(host, {
+      onStatusChange: (status) => statuses.push(status),
+    });
+    try {
+      expect(await service.whenReady()).toBe(true);
+      const pending = service.getStatus();
+      expect(pending.state).toBe('ready');
+      expect(pending.indexedDocuments).toBe(1);
+      expect(pending.totalCandidates).toBe(2);
+      expect(pending.deferredDocuments).toBe(1);
+      expect(statuses.some((status) => status.state === 'ready' && status.deferredDocuments === 1)).toBe(
+        true,
+      );
+
+      release();
+      await service.syncNow();
+      const completed = service.getStatus();
+      expect(completed.deferredDocuments).toBe(0);
+      expect(completed.indexedDocuments).toBe(2);
+      expect((await searchTerm(service, 'report'))?.documents.map((document) => document.path)).toEqual([
+        'report.pdf',
+      ]);
+    } finally {
+      service.dispose();
+    }
+  });
+
+  it('records failure stage and error when the initial build fails', async () => {
+    const dbName = `lexical-service-${crypto.randomUUID()}`;
+    const host = new FakeHost(dbName);
+    host.listCandidates = () => Promise.reject(new Error('synthetic sync failure'));
+    const service = new LexicalIndexService(host);
+    try {
+      expect(await service.whenReady()).toBe(false);
+      const status = service.getStatus();
+      expect(status.state).toBe('failed');
+      expect(status.lastError).toBe('synthetic sync failure');
+      expect(status.lastErrorStage).toBe('indexing');
     } finally {
       service.dispose();
     }

@@ -85,13 +85,14 @@ function harness(useSnapshot = true) {
   const root = new Element();
   const send = new Element('button');
   const summary: SearchIndexingProgressSummary = {
-    phase: 'all',
     activity: 'indexing',
-    servingAvailable: true,
     completedFiles: 1200,
     totalFiles: 4000,
     totalFilesKnown: true,
-    etaRemainingMs: null,
+    failedFiles: 0,
+    searchAvailable: true,
+    error: null,
+    failureStage: null,
   };
   const state = {
     indexing: summary as SearchIndexingProgressSummary | null,
@@ -146,13 +147,21 @@ describe('composer 위 공유 안내 DOM', () => {
     expect(root.ownerDocument.activeElement).toBe(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(headline.textContent).toBe(originalHeadline);
-    expect(root.querySelector('.superpower-inside-indexing-value-completed')?.textContent).toBe(
+    expect(root.querySelector('.superpower-inside-indexing-value-documents')?.textContent).toBe(
       '1,201 / 4,000',
     );
-    state.indexing = { ...state.indexing, activity: 'failed' };
+    state.indexing = {
+      ...state.indexing,
+      activity: 'failed',
+      error: 'synthetic failure',
+      failureStage: 'indexing',
+    };
     view.renderChatReadiness();
     expect(root.querySelector('.superpower-inside-indexing-toggle')).toBe(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(root.querySelector('.superpower-inside-indexing-value-failureReason')?.textContent).toBe(
+      'synthetic failure',
+    );
     expect(send.disabled).toBe(false);
     state.indexing = null;
     view.renderChatReadiness();
@@ -160,18 +169,23 @@ describe('composer 위 공유 안내 DOM', () => {
     expect(view.readinessTicker).toBeNull();
     expect(aliases.indexing).not.toHaveBeenCalled();
   });
-  it('첫 null 뒤 scheduler 없는 복원도 실제 상단과 heartbeat에서 같은 작업량·단계 ETA를 표시한다', () => {
+  it('첫 null 뒤 복원과 heartbeat 갱신에도 같은 위젯과 문서 수를 유지한다', () => {
     const { view, root, state, aliases } = harness();
     const base = state.indexing!;
-    state.indexing = null; view.renderChatReadiness();
-    state.indexing = { ...base, activity: 'preparing', work: { stage: 'restoring-keyword-documents', unit: 'documents', processedUnits: 41984, totalUnits: 135835, elapsedMs: 252000, lastProgressAgeMs: 1000, remainingMs: 540000, ratePerSecond: 166, confidence: 'low', etaReason: 'warming-up' } };
+    state.indexing = null;
     view.renderChatReadiness();
-    const button = root.querySelector('button')!; button.focus();
-    expect(root.querySelector('.superpower-inside-indexing-value-workCount')?.textContent).toContain('41,984 / 135,835');
-    expect(root.querySelector('.superpower-inside-indexing-value-workTime')?.textContent).toContain('9m');
-    state.indexing.work = { ...state.indexing.work!, processedUnits: 42112 };
+    state.indexing = { ...base, completedFiles: 10, totalFiles: 40 };
+    view.renderChatReadiness();
+    const button = root.querySelector('button')!;
+    button.focus();
+    expect(root.querySelector('.superpower-inside-indexing-value-documents')?.textContent).toBe(
+      '10 / 40',
+    );
+    state.indexing = { ...state.indexing, completedFiles: 11 };
     vi.advanceTimersByTime(1000);
-    expect(root.querySelector('.superpower-inside-indexing-value-workCount')?.textContent).toContain('42,112 / 135,835');
+    expect(root.querySelector('.superpower-inside-indexing-value-documents')?.textContent).toBe(
+      '11 / 40',
+    );
     expect(root.querySelector('button')).toBe(button);
     expect(root.ownerDocument.activeElement).toBe(button);
     expect(aliases.indexing).not.toHaveBeenCalled();

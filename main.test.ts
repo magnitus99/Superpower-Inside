@@ -230,6 +230,8 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
       expect(snapshot.keywordIndex).toBe('ready');
       expect(snapshot.searchStatus?.indexedDocuments).toBe(1);
       expect(snapshot.searchStatus?.failedDocuments).toBe(0);
+      expect(snapshot.searchStatus?.deferredDocuments).toBe(0);
+      expect(snapshot.searchStatus).not.toHaveProperty('excludedDocuments');
       expect(snapshot.indexing).toBeNull();
       expect(plugin.getSearchRuntimeState()).toMatchObject({
         hasIndexer: true,
@@ -272,9 +274,19 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
 
   it('준비 상태 전이는 lexical 상태를 따르고 old RAG 필드를 노출하지 않는다', async () => {
     const { plugin } = await createPlugin();
+    const status = (state: string, extra: Record<string, unknown> = {}) => ({
+      state,
+      indexedDocuments: 0,
+      failedDocuments: 0,
+      totalCandidates: 0,
+      deferredDocuments: 0,
+      lastError: null,
+      lastErrorStage: null,
+      ...extra,
+    });
     Object.assign(plugin, {
       lexicalIndexService: {
-        getStatus: () => ({ state: 'loading', lastError: null }) as never,
+        getStatus: () => status('loading') as never,
       },
     });
     expect(plugin.getRetrievalReadiness()).toBe('preparing');
@@ -282,23 +294,101 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
     expect(plugin.isIndexing()).toBe(true);
 
     Object.assign(plugin, {
-      lexicalIndexService: { getStatus: () => ({ state: 'building' }) as never },
+      lexicalIndexService: { getStatus: () => status('building') as never },
     });
     expect(plugin.isSearchIndexing()).toBe(true);
     expect(plugin.getSearchStatusSnapshot().keywordIndex).toBe('loading');
 
     Object.assign(plugin, {
-      lexicalIndexService: { getStatus: () => ({ state: 'failed' }) as never },
+      lexicalIndexService: { getStatus: () => status('failed') as never },
     });
     expect(plugin.getRetrievalReadiness()).toBe('degraded');
     expect(plugin.getSearchStatusSnapshot().keywordIndex).toBe('unavailable');
 
     Object.assign(plugin, {
-      lexicalIndexService: { getStatus: () => ({ state: 'ready' }) as never },
+      lexicalIndexService: { getStatus: () => status('ready') as never },
     });
     expect(plugin.getRetrievalReadiness()).toBe('ready');
     expect(plugin.isSearchIndexing()).toBe(false);
     expect(plugin.getSearchStatusSnapshot().keywordIndex).toBe('ready');
+  });
+
+  it('진행 요약은 ready 대기 문서와 실패 오류·단계를 전달한다', async () => {
+    const { plugin } = await createPlugin();
+    const baseStatus = {
+      state: 'ready',
+      indexedDocuments: 3700,
+      indexedPassages: 7400,
+      failedDocuments: 0,
+      totalCandidates: 4000,
+      lastError: null,
+      lastErrorStage: null,
+      lastInitializeMs: null,
+      lastSyncMs: null,
+      restoreDecision: 'snapshot',
+      snapshotBytes: null,
+      deferredDocuments: 300,
+    };
+    Object.assign(plugin, {
+      lexicalIndexService: { getStatus: () => baseStatus },
+    });
+    expect(plugin.isSearchIndexing()).toBe(true);
+    expect(plugin.getSearchIndexingProgressSummary()).toEqual({
+      activity: 'indexing',
+      completedFiles: 3700,
+      totalFiles: 4000,
+      totalFilesKnown: true,
+      failedFiles: 0,
+      searchAvailable: true,
+      error: null,
+      failureStage: null,
+    });
+    expect(plugin.getSearchRuntimeState().searchStatus).toMatchObject({
+      totalCandidates: 4000,
+      indexedDocuments: 3700,
+      failedDocuments: 0,
+      deferredDocuments: 300,
+      lastError: null,
+      lastErrorStage: null,
+    });
+
+    Object.assign(plugin, {
+      lexicalIndexService: {
+        getStatus: () => ({
+          ...baseStatus,
+          state: 'failed',
+          indexedDocuments: 10,
+          totalCandidates: 12,
+          failedDocuments: 2,
+          deferredDocuments: 0,
+          lastError: 'lexical-snapshot-failed',
+          lastErrorStage: 'indexing',
+        }),
+      },
+    });
+    expect(plugin.isSearchIndexing()).toBe(false);
+    expect(plugin.getSearchIndexingProgressSummary()).toEqual({
+      activity: 'failed',
+      completedFiles: 10,
+      totalFiles: 12,
+      totalFilesKnown: true,
+      failedFiles: 2,
+      searchAvailable: false,
+      error: 'lexical-snapshot-failed',
+      failureStage: 'indexing',
+    });
+    expect(plugin.getSearchRuntimeState().searchStatus).toMatchObject({
+      lastError: 'lexical-snapshot-failed',
+      lastErrorStage: 'indexing',
+    });
+
+    Object.assign(plugin, {
+      lexicalIndexService: {
+        getStatus: () => ({ ...baseStatus, deferredDocuments: 0 }),
+      },
+    });
+    expect(plugin.isSearchIndexing()).toBe(false);
+    expect(plugin.getSearchIndexingProgressSummary()).toBeNull();
   });
 
   it('검색 포트는 lexical 서비스 검색을 사용한다', async () => {
@@ -404,13 +494,7 @@ it('설정 로드 시 data.json의 제외 경로가 stale localStorage 값을 �
     Promise.resolve({
       rag: {
         ...DEFAULT_SETTINGS.rag,
-        excludePaths: [
-          '**/.git',
-          '**/node_modules',
-          '**/.obsidian',
-          '**/.venv',
-          '**/__pycache__',
-        ],
+        excludePaths: ['**/.git', '**/node_modules', '**/.obsidian', '**/.venv', '**/__pycache__'],
         autoUpdateEnabled: false,
         enableBM25: false,
       },
@@ -503,7 +587,9 @@ it.each(['load', 'save'] as const)(
     const rust = await import('./src/core/rust-core');
     const normalize = vi.spyOn(rust, 'normalizeQuotaIntervalSecondsRust').mockReturnValueOnce(null);
     try {
-      await expect(operation === 'load' ? plugin.loadSettings() : plugin.saveSettingsLight()).rejects.toThrow();
+      await expect(
+        operation === 'load' ? plugin.loadSettings() : plugin.saveSettingsLight(),
+      ).rejects.toThrow();
       expect(plugin.settings.quotaCheckIntervalSeconds).toBe(60);
       expect(plugin.saveData).not.toHaveBeenCalled();
       expect(app.saveLocalStorage).not.toHaveBeenCalled();
@@ -586,10 +672,7 @@ it('설정 저장 시 localStorage와 data.json에 모두 저장해 재활성화
     initMCP: vi.fn(() => Promise.resolve([])),
   });
   await plugin.saveSettings();
-  expect(app.saveLocalStorage).toHaveBeenCalledWith(
-    'superpower-inside:settings',
-    DEFAULT_SETTINGS,
-  );
+  expect(app.saveLocalStorage).toHaveBeenCalledWith('superpower-inside:settings', DEFAULT_SETTINGS);
   expect(plugin.saveData).toHaveBeenCalledWith(DEFAULT_SETTINGS);
 });
 

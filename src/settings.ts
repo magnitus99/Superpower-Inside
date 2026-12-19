@@ -37,7 +37,12 @@ import { isMcpStdioAvailable } from './mcp/platform';
 import { RefreshAction } from './utils/refresh-action';
 import { runActionWithFeedback } from './utils/action-feedback';
 import { confirmWithModal } from './utils/modal-prompts';
-import type { SearchStatusSummary } from './core/status-summary';
+import {
+  getPendingSearchDocuments,
+  isSearchStatusUpToDate,
+  type SearchStatusSummary,
+} from './core/status-summary';
+import { formatSearchFailureSummary } from './core/indexing-progress-view';
 import {
   isValidSettingsFolderRust,
   parseSettingsNumberRust,
@@ -1492,7 +1497,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       this.refreshBusUnsubscribers.push(
         bus.on('rag', (result) => {
           this.refreshGeneralStatusSection();
-          if (this.plugin.isSearchIndexing() || this.plugin.getSearchStatusSnapshot?.()?.indexing?.work) {
+          if (this.plugin.isSearchIndexing() || this.plugin.getSearchStatusSnapshot?.()?.indexing) {
             this.updateSearchIndexingProgress();
             return;
           }
@@ -2350,7 +2355,6 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         status: registry?.getConnectionStatus(server.name) ?? 'disconnected',
         error: registry?.getLastError(server.name),
       })),
-      isSearchIndexing: this.plugin.isSearchIndexing(),
       retrievalReadiness: resolveSettingsRetrievalReadiness(this.plugin.getRetrievalReadiness()),
     };
   }
@@ -2452,24 +2456,49 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     if (!band?.band.isConnected) return;
     const lexical = this.plugin.getLexicalIndexService?.()?.getStatus() ?? null;
     const readiness = this.plugin.getRetrievalReadiness();
-    const statusLabel =
-      readiness === 'ready'
-        ? t('searchOverviewReady')
-        : readiness === 'degraded'
-          ? t('chatReadinessSearchNotReady')
-          : t('chatReadinessSearchIndexing');
-    const detail =
-      readiness === 'degraded'
-        ? t('chatReadinessSearchNotReadyDetail')
-        : readiness === 'preparing'
-          ? t('chatReadinessSearchIndexingDetail')
-          : '';
+    let statusLabel: string;
+    let detail = '';
+    let tone: 'neutral' | 'success' | 'warning' | 'danger';
+    if (readiness === 'degraded') {
+      statusLabel = t('chatReadinessSearchNotReady');
+      tone = 'danger';
+      detail = lexical
+        ? formatSearchFailureSummary(lexical.lastErrorStage, lexical.lastError)
+        : t('chatReadinessSearchNotReadyDetail');
+    } else if (readiness === 'preparing') {
+      statusLabel = t('chatReadinessSearchIndexing');
+      tone = 'neutral';
+      detail = t('chatReadinessSearchIndexingDetail');
+    } else if (!lexical) {
+      statusLabel = t('overviewBeforeCalculation');
+      tone = 'warning';
+      detail = t('overviewSearchNotCalculatedDetail');
+    } else if (lexical.totalCandidates === 0) {
+      statusLabel = t('overviewNoTargets');
+      tone = 'warning';
+      detail = t('overviewNoIndexingTargetFiles');
+    } else if (lexical.failedDocuments > 0) {
+      statusLabel = t('overviewCheckRequired');
+      tone = 'warning';
+      detail = t('overviewSearchFailedDetail', { count: lexical.failedDocuments });
+    } else if (getPendingSearchDocuments(lexical) > 0) {
+      statusLabel = t('searchIndexingInProgress');
+      tone = 'neutral';
+      detail = t('searchSharedServingDetail');
+    } else if (!isSearchStatusUpToDate(lexical)) {
+      statusLabel = t('overviewCheckRequired');
+      tone = 'warning';
+      detail = t('overviewSearchCheckDetail', {
+        indexed: lexical.indexedDocuments,
+        total: lexical.totalCandidates,
+      });
+    } else {
+      statusLabel = t('searchOverviewReady');
+      tone = 'success';
+    }
     const indexed = lexical?.indexedDocuments ?? 0;
     const total = lexical?.totalCandidates ?? 0;
-    this.setSettingsBandTone(
-      band.band,
-      readiness === 'ready' ? 'success' : readiness === 'degraded' ? 'danger' : 'neutral',
-    );
+    this.setSettingsBandTone(band.band, tone);
     band.headline.setText(statusLabel);
     band.meta.setText(`${formatNumber(indexed)} / ${formatNumber(total)}`);
     band.detail.setText(detail);

@@ -318,8 +318,9 @@ export default class SuperpowerInsidePlugin extends Plugin {
   }
 
   isSearchIndexing(): boolean {
-    const state = this.lexicalIndexService?.getStatus().state;
-    return state === 'loading' || state === 'building';
+    const status = this.lexicalIndexService?.getStatus();
+    if (!status) return false;
+    return status.state === 'loading' || status.state === 'building' || status.deferredDocuments > 0;
   }
 
   /** 검색 포트와 공유하는 동기 readiness 판정입니다. */
@@ -331,24 +332,27 @@ export default class SuperpowerInsidePlugin extends Plugin {
   /** 진행 중인 lexical 색인 요약입니다. */
   getSearchIndexingProgressSummary(): SearchIndexingProgressSummary | null {
     const status = this.lexicalIndexService?.getStatus();
-    if (!status || status.state === 'ready') return null;
+    if (!status) return null;
     const activity =
-      status.state === 'failed' ? 'failed' : status.state === 'building' ? 'indexing' : 'preparing';
+      status.state === 'failed'
+        ? 'failed'
+        : status.state === 'building'
+          ? 'indexing'
+          : status.state === 'ready'
+            ? status.deferredDocuments > 0
+              ? 'indexing'
+              : null
+            : 'preparing';
+    if (!activity) return null;
     return {
-      phase: status.state === 'loading' ? 'preparing' : 'all',
+      activity,
       completedFiles: status.indexedDocuments,
       totalFiles: status.totalCandidates,
-      etaRemainingMs: null,
-      activity,
-      servingAvailable: false,
       totalFilesKnown: status.totalCandidates > 0,
-      processedFiles: status.indexedDocuments,
       failedFiles: status.failedDocuments,
-      partialFiles: null,
-      skippedFiles: null,
-      stage: 'preparing',
-      etaConfidence: 'calculating',
-      etaReason: activity,
+      searchAvailable: status.state === 'ready',
+      error: activity === 'failed' ? status.lastError : null,
+      failureStage: activity === 'failed' ? status.lastErrorStage : null,
     };
   }
 
@@ -463,10 +467,9 @@ export default class SuperpowerInsidePlugin extends Plugin {
           totalCandidates: lexicalStatus.totalCandidates,
           indexedDocuments: lexicalStatus.indexedDocuments,
           failedDocuments: lexicalStatus.failedDocuments,
-          excludedDocuments: Math.max(
-            0,
-            lexicalStatus.totalCandidates - lexicalStatus.indexedDocuments - lexicalStatus.failedDocuments,
-          ),
+          deferredDocuments: lexicalStatus.deferredDocuments,
+          lastError: lexicalStatus.lastError,
+          lastErrorStage: lexicalStatus.lastErrorStage,
           lastCalculatedAt: this.lexicalStatusUpdatedAt,
         }
       : null;

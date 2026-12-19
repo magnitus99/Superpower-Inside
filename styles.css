@@ -2562,17 +2562,6 @@ button.superpower-inside-prompt-danger-btn:disabled {
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   }
 }
-.superpower-inside-rag-performance-summary,
-.superpower-inside-rag-guidance {
-  margin: 8px 0;
-  padding: 8px 12px;
-  border-left: 3px solid var(--interactive-accent);
-  border-radius: 4px;
-  background: var(--background-secondary);
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-}
-
 .superpower-inside-exclude-editor {
   width: min(420px, 100%);
 }
@@ -3074,17 +3063,6 @@ button.superpower-inside-prompt-danger-btn:disabled {
   margin-top: 8px;
   min-height: 1.2em;
   font-size: var(--font-ui-smaller);
-}
-
-/* Model Description */
-.superpower-inside-model-description {
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
-  padding: 8px;
-  background-color: var(--background-secondary);
-  border-radius: 6px;
-  border-left: 4px solid var(--interactive-accent);
-  margin: 8px 0;
 }
 
 .superpower-inside-rag-controls button {
@@ -6078,29 +6056,6 @@ button.superpower-inside-prompt-danger-btn:disabled {
   gap: 10px;
 }
 
-.superpower-inside-provider-summary-card {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 8px 12px;
-  align-items: center;
-  min-height: 88px;
-  padding: 14px;
-  border: 1px solid var(--background-modifier-border);
-  border-left: 3px solid var(--text-faint);
-  border-radius: 8px;
-  background: var(--background-primary);
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.03);
-}
-
-.superpower-inside-provider-summary-card.is-ready {
-  border-left-color: var(--text-success);
-}
-
-.superpower-inside-provider-summary-card.is-needs-key,
-.superpower-inside-provider-summary-card.is-needs-models {
-  border-left-color: var(--text-warning);
-}
-
 .superpower-inside-provider-summary-icon {
   display: inline-flex;
   align-items: center;
@@ -6205,48 +6160,6 @@ button.superpower-inside-prompt-danger-btn:disabled {
 
 .superpower-inside-provider-summary-bar + .superpower-inside-provider-grid {
   margin-top: 2px;
-}
-
-.superpower-inside-provider-shell {
-  position: relative;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--background-modifier-border);
-  border-left: 0;
-  border-radius: 8px;
-  background: var(--background-primary);
-  box-shadow: none;
-  transition:
-    border-color var(--superpower-inside-motion-fast) var(--superpower-inside-motion-ease),
-    box-shadow var(--superpower-inside-motion-fast) var(--superpower-inside-motion-ease);
-}
-
-.superpower-inside-provider-shell::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  z-index: 1;
-  width: 3px;
-  background: var(--text-faint);
-  pointer-events: none;
-}
-
-.superpower-inside-provider-shell.is-ready {
-  border-color: var(--background-modifier-border);
-}
-
-.superpower-inside-provider-shell.is-ready::before {
-  background: var(--text-success);
-}
-
-.superpower-inside-provider-shell.is-needs-key,
-.superpower-inside-provider-shell.is-needs-models {
-  border-color: var(--background-modifier-border);
-}
-
-.superpower-inside-provider-shell.is-needs-key::before,
-.superpower-inside-provider-shell.is-needs-models::before {
-  background: var(--text-warning);
 }
 
 .superpower-inside-provider-card.is-collapsed .superpower-inside-provider-body {
@@ -7051,10 +6964,6 @@ button.superpower-inside-prompt-danger-btn:disabled {
 .superpower-inside-rag-controls-group button {
   flex: 0 1 auto;
   min-width: 0;
-}
-
-.superpower-inside-rag-search-quality-section .setting-item {
-  align-items: center;
 }
 
 .superpower-inside-mcp-path-row {
@@ -8544,15 +8453,6 @@ button.superpower-inside-prompt-danger-btn:disabled {
   border-radius: 50%;
 }
 
-.superpower-inside-indexing-progress.tone-warning .superpower-inside-indexing-headline {
-  color: color-mix(in srgb, var(--text-warning) 60%, var(--text-normal));
-}
-
-.superpower-inside-indexing-progress.tone-warning .superpower-inside-indexing-headline::before {
-  border-radius: 0;
-  transform: rotate(45deg);
-}
-
 .superpower-inside-indexing-progress.tone-danger .superpower-inside-indexing-headline {
   color: color-mix(in srgb, var(--text-error) 60%, var(--text-normal));
 }
@@ -8593,8 +8493,7 @@ button.superpower-inside-indexing-toggle:focus-visible {
   outline-offset: 3px;
 }
 
-.superpower-inside-indexing-detail,
-.superpower-inside-indexing-scope {
+.superpower-inside-indexing-detail {
   margin-top: 5px;
   color: var(--text-muted);
   overflow-wrap: anywhere;

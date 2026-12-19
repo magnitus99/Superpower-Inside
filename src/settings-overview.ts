@@ -1,6 +1,11 @@
 import type { ChatRetrievalReadiness } from './chat/chat-readiness';
 import type { MCPConnectionState, MCPServerConnectionStatus } from './mcp/connection-state';
-import type { SearchStatusSummary } from './core/status-summary';
+import {
+  getPendingSearchDocuments,
+  isSearchStatusUpToDate,
+  type SearchStatusSummary,
+} from './core/status-summary';
+import { formatSearchFailureSummary } from './core/indexing-progress-view';
 import { t } from './i18n';
 import { shouldRequireProviderApiKey } from './core/settings-display';
 import type {
@@ -28,7 +33,6 @@ export interface SettingsOverviewRuntimeState {
   searchStatus: SearchStatusSummary | null;
   mcpConnectionState: MCPConnectionState;
   mcpServers: readonly SettingsOverviewMcpServerState[];
-  isSearchIndexing: boolean;
   retrievalReadiness: ChatRetrievalReadiness;
 }
 
@@ -285,7 +289,9 @@ function buildSearchMetric(
       label: t('tabSearch'),
       value: t('chatReadinessSearchNotReady'),
       statusLabel: t('chatReadinessSearchNotReady'),
-      detail: t('chatReadinessSearchNotReadyDetail'),
+      detail: status
+        ? formatSearchFailureSummary(status.lastErrorStage, status.lastError)
+        : t('chatReadinessSearchNotReadyDetail'),
       tone: 'danger',
       target: 'rag',
     };
@@ -301,17 +307,6 @@ function buildSearchMetric(
       target: 'rag',
     };
   }
-  if (runtime.isSearchIndexing) {
-    return {
-      id: 'rag',
-      label: t('tabSearch'),
-      value: t('overviewRunning'),
-      statusLabel: t('searchIndexingInProgress'),
-      detail: t('searchIndexingInProgress'),
-      tone: 'warning',
-      target: 'rag',
-    };
-  }
   if (!status) {
     return {
       id: 'rag',
@@ -323,38 +318,64 @@ function buildSearchMetric(
       target: 'rag',
     };
   }
-
-  const failedCount = status.failedDocuments;
-  const tone: SettingsOverviewTone =
-    status.totalCandidates === 0 ? 'warning' : failedCount > 0 ? 'warning' : 'success';
-  const value =
-    status.totalCandidates === 0
-      ? t('overviewNoTargets')
-      : failedCount > 0
-        ? t('overviewNeedsCount', { count: failedCount })
-        : t('overviewLatest');
-  const detail =
-    status.totalCandidates === 0
-      ? t('overviewNoIndexingTargetFiles')
-      : failedCount > 0
-        ? t('overviewSearchNeedsDetail', { count: failedCount })
-        : t('overviewSearchHealthyDetail', {
-            healthy: status.indexedDocuments,
-            total: status.totalCandidates,
-          });
-
+  if (status.totalCandidates === 0) {
+    return {
+      id: 'rag',
+      label: t('tabSearch'),
+      value: t('overviewNoTargets'),
+      statusLabel: t('overviewNoTargets'),
+      detail: t('overviewNoIndexingTargetFiles'),
+      tone: 'warning',
+      target: 'rag',
+    };
+  }
+  if (status.failedDocuments > 0) {
+    return {
+      id: 'rag',
+      label: t('tabSearch'),
+      value: t('overviewFailedCount', { count: status.failedDocuments }),
+      statusLabel: t('overviewCheckRequired'),
+      detail: t('overviewSearchFailedDetail', { count: status.failedDocuments }),
+      tone: 'warning',
+      target: 'rag',
+    };
+  }
+  const pendingDocuments = getPendingSearchDocuments(status);
+  if (pendingDocuments > 0) {
+    return {
+      id: 'rag',
+      label: t('tabSearch'),
+      value: t('overviewIndexingCount', { count: pendingDocuments }),
+      statusLabel: t('searchIndexingInProgress'),
+      detail: t('searchSharedServingDetail'),
+      tone: 'neutral',
+      target: 'rag',
+    };
+  }
+  if (!isSearchStatusUpToDate(status)) {
+    return {
+      id: 'rag',
+      label: t('tabSearch'),
+      value: t('overviewCheckRequired'),
+      statusLabel: t('overviewCheckRequired'),
+      detail: t('overviewSearchCheckDetail', {
+        indexed: status.indexedDocuments,
+        total: status.totalCandidates,
+      }),
+      tone: 'warning',
+      target: 'rag',
+    };
+  }
   return {
     id: 'rag',
     label: t('tabSearch'),
-    value,
-    statusLabel:
-      status.totalCandidates === 0
-        ? t('overviewNoTargets')
-        : failedCount > 0
-          ? t('overviewSyncRequired')
-          : t('overviewLatest'),
-    detail,
-    tone,
+    value: t('overviewLatest'),
+    statusLabel: t('overviewLatest'),
+    detail: t('overviewSearchHealthyDetail', {
+      healthy: status.indexedDocuments,
+      total: status.totalCandidates,
+    }),
+    tone: 'success',
     target: 'rag',
   };
 }
@@ -529,17 +550,17 @@ function buildAttentionItems(input: {
     items.push({
       id: 'rag-retrieval-degraded',
       label: t('chatReadinessSearchNotReady'),
-      detail: t('chatReadinessSearchNotReadyDetail'),
+      detail: input.rag.detail,
       tone: 'danger',
       target: 'rag',
       actionLabel: t('overviewOpenRag'),
     });
   }
 
-  if (input.rag.tone === 'warning' && input.rag.statusLabel === t('overviewSyncRequired')) {
+  if (input.rag.tone === 'warning' && input.rag.statusLabel === t('overviewCheckRequired')) {
     items.push({
       id: 'rag-update-required',
-      label: t('overviewSearchSyncAttention'),
+      label: t('overviewSearchAttention'),
       detail: input.rag.detail,
       tone: 'warning',
       target: 'rag',

@@ -80,17 +80,22 @@ export interface AssistantQuestion {
 }
 
 export type SourceSelectionReason =
-  | 'strong-structural-evidence'
-  | 'structural-evidence'
-  | 'keyword';
+  'strong-structural-evidence' | 'structural-evidence' | 'keyword';
 
-export type AutoSearchReason =
-  | 'no-mentions'
-  | 'server-only'
-  | 'server-and-vault'
-  | 'vault-mention'
-  | 'implicit'
-  | 'disabled';
+const AUTO_SEARCH_REASONS = [
+  'no-mentions',
+  'server-only',
+  'server-and-vault',
+  'vault-mention',
+  'implicit',
+  'disabled',
+] as const;
+
+export type AutoSearchReason = (typeof AUTO_SEARCH_REASONS)[number];
+
+export function isAutoSearchReason(value: unknown): value is AutoSearchReason {
+  return typeof value === 'string' && (AUTO_SEARCH_REASONS as readonly string[]).includes(value);
+}
 
 export type FolderLimitReason = 'max-files' | 'budget' | 'read-error';
 
@@ -137,20 +142,10 @@ export interface ContextAttachment {
 }
 
 export type ChatAction =
-  | 'retry'
-  | 'regenerate'
-  | 'edit'
-  | 'branch'
-  | 'insert'
-  | 'save-note'
-  | 'copy';
+  'retry' | 'regenerate' | 'edit' | 'branch' | 'insert' | 'save-note' | 'copy';
 
 export type ChatActionHistoryAction =
-  | ChatAction
-  | 'tool-approved'
-  | 'tool-rejected'
-  | 'resumed'
-  | 'cancelled';
+  ChatAction | 'tool-approved' | 'tool-rejected' | 'resumed' | 'cancelled';
 
 export interface ToolRoundLog {
   round: number;

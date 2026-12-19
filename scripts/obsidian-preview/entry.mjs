@@ -17,6 +17,7 @@ import {
 import { checkProduct } from './checks.mjs';
 import { createQuotaPreview } from './quota.mjs';
 import { createIndexingPreviewSummary, checkIndexingProgress } from './progress.mjs';
+import { formatSearchFailureSummary } from '../../src/core/indexing-progress-view';
 import { checkSettingsScreen, mountSettingsTab, prepareSettingsPlugin } from './settings.mjs';
 import { checkProviderPicker, mountProviderPicker } from './picker.mjs';
 
@@ -167,7 +168,9 @@ async function start() {
             totalCandidates: Number(params.get('docs') ?? 12),
             indexedDocuments: Number(params.get('docs') ?? 12),
             failedDocuments: 0,
-            excludedDocuments: 0,
+            deferredDocuments: 0,
+            lastError: null,
+            lastErrorStage: null,
             lastCalculatedAt: Date.now(),
           },
       searchIndexingStatus: params.has('indexing')
@@ -179,11 +182,16 @@ async function start() {
     // ?readiness=preparing|degraded와 ?docs=N 조합으로 준비·제한 화면을 검수합니다.
     getSearchStatusSnapshot: () => ({
       readiness: progressSummary
-        ? progressSummary.servingAvailable ? 'ready' : 'preparing'
-        : params.has('noindex') ? 'ready'
-        : params.get('readiness') === 'preparing' || params.get('readiness') === 'degraded'
-          ? params.get('readiness')
-          : 'ready',
+        ? progressSummary.activity === 'failed'
+          ? 'degraded'
+          : progressSummary.searchAvailable
+            ? 'ready'
+            : 'preparing'
+        : params.has('noindex')
+          ? 'ready'
+          : params.get('readiness') === 'preparing' || params.get('readiness') === 'degraded'
+            ? params.get('readiness')
+            : 'ready',
       keywordIndex: params.has('noindex') ? 'unavailable' : 'ready',
       searchStatus: params.has('noindex')
         ? null
@@ -191,15 +199,21 @@ async function start() {
             totalCandidates: Number(params.get('docs') ?? 12),
             indexedDocuments: Number(params.get('docs') ?? 12),
             failedDocuments: 0,
-            excludedDocuments: 0,
+            deferredDocuments: 0,
+            lastError: null,
+            lastErrorStage: null,
             lastCalculatedAt: Date.now(),
           },
       indexing: progressSummary ?? (params.has('indexing')
         ? {
+            activity: 'indexing',
             completedFiles: 3,
             totalFiles: 12,
-            phase: 'all',
-            etaRemainingMs: null,
+            totalFilesKnown: true,
+            failedFiles: 0,
+            searchAvailable: false,
+            error: null,
+            failureStage: null,
           }
         : null),
     }),
@@ -388,14 +402,23 @@ async function start() {
   if (params.has('settingsIndex')) {
     const mode = params.get('settingsIndex');
     const scenarios = {
-      preparing: { state: 'building', readiness: 'preparing', indexedDocuments: 0, totalCandidates: 0, failedDocuments: 0 },
-      ready: { state: 'ready', readiness: 'ready', indexedDocuments: 1200, totalCandidates: 4000, failedDocuments: 0 },
-      degraded: { state: 'failed', readiness: 'degraded', indexedDocuments: 3600, totalCandidates: 4000, failedDocuments: 100 },
+      preparing: { state: 'loading', readiness: 'preparing', indexedDocuments: 0, totalCandidates: 0, failedDocuments: 0 },
+      ready: { state: 'ready', readiness: 'ready', indexedDocuments: 4000, totalCandidates: 4000, failedDocuments: 0 },
+      pending: { state: 'ready', readiness: 'ready', indexedDocuments: 3700, totalCandidates: 4000, failedDocuments: 0, deferredDocuments: 300 },
+      degraded: {
+        state: 'failed',
+        readiness: 'degraded',
+        indexedDocuments: 3600,
+        totalCandidates: 4000,
+        failedDocuments: 100,
+        lastError: lang === 'en' ? 'SyntheticError: index build interrupted' : 'SyntheticError: 합성 색인 구축 실패',
+        lastErrorStage: 'indexing',
+      },
       indexing: { state: 'building', readiness: 'preparing', indexedDocuments: 1500, totalCandidates: 4000, failedDocuments: 0 },
       missing: { state: 'idle', readiness: 'preparing', indexedDocuments: 0, totalCandidates: 0, failedDocuments: 0, service: false },
-      'reindex-ready': { state: 'ready', readiness: 'ready', indexedDocuments: 1200, totalCandidates: 4000, failedDocuments: 0, action: 'ready' },
+      'reindex-ready': { state: 'ready', readiness: 'ready', indexedDocuments: 4000, totalCandidates: 4000, failedDocuments: 0, action: 'ready' },
       'reindex-indexing': { state: 'building', readiness: 'preparing', indexedDocuments: 1500, totalCandidates: 4000, failedDocuments: 0, action: 'indexing' },
-      'reindex-failure': { state: 'ready', readiness: 'ready', indexedDocuments: 1200, totalCandidates: 4000, failedDocuments: 0, action: 'failure' },
+      'reindex-failure': { state: 'ready', readiness: 'ready', indexedDocuments: 4000, totalCandidates: 4000, failedDocuments: 0, action: 'failure' },
       'reindex-missing': { state: 'idle', readiness: 'preparing', indexedDocuments: 0, totalCandidates: 0, failedDocuments: 0, service: false, action: 'missing' },
     }[mode];
     if (!scenarios) throw Error('알 수 없는 합성 인덱스 상태');
@@ -405,12 +428,13 @@ async function start() {
       indexedPassages: scenarios.indexedDocuments * 2,
       failedDocuments: scenarios.failedDocuments,
       totalCandidates: scenarios.totalCandidates,
-      lastError: null,
+      lastError: scenarios.lastError ?? null,
+      lastErrorStage: scenarios.lastErrorStage ?? null,
       lastInitializeMs: null,
       lastSyncMs: null,
       restoreDecision: 'none',
       snapshotBytes: null,
-      deferredDocuments: 0,
+      deferredDocuments: scenarios.deferredDocuments ?? 0,
     };
     let rebuilds = 0;
     let initCalls = 0;
@@ -426,13 +450,19 @@ async function start() {
             status.state = 'ready';
             status.indexedDocuments = status.totalCandidates;
             status.failedDocuments = 0;
+            status.deferredDocuments = 0;
+            status.lastError = null;
+            status.lastErrorStage = null;
           },
         }
       : null;
     Object.assign(plugin, {
       getLexicalIndexService: () => service,
       getRetrievalReadiness: () => scenarios.readiness,
-      isSearchIndexing: () => status.state === 'loading' || status.state === 'building',
+      isSearchIndexing: () =>
+        status.state === 'loading' ||
+        status.state === 'building' ||
+        status.deferredDocuments > 0,
       getSearchRuntimeState: () => {
         const current = service?.getStatus() ?? null;
         const indexed = current?.indexedDocuments ?? 0;
@@ -443,12 +473,14 @@ async function start() {
                 totalCandidates: current?.totalCandidates ?? indexed,
                 indexedDocuments: indexed,
                 failedDocuments: failed,
-                excludedDocuments: Math.max(0, (current?.totalCandidates ?? 0) - indexed - failed),
+                deferredDocuments: current?.deferredDocuments ?? 0,
+                lastError: current?.lastError ?? null,
+                lastErrorStage: current?.lastErrorStage ?? null,
                 lastCalculatedAt: Date.now(),
               }
             : null,
           hasIndexer: Boolean(service),
-          lastInitError: null,
+          lastInitError: current?.lastError ?? null,
           lastInitSkippedReason: null,
           initRunning: status.state === 'loading' || status.state === 'building',
         };
@@ -483,36 +515,84 @@ async function start() {
             ) ?? '',
         };
       };
+      const expectedBand = () => {
+        const current = service?.getStatus() ?? null;
+        if (scenarios.readiness === 'degraded') {
+          return {
+            headline: t('chatReadinessSearchNotReady'),
+            detail: current
+              ? formatSearchFailureSummary(current.lastErrorStage, current.lastError)
+              : t('chatReadinessSearchNotReadyDetail'),
+            tone: 'danger',
+          };
+        }
+        if (scenarios.readiness === 'preparing') {
+          return {
+            headline: t('chatReadinessSearchIndexing'),
+            detail: t('chatReadinessSearchIndexingDetail'),
+            tone: 'neutral',
+          };
+        }
+        if (!current) {
+          return {
+            headline: t('overviewBeforeCalculation'),
+            detail: t('overviewSearchNotCalculatedDetail'),
+            tone: 'warning',
+          };
+        }
+        if (current.totalCandidates === 0) {
+          return {
+            headline: t('overviewNoTargets'),
+            detail: t('overviewNoIndexingTargetFiles'),
+            tone: 'warning',
+          };
+        }
+        if (current.failedDocuments > 0) {
+          return {
+            headline: t('overviewCheckRequired'),
+            detail: t('overviewSearchFailedDetail', { count: current.failedDocuments }),
+            tone: 'warning',
+          };
+        }
+        const pending = Math.max(
+          current.deferredDocuments ?? 0,
+          Math.max(0, current.totalCandidates - current.indexedDocuments - current.failedDocuments),
+        );
+        if (pending > 0) {
+          return {
+            headline: t('searchIndexingInProgress'),
+            detail: t('searchSharedServingDetail'),
+            tone: 'neutral',
+          };
+        }
+        if (current.indexedDocuments !== current.totalCandidates) {
+          return {
+            headline: t('overviewCheckRequired'),
+            detail: t('overviewSearchCheckDetail', {
+              indexed: current.indexedDocuments,
+              total: current.totalCandidates,
+            }),
+            tone: 'warning',
+          };
+        }
+        return { headline: t('searchOverviewReady'), detail: '', tone: 'success' };
+      };
       const state = readBand();
       check(state.band !== null, '상태 밴드 DOM');
-      const expectedStatus =
-        scenarios.readiness === 'ready'
-          ? t('searchOverviewReady')
-          : scenarios.readiness === 'degraded'
-            ? t('chatReadinessSearchNotReady')
-            : t('chatReadinessSearchIndexing');
-      check(state.headline === expectedStatus, '준비 상태 라벨');
+      const expected = expectedBand();
+      check(state.headline === expected.headline, '준비 상태 라벨');
       check(
         state.meta === `${formatNumber(status.indexedDocuments)} / ${formatNumber(status.totalCandidates)}`,
         '문서 수 포맷',
       );
-      const expectedDetail =
-        scenarios.readiness === 'degraded'
-          ? t('chatReadinessSearchNotReadyDetail')
-          : scenarios.readiness === 'preparing'
-            ? t('chatReadinessSearchIndexingDetail')
-            : '';
-      check(state.detail === expectedDetail, '상태 상세');
-      const expectedTone =
-        scenarios.readiness === 'ready'
-          ? 'success'
-          : scenarios.readiness === 'degraded'
-            ? 'danger'
-            : 'neutral';
-      check(state.tone === expectedTone, '준비 상태 톤');
+      check(state.detail === expected.detail, '상태 상세');
+      check(state.tone === expected.tone, '준비 상태 톤');
       const button = tab.reindexAllButton;
       check(Boolean(button) && button.textContent === t('settingsAuto169'), '단일 전체 재인덱싱 버튼');
-      const indexing = status.state === 'loading' || status.state === 'building';
+      const indexing =
+        status.state === 'loading' ||
+        status.state === 'building' ||
+        (status.deferredDocuments ?? 0) > 0;
       const blocked = indexing || !hasService;
       check(button.disabled === blocked, '재색인 버튼 disabled 계약');
       const expectedReason = indexing
@@ -548,10 +628,16 @@ async function start() {
           );
         } else {
           check(status.state === 'ready' && status.indexedDocuments === status.totalCandidates, '재구축 결과 반영');
+          const after = readBand();
+          const afterExpected = expectedBand();
           check(
-            readBand().meta ===
+            after.meta ===
               `${formatNumber(status.indexedDocuments)} / ${formatNumber(status.totalCandidates)}`,
             '재구축 후 상태 수치 갱신',
+          );
+          check(
+            after.headline === afterExpected.headline && after.detail === afterExpected.detail,
+            '재구축 후 상태 문구 갱신',
           );
         }
       } else {
@@ -571,10 +657,18 @@ async function start() {
         tab.updateSearchIndexingProgress();
         check(tab.reindexAllButton === beforeButton, '상태 갱신 후 버튼 DOM 유지');
         if (focusable) check(document.activeElement === beforeButton, '상태 갱신 후 focus 유지');
+        const refreshed = readBand();
+        const refreshedExpected = expectedBand();
         check(
-          readBand().meta ===
+          refreshed.meta ===
             `${formatNumber(status.indexedDocuments)} / ${formatNumber(status.totalCandidates)}`,
           '상태 갱신 수치 반영',
+        );
+        check(
+          refreshed.headline === refreshedExpected.headline &&
+            refreshed.detail === refreshedExpected.detail &&
+            refreshed.tone === refreshedExpected.tone,
+          '상태 갱신 문구 반영',
         );
       }
       check(root.scrollWidth <= root.clientWidth + 1, '설정 상태 가로 넘침 없음');
@@ -838,7 +932,7 @@ async function start() {
       const result = document.getElementById('preview-result');
       result.dataset.failed = 'false';
       result.dataset.metrics = previewMetrics();
-      result.textContent = `기본 스타일·호스트 ${host.length}개 / 공유 진행 ${progress.length}개 통과 · 합성 pipeline 상태`;
+      result.textContent = `기본 스타일·호스트 ${host.length}개 / 공유 진행 ${progress.length}개 통과 · 합성 색인 상태`;
       return;
     }
     if (quotaPreview) {
