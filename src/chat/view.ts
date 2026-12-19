@@ -3291,11 +3291,12 @@ export class ChatView extends ItemView {
             settings: this.plugin.settings,
             getCurrentSettings: () => this.plugin.settings,
             lexicalIndexService: this.plugin.getLexicalIndexService?.() ?? null,
-            expandQuery: (facets) =>
+            expandQuery: (facets, scope) =>
               expandVaultSearchQuery({
                 provider,
                 question: text,
                 facets,
+                ...(scope ? { scope } : {}),
                 signal: abortController.signal,
               }),
           },

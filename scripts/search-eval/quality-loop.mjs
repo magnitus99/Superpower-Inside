@@ -8,8 +8,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { qualityFixture } from './quality-fixture.mjs';
-import { lexicalOracle, scoreInformation, mandatoryGate, auditLiteralInventory } from './quality-oracle.mjs';
+import { lexicalOracle, scoreInformation, mandatoryGate, auditLiteralInventory, categorySummary } from './quality-oracle.mjs';
 import { publicReport } from './quality-report.mjs';
+import { runFuzzQuality } from './quality-fuzz.mjs';
+import { runLifecycleQuality } from './quality-lifecycle.mjs';
+import { runExpansionQuality } from './quality-expansion.mjs';
+import { runAnswerQuality } from './quality-answer.mjs';
+import { runEnumerationQuality } from './quality-enumeration.mjs';
+import { runSyntheticLatency } from './dossier-latency.mjs';
 export { publicReport };
 
 const require = createRequire(import.meta.url);
@@ -64,13 +70,10 @@ export async function loadProductRuntime(ledger) {
   return { runtime: module.exports, restore: () => {} };
 }
 
-export async function runSyntheticQuality() {
-  const ledger = attemptLedger();
-  const { runtime, restore } = await loadProductRuntime(ledger);
-  let product;
+export async function runLexicalQuality(runtime, ledger) {
+  const product = await runtime.createSyntheticProduct(qualityFixture.documents, ledger);
+  const rows = [];
   try {
-    product = await runtime.createSyntheticProduct(qualityFixture.documents, ledger);
-    const rows = [];
     for (const testCase of qualityFixture.cases) {
       const oracle = lexicalOracle(qualityFixture.documents, testCase.terms, testCase.hardExcludedPaths);
       let literalAudit;
@@ -90,15 +93,43 @@ export async function runSyntheticQuality() {
       });
       // lexical phrase 일치 집계는 별도로 유지하며 원문 literal 총계·전 페이지를 같은 정의로 대조합니다.
       const aggregationPass = literalAudit?.passed === true;
-      rows.push({ ...quality, dossierBytes: new TextEncoder().encode(JSON.stringify(result.dossier)).length, discoveryMissing, oracleDocuments: oracle.documents, oraclePassages: oracle.passages, oracleOccurrences: oracle.occurrences,
-        current, aggregationPass, firstLoss: discoveryMissing > 0 ? 'discovery' : quality.passed && current && aggregationPass ? 'none' : 'unknown', cappedRecall: null,
+      rows.push({ ...quality, category: testCase.category ?? 'uncategorized',
+        dossierBytes: new TextEncoder().encode(JSON.stringify(result.dossier)).length, discoveryMissing, oracleDocuments: oracle.documents, oraclePassages: oracle.passages, oracleOccurrences: oracle.occurrences,
+        current, aggregationPass, firstLoss: discoveryMissing > 0 ? 'discovery' : quality.passed && quality.deliveryPassed && current && aggregationPass ? 'none' : 'unknown', cappedRecall: null,
         baseline: { found: baseline.found, missing: baseline.missing, passed: baseline.passed, duplication: baseline.duplication, noise: baseline.noise, deliveredBytes: baseline.deliveredBytes, density: baseline.density },
-        densityImproved: quality.passed && baseline.passed && quality.required > 0 ? quality.density > baseline.density : null,
-        passed: quality.passed && current && aggregationPass && discoveryMissing === 0 });
+        passed: quality.passed && quality.deliveryPassed && current && aggregationPass && discoveryMissing === 0 });
     }
+    return rows;
+  } finally { product.close(); }
+}
+
+export async function runSyntheticQuality(options = {}) {
+  const ledger = attemptLedger();
+  const { runtime, restore } = await loadProductRuntime(ledger);
+  try {
+    const rows = await runLexicalQuality(runtime, ledger);
+    const fuzz = await runFuzzQuality(runtime, ledger, options.fuzz ?? {});
+    const lifecycle = await runLifecycleQuality(runtime, ledger);
+    const expansion = await runExpansionQuality(runtime, ledger);
+    const answer = await runAnswerQuality(runtime, ledger);
+    const enumeration = await runEnumerationQuality(runtime, ledger);
+    const latency = await runSyntheticLatency(runtime, ledger, options.latency ?? {});
     assertNoAttempts(ledger);
-    return { schemaVersion: 1, status: mandatoryGate(rows) ? 'passed' : 'failed', scope: 'synthetic-product-runtime', semantic: 'unverified-offline-lexical-only', rows, ledger };
-  } finally { product?.close(); restore(); }
+    const categories = categorySummary(rows);
+    const suites = { fuzz, lifecycle, expansion, answer, enumeration, latency };
+    const gate = mandatoryGate(rows, qualityFixture.categories) &&
+      Object.values(suites).every((suite) => suite.passed === true);
+    return {
+      schemaVersion: 2,
+      status: gate ? 'passed' : 'failed',
+      scope: 'synthetic-product-runtime',
+      semantic: 'unverified-offline-lexical-only',
+      rows,
+      categories,
+      suites,
+      ledger,
+    };
+  } finally { restore(); }
 }
 
 async function publishReport(target, serialized) {
@@ -110,14 +141,45 @@ async function publishReport(target, serialized) {
   } finally { await rm(pending, { force: true }); }
 }
 
+function parseSyntheticOptions(args) {
+  const options = { fuzz: {}, latency: {} };
+  for (let index = 0; index < args.length; index += 1) {
+    const flag = args[index];
+    if (flag === '--mode=synthetic') continue;
+    const value = args[++index];
+    if (value === undefined) throw new Error('quality-invalid-mode');
+    if (flag === '--fuzz-seed') {
+      const parsed = Number(value);
+      if (!Number.isSafeInteger(parsed)) throw new Error('quality-invalid-mode');
+      options.fuzz.seed = parsed;
+    } else if (flag === '--fuzz-cases') {
+      const parsed = Number(value);
+      if (!Number.isSafeInteger(parsed) || parsed < 1) throw new Error('quality-invalid-mode');
+      options.fuzz.cases = parsed;
+    } else if (flag === '--latency-samples') {
+      const parsed = Number(value);
+      if (!Number.isSafeInteger(parsed) || parsed < 20) throw new Error('quality-invalid-mode');
+      options.latency.samples = parsed;
+    } else if (flag === '--latency-warmup') {
+      const parsed = Number(value);
+      if (!Number.isSafeInteger(parsed) || parsed < 1) throw new Error('quality-invalid-mode');
+      options.latency.warmup = parsed;
+    } else {
+      throw new Error('quality-invalid-mode');
+    }
+  }
+  return options;
+}
+
 export async function main(args = process.argv.slice(2)) {
   const vault = args.some(arg => ['--mode=vault', '--vault', '--obsidian-cli'].includes(arg));
   const target = path.join(root, vault ? vaultReportPath : reportPath);
   try {
-    if (!vault && args.length && !(args.length === 1 && args[0] === '--mode=synthetic')) throw new Error('quality-invalid-mode');
+    const options = vault ? null : parseSyntheticOptions(args);
+    if (vault && args.some((arg) => !arg.startsWith('--'))) throw new Error('quality-invalid-mode');
     const report = publicReport(vault
       ? await (await import('./quality-vault.mjs')).runVaultQuality(args)
-      : await runSyntheticQuality());
+      : await runSyntheticQuality(options));
     await publishReport(target, `${JSON.stringify(report, null, 2)}\n`);
     process.stdout.write(`${JSON.stringify(report)}\n`);
     if (report.status !== 'passed') process.exitCode = 1;

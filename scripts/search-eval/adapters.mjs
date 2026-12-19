@@ -1,12 +1,12 @@
 // 검색 평가 어댑터. 어댑터 계약:
-//   build(documents)            -> Promise<void>      (문서 {path,title,text,chunks}를 인덱스에 적재)
+//   build(documents)            -> Promise<void>      (문서 {path,title,text,passages}를 인덱스에 적재)
 //   query(question, k)          -> Promise<results>   (results: {path,startLine,endLine,score,...} 절대 행 기준)
 //   update({changedDocuments, removedPaths}) -> Promise<updateCounts>
-//   stats()                     -> {chunkCount, bodyBytes, indexBytes, ...}
+//   stats()                     -> {passageCount, bodyBytes, indexBytes, ...}
 //   free()                      -> void
 // 이 파일의 실행은 Node 단위 평가이며 제품 DB/IO end-to-end가 아니다.
-// 두 어댑터 모두 새 단일 passage lexical WASM 색인(LexicalVaultIndex)을 사용한다.
-// 기준선은 색인 단일 단계, engine 어댑터는 같은 후보 위에 engine plan을 얹는다.
+// 두 어댑터 모두 단일 passage lexical WASM 색인(LexicalVaultIndex)을 사용한다.
+// 기준선은 lexical 색인 단일 단계, engine 어댑터는 같은 후보 위에 engine plan을 얹는다.
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -46,9 +46,9 @@ export async function createBaselineAdapter(options = {}) {
   await initWasm(module);
   const index = new module.LexicalVaultIndex(tokenizerVersion);
   const documentsByPath = new Map();
-  const chunkCountByPath = new Map();
+  const passageCountByPath = new Map();
   const bytesByPath = new Map();
-  let chunkCount = 0;
+  let passageCount = 0;
   let bodyBytes = 0;
   let indexBytes = null;
 
@@ -67,17 +67,17 @@ export async function createBaselineAdapter(options = {}) {
       throw new Error('lexical 평가 문서 적재에 실패했습니다.');
     }
     documentsByPath.set(document.path, document);
-    chunkCountByPath.set(document.path, document.chunks.length);
+    passageCountByPath.set(document.path, document.passages.length);
     bytesByPath.set(document.path, document.bytes);
-    chunkCount += document.chunks.length;
+    passageCount += document.passages.length;
     bodyBytes += document.bytes;
   };
 
   const removeDocument = (sourcePath) => {
     index.remove_source(sourcePath);
     documentsByPath.delete(sourcePath);
-    chunkCount -= chunkCountByPath.get(sourcePath) ?? 0;
-    chunkCountByPath.delete(sourcePath);
+    passageCount -= passageCountByPath.get(sourcePath) ?? 0;
+    passageCountByPath.delete(sourcePath);
     bodyBytes -= bytesByPath.get(sourcePath) ?? 0;
     bytesByPath.delete(sourcePath);
   };
@@ -114,7 +114,7 @@ export async function createBaselineAdapter(options = {}) {
     sentence: '현재 generated WASM passage lexical 색인 단일 단계',
     async build(documents) {
       for (const sourcePath of [...documentsByPath.keys()]) removeDocument(sourcePath);
-      chunkCount = 0;
+      passageCount = 0;
       bodyBytes = 0;
       for (const document of documents) addDocument(document);
       if (options.measureIndexBytes) {
@@ -136,8 +136,8 @@ export async function createBaselineAdapter(options = {}) {
     },
     stats() {
       return {
-        chunkCount,
-        passageCount: index.total_passages(),
+        passageCount,
+        indexedPassages: index.total_passages(),
         bodyBytes,
         indexBytes,
         plannerAvailable: null,
@@ -211,10 +211,10 @@ export function buildEnginePlanInput(question, candidates, documentsByPath, cand
     const document = documentsByPath.get(filePath);
     if (!document) throw new Error('후보의 합성 본문이 없습니다.');
     const lines = [];
-    for (const chunk of document.chunks) {
-      const chunkLines = chunk.text.split('\n');
-      for (let index = 0; index < chunkLines.length; index++)
-        lines[chunk.startLine - 1 + index] = chunkLines[index];
+    for (const passage of document.passages) {
+      const passageLines = passage.text.split('\n');
+      for (let index = 0; index < passageLines.length; index++)
+        lines[passage.startLine - 1 + index] = passageLines[index];
     }
     const text = lines.join('\n');
     return {
@@ -331,16 +331,16 @@ const fieldChecks = {
   },
 };
 
-// 갱신된 청크가 있으면 원문을 청크 절대 행으로 다시 조립해 오래된 text를 넘기지 않습니다.
+// 갱신된 구절이 있으면 원문을 절대 행으로 다시 조립해 오래된 text를 넘기지 않습니다.
 function assembledText(document) {
-  if (!Array.isArray(document.chunks) || document.chunks.length === 0) {
+  if (!Array.isArray(document.passages) || document.passages.length === 0) {
     return document.text ?? '';
   }
   const lines = [];
-  for (const chunk of document.chunks) {
-    const chunkLines = chunk.text.split('\n');
-    for (let index = 0; index < chunkLines.length; index++) {
-      lines[chunk.startLine - 1 + index] = chunkLines[index];
+  for (const passage of document.passages) {
+    const passageLines = passage.text.split('\n');
+    for (let index = 0; index < passageLines.length; index++) {
+      lines[passage.startLine - 1 + index] = passageLines[index];
     }
   }
   return lines.join('\n');
@@ -397,7 +397,7 @@ function metadataJson(fields) {
   return JSON.stringify(metadata);
 }
 
-// 제품 getBM25DocumentFields와 같은 기본값: 제목이 없으면 확장자를 뺀 파일명을 쓴다.
+// 제품 문서 필드와 같은 기본값: 제목이 없으면 확장자를 뺀 파일명을 쓴다.
 function documentTitle(document) {
   const title = typeof document.title === 'string' ? document.title.trim() : '';
   if (title.length > 0) return title;

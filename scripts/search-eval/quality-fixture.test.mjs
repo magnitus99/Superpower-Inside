@@ -5,12 +5,16 @@ import { scoreInformation } from './quality-oracle.mjs';
 import { attemptLedger, assertNoAttempts, loadProductRuntime } from './quality-loop.mjs';
 
 describe('독립 합성 정보 원장 범위', () => {
-  it('기존 필수 정보와 다국어·정규화·여러 청크·정답 없음·정책 제외를 별도 사례로 둔다', () => {
+  it('필수 정보와 다국어·정규화·긴 문서·정답 없음·정책 제외·열거·메타데이터를 범주별 사례로 둔다', () => {
     expect(qualityFixture.cases.map((item) => item.id)).toEqual([
       'required-information', 'no-answer', 'hard-excluded-only',
       'english-relations', 'korean-conditions', 'multi-chunk-conditions', 'normalized-body', 'literal-inside-word', 'two-facet-comparison',
+      'conflict-capacity', 'negation-condition', 'metadata-field', 'enumeration-list',
     ]);
     expect(qualityFixture.cases[0].information.map((info) => info.kind)).toEqual(['fact', 'relation', 'condition', 'exception', 'conflict', 'conflict']);
+    for (const category of qualityFixture.categories) {
+      expect(qualityFixture.cases.some((item) => item.category === category)).toBe(true);
+    }
   });
 
   it('정답의 출처와 절대 행은 제품 결과가 아니라 독립 원문에서 확인한다', () => {
@@ -83,7 +87,7 @@ it('이미 발견한 문서의 literal 위치 힌트가 같은 필수정보의 �
   } finally { product?.close(); restore(); }
 });
 
-it('bare BM25 field 벤치와 구분해 제품 collect/current/dossier의 6개 출처·구절 회귀를 고정한다', async () => {
+it('bare lexical field 벤치와 구분해 제품 collect/current/dossier의 6개 출처·구절 회귀를 고정한다', async () => {
   const corpus = createSyntheticCorpus({ scale: 'ci', split: 'dev' });
   const cases = corpus.queries.filter((item) => item.category === 'field-title' || item.category === 'field-path');
   expect(cases).toHaveLength(6);

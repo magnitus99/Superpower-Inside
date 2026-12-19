@@ -1,5 +1,5 @@
 // 합성 검색 평가 코퍼스 생성기.
-// 실볼트와 무관한 고정 시드 가상 문서·질의·3단 골드(문서/구절/상충쌍)만 만들고,
+// 실볼트와 무관한 고정 시드 가상 문서·질의·문서/구절/상충쌍 골드만 만들고,
 // dev/held-out은 네임스페이스·시드·엔티티를 분리해 서로 겹치지 않게 한다.
 
 export const SEARCH_EVAL_CATEGORIES = Object.freeze([
@@ -28,33 +28,13 @@ export const SEARCH_EVAL_SCALES = Object.freeze({
 });
 
 const EN_NAMES = Object.freeze([
-  'orlan',
-  'vesper',
-  'cendral',
-  'mirado',
-  'tavren',
-  'quilla',
-  'brennar',
-  'stivor',
-  'aldane',
-  'pyrra',
-  'kelvor',
-  'runeth',
+  'orlan', 'vesper', 'cendral', 'mirado', 'tavren', 'quilla',
+  'brennar', 'stivor', 'aldane', 'pyrra', 'kelvor', 'runeth',
 ]);
 
 const KO_NAMES = Object.freeze([
-  '해오름',
-  '별솔',
-  '가온누리',
-  '다솜',
-  '미르',
-  '윤슬',
-  '초롱',
-  '한결',
-  '노을',
-  '바람결',
-  '여울',
-  '온새미로',
+  '해오름', '별솔', '가온누리', '다솜', '미르', '윤슬',
+  '초롱', '한결', '노을', '바람결', '여울', '온새미로',
 ]);
 
 // 정답 없는 질의 전용 토큰. 다른 합성 문서에는 절대 넣지 않는다.
@@ -78,8 +58,8 @@ export function createSyntheticCorpus(options = {}) {
     for (let index = 0; index < queriesPerCategory; index += 1) {
       const built = buildCase(category, index, ns, random);
       specs.push(...built.documents);
-      built.query.forbiddenChunks.push(...built.documents.flatMap((document) =>
-        document.forbiddenChunks.map((chunkIndex) => ({ path: document.path, chunkIndex })),
+      built.query.forbiddenPassages.push(...built.documents.flatMap((document) =>
+        document.forbiddenPassageIndexes.map((passageIndex) => ({ path: document.path, passageIndex })),
       ));
       queries.push(built.query);
     }
@@ -93,20 +73,17 @@ export function createSyntheticCorpus(options = {}) {
   const documents = specs.map(assembleDocument);
   const byPath = new Map(documents.map((document) => [document.path, document]));
   for (const query of queries) {
-    query.goldPaths = [...new Set(query.goldChunks.map((ref) => ref.path))];
-    query.goldPassages = query.goldChunks.map((ref) => {
-      const document = byPath.get(ref.path);
-      const chunk = document.chunks[ref.chunkIndex];
-      return { path: ref.path, startLine: chunk.startLine, endLine: chunk.endLine };
+    query.goldPaths = [...new Set(query.goldPassages.map((ref) => ref.path))];
+    query.goldPassages = query.goldPassages.map((ref) => {
+      const passage = byPath.get(ref.path).passages[ref.passageIndex];
+      return { path: ref.path, startLine: passage.startLine, endLine: passage.endLine };
     });
     // hard 제외 정책이 아니라 같은 사례의 관련성 distractor입니다.
-    query.forbiddenPassages = query.forbiddenChunks.map((ref) => {
-      const chunk = byPath.get(ref.path).chunks[ref.chunkIndex];
-      return { path: ref.path, startLine: chunk.startLine, endLine: chunk.endLine };
+    query.forbiddenPassages = query.forbiddenPassages.map((ref) => {
+      const passage = byPath.get(ref.path).passages[ref.passageIndex];
+      return { path: ref.path, startLine: passage.startLine, endLine: passage.endLine };
     });
-    query.forbiddenPaths = [...new Set(query.forbiddenChunks.map((ref) => ref.path))];
-    delete query.goldChunks;
-    delete query.forbiddenChunks;
+    query.forbiddenPaths = [...new Set(query.forbiddenPassages.map((ref) => ref.path))];
   }
 
   const categoryCounts = {};
@@ -121,7 +98,7 @@ export function createSyntheticCorpus(options = {}) {
     queries,
     stats: {
       documentCount: documents.length,
-      chunkCount: documents.reduce((total, document) => total + document.chunks.length, 0),
+      passageCount: documents.reduce((total, document) => total + document.passages.length, 0),
       bodyBytes: documents.reduce((total, document) => total + Buffer.byteLength(document.text, 'utf8'), 0),
       queryCount: queries.length,
       categoryCounts,
@@ -130,11 +107,19 @@ export function createSyntheticCorpus(options = {}) {
   };
 }
 
+function namesForSplit(split) {
+  return split === 'dev'
+    ? { en: EN_NAMES.slice(0, 6), ko: KO_NAMES.slice(0, 6) }
+    : { en: EN_NAMES.slice(6), ko: KO_NAMES.slice(6) };
+}
+
 function buildCase(category, index, ns, random) {
-  const shift = Math.floor(random() * EN_NAMES.length);
-  const enA = EN_NAMES[(index + shift) % EN_NAMES.length];
-  const enB = EN_NAMES[(index + 5 + shift) % EN_NAMES.length];
-  const koB = KO_NAMES[(index + 7 + shift) % KO_NAMES.length];
+  const { en, ko } = namesForSplit(ns === 'dv' ? 'dev' : 'heldout');
+  const shift = Math.floor(random() * en.length);
+  const enA = en[(index + shift) % en.length];
+  const enB = en[(index + 2 + shift) % en.length];
+  const koA = ko[(index + shift) % ko.length];
+  const koB = ko[(index + 3 + shift) % ko.length];
   const id = `${ns}${index}`;
   const token = `${enA}-${category}-${id}`;
   const bridge = `${enB}-bridge-${id}`;
@@ -151,11 +136,11 @@ function buildCase(category, index, ns, random) {
             `# ${enA} ${id} 운영 노트`,
             `${enA} keeps the ${enB} ledger in the regional archive.`,
             `${token} keeps the quarterly review cadence for the ${enB} ledger.`,
-            `Escalations go to the archive owner.`,
+            'Escalations go to the archive owner.',
           ], [2]),
         ],
-        query(`en-mixed-${index}`, ns, 'en-mixed', englishQuery(`Where is the review cadence for ${token} recorded?`), [
-          { path, chunkIndex: 2 },
+        query(`en-mixed-${index}`, ns, 'en-mixed', englishQuery(`Where is the review cadence recorded for ${enA} ${enB}?`), [
+          { path, passageIndex: 2 },
         ]),
       );
     }
@@ -166,11 +151,11 @@ function buildCase(category, index, ns, random) {
           spec(path, `${enA} ${id} 점검 노트`, [
             `# ${enA} ${id} 점검 노트`,
             `${token} 정기 점검 주기는 분기마다이며 담당은 ${koB}이다.`,
-            `점검 결과는 지역 아카이브에 남긴다.`,
+            '점검 결과는 지역 아카이브에 남긴다.',
           ], [1]),
         ],
-        query(`ko-mixed-${index}`, ns, 'ko-mixed', koreanQuery(`${token} 정기 점검 주기 알려줘`), [
-          { path, chunkIndex: 1 },
+        query(`ko-mixed-${index}`, ns, 'ko-mixed', koreanQuery(`${enA} ${koB} 정기 점검 주기`), [
+          { path, passageIndex: 1 },
         ]),
       );
     }
@@ -181,15 +166,21 @@ function buildCase(category, index, ns, random) {
       return caseResult(
         [
           spec(path, `${enA} ${id} 페이로드 노트`, [
-            `# ${enA} ${id} 페이로드 노트`,
+            `# ${enA} ${id} 기록`,
             `${token} 페이로드 마감은 매주 목요일이다.`,
-            `마감 이후 변경은 다음 주기로 넘긴다.`,
+            '마감 이후 변경은 다음 주기로 넘긴다.',
           ], [1]),
-          spec(alt1, `${enA} ${id}-alt1 기록`, [`# ${enA} ${id}-alt1 기록`, `${enA}-${id}-alt1 은 배포 창구를 주 단위로 확인한다.`]),
-          spec(alt2, `${enA} ${id}-alt2 기록`, [`# ${enA} ${id}-alt2 기록`, `${enA}-${id}-alt2 은 보존 창구를 달 단위로 확인한다.`]),
+          spec(alt1, `${enA} ${id}-alt1 기록`, [
+            `# ${enA} ${id}-alt1 기록`,
+            `${enA}-${id}-alt1 은 페이로드 창구를 주 단위로 확인한다.`,
+          ]),
+          spec(alt2, `${enA} ${id}-alt2 기록`, [
+            `# ${enA} ${id}-alt2 기록`,
+            `${enA}-${id}-alt2 은 마감 창구를 달 단위로 확인한다.`,
+          ]),
         ],
-        query(`similar-names-${index}`, ns, 'similar-names', koreanQuery(`${token} 페이로드 마감`), [
-          { path, chunkIndex: 1 },
+        query(`similar-names-${index}`, ns, 'similar-names', koreanQuery(`${enA} 페이로드 마감`), [
+          { path, passageIndex: 1 },
         ]),
       );
     }
@@ -201,12 +192,12 @@ function buildCase(category, index, ns, random) {
           spec(path, `${enA} ${id} 한도 노트`, [
             `# ${enA} ${id} 한도 노트`,
             `${token} 배치 한도는 37개다.`,
-            `한도 초과분은 다음 배치로 넘긴다.`,
+            '한도 초과분은 다음 배치로 넘긴다.',
           ], [1]),
           spec(distractor, `${enA} ${id} 이전 한도`, [`# ${enA} ${id} 이전 한도`, `${token} 배치 한도는 38개다.`]),
         ],
-        query(`numbers-${index}`, ns, 'numbers', koreanQuery(`${token} 배치 한도 37개`), [
-          { path, chunkIndex: 1 },
+        query(`numbers-${index}`, ns, 'numbers', koreanQuery(`${enA} 배치 한도 37개`), [
+          { path, passageIndex: 1 },
         ]),
       );
     }
@@ -218,12 +209,12 @@ function buildCase(category, index, ns, random) {
           spec(path, `${enA} ${id} 승인 기록`, [
             `# ${enA} ${id} 승인 기록`,
             `${token}은 마이그레이션을 승인하지 않았다.`,
-            `미승인 사유는 보안 검토 대기다.`,
+            '미승인 사유는 보안 검토 대기다.',
           ], [1]),
           spec(distractor, `${enA} ${id} 승인 완료 기록`, [`# ${enA} ${id} 승인 완료 기록`, `${token}은 마이그레이션을 승인했다.`], [], [1]),
         ],
-        query(`negation-${index}`, ns, 'negation', koreanQuery(`${token} 마이그레이션 승인하지 않다`), [
-          { path, chunkIndex: 1 },
+        query(`negation-${index}`, ns, 'negation', koreanQuery(`${enA} 마이그레이션 승인하지 않다`), [
+          { path, passageIndex: 1 },
         ]),
       );
     }
@@ -235,12 +226,12 @@ function buildCase(category, index, ns, random) {
           spec(path, `${enA} ${id} 재색인 조건`, [
             `# ${enA} ${id} 재색인 조건`,
             `${token}은 캐시가 차가울 때에만 재색인을 실행한다.`,
-            `조건이 아니면 기존 색인을 재사용한다.`,
+            '조건이 아니면 기존 색인을 재사용한다.',
           ], [1]),
           spec(distractor, `${enA} ${id} 재색인 기본`, [`# ${enA} ${id} 재색인 기본`, `${token}은 재색인을 항상 실행한다.`], [], [1]),
         ],
-        query(`conditions-${index}`, ns, 'conditions', koreanQuery(`${token} 재색인 캐시 차가울 때`), [
-          { path, chunkIndex: 1 },
+        query(`conditions-${index}`, ns, 'conditions', koreanQuery(`${enA} 재색인 캐시 차가울 때`), [
+          { path, passageIndex: 1 },
         ]),
       );
     }
@@ -252,27 +243,27 @@ function buildCase(category, index, ns, random) {
           spec(path, `${enA} ${id} 점검 기준일`, [
             `# ${enA} ${id} 점검 기준일`,
             `${token} 점검 기준일은 2026-03-04이다.`,
-            `기준일 이후 변경은 재점검 대상이다.`,
+            '기준일 이후 변경은 재점검 대상이다.',
           ], [1]),
           spec(distractor, `${enA} ${id} 이전 기준일`, [`# ${enA} ${id} 이전 기준일`, `${token} 점검 기준일은 2026-04-03이다.`]),
         ],
-        query(`dates-${index}`, ns, 'dates', koreanQuery(`${token} 점검 기준일 2026-03-04`), [
-          { path, chunkIndex: 1 },
+        query(`dates-${index}`, ns, 'dates', koreanQuery(`${enA} 점검 기준일 2026-03-04`), [
+          { path, passageIndex: 1 },
         ]),
       );
     }
     case 'duplicates': {
       const path = `${family('duplicates')}/${enA}-${id}.md`;
       const copy = `${family('duplicates')}/archive/${enA}-${id}-copy.md`;
-      const body = `${token} 보존본은 아카이브에 두 벌로 남는다.`;
+      const body = `${token} ${enA} 보존본은 아카이브에 두 벌로 남는다.`;
       return caseResult(
         [
-          spec(path, `${enA} ${id} 보존본`, [`# ${enA} ${id} 보존본`, body], [1]),
-          spec(copy, `${enA} ${id} 보존본 사본`, [`# ${enA} ${id} 보존본 사본`, body], [1]),
+          spec(path, `${enA} ${id} 보존본`, [`# ${enA} ${id} 기록`, body], [1]),
+          spec(copy, `${enA} ${id} 보존본 사본`, [`# ${enA} ${id} 기록 사본`, body], [1]),
         ],
-        query(`duplicates-${index}`, ns, 'duplicates', koreanQuery(`${token} 보존본`), [
-          { path, chunkIndex: 1 },
-          { path: copy, chunkIndex: 1 },
+        query(`duplicates-${index}`, ns, 'duplicates', koreanQuery(`${enA} 보존본`), [
+          { path, passageIndex: 1 },
+          { path: copy, passageIndex: 1 },
         ], { multiGold: true }),
       );
     }
@@ -283,35 +274,37 @@ function buildCase(category, index, ns, random) {
         [
           spec(start, `${enA} ${id} 연결 노트`, [
             `# ${enA} ${id} 연결 노트`,
-            `${token}은 다리 문서 ${bridge}을 참조한다.`,
+            `${token} ${enA} ${enB} 은 다리 문서 ${bridge} 을 참조한다.`,
           ], [1]),
-          spec(target, `${enB} ${id} 다리 노트`, [
-            `# ${enB} ${id} 다리 노트`,
-            `${bridge} 담당자는 ${koB}이다.`,
+          spec(target, `${enB} ${id} 기록`, [
+            `# ${enB} ${id} 기록`,
+            `${bridge} ${enB} 다리 노트 담당자는 ${koB}이다.`,
           ], [1]),
         ],
-        query(`multi-hop-${index}`, ns, 'multi-hop', koreanQuery(`${token} ${bridge} 담당자`), [
-          { path: start, chunkIndex: 1 },
-          { path: target, chunkIndex: 1 },
+        query(`multi-hop-${index}`, ns, 'multi-hop', koreanQuery(`${enA} ${enB} 다리 노트`), [
+          { path: start, passageIndex: 1 },
+          { path: target, passageIndex: 1 },
         ], { multiGold: true }),
       );
     }
     case 'phrase': {
       const path = `${family('phrase')}/${enA}-${id}.md`;
       const distractor = `${family('phrase')}/${enA}-${id}-scattered.md`;
+      const metal = ns === 'dv' ? 'amber' : 'copper';
+      const phrase = `${metal} lattice recalibrated twice`;
       return caseResult(
         [
           spec(path, `${enA} ${id} 확인 로그`, [
             `# ${enA} ${id} 확인 로그`,
-            `${token} 확인 결과 amber lattice recalibrated twice 상태다.`,
+            `${token} 확인 결과 ${phrase} 상태다.`,
           ], [1]),
           spec(distractor, `${enA} ${id} 분산 로그`, [
             `# ${enA} ${id} 분산 로그`,
-            `${token} 로그에 amber lattice 기록이 있고 recalibrated 항목은 twice 뒤에 남았다.`,
+            `${token} 로그에 ${metal} lattice 기록이 있고 recalibrated 항목은 twice 뒤에 남았다.`,
           ]),
         ],
-        query(`phrase-${index}`, ns, 'phrase', englishQuery(`${token} amber lattice recalibrated twice`), [
-          { path, chunkIndex: 1 },
+        query(`phrase-${index}`, ns, 'phrase', englishQuery(phrase), [
+          { path, passageIndex: 1 },
         ]),
       );
     }
@@ -322,12 +315,12 @@ function buildCase(category, index, ns, random) {
         [
           spec(path, `${enA} 운영 노트`, [
             `# ${enA} 운영 노트`,
-            `운영 변경은 주간 회의에서 확정한다.`,
-            `변경 이력은 지역 아카이브에 남긴다.`,
+            '운영 변경은 주간 회의에서 확정한다.',
+            '변경 이력은 지역 아카이브에 남긴다.',
           ], [1]),
         ],
-        query(`field-title-${index}`, ns, 'field-title', englishQuery(`notes for ${titleToken}`), [
-          { path, chunkIndex: 1 },
+        query(`field-title-${index}`, ns, 'field-title', englishQuery(`notes for ${enB} titletoken`), [
+          { path, passageIndex: 0 },
         ]),
       );
     }
@@ -337,10 +330,10 @@ function buildCase(category, index, ns, random) {
       const title = `${enA} ${id} 공간 노트`;
       return caseResult(
         [
-          spec(path, title, [`# ${title}`, `공간 배치는 분기마다 갱신한다.`, `갱신 결과는 담당자에게 전달한다.`], [1]),
+          spec(path, title, [`# ${title}`, '공간 배치는 분기마다 갱신한다.', '갱신 결과는 담당자에게 전달한다.'], [1]),
         ],
-        query(`field-path-${index}`, ns, 'field-path', englishQuery(`folder ${folderToken} notes`), [
-          { path, chunkIndex: 1 },
+        query(`field-path-${index}`, ns, 'field-path', englishQuery(`folder ${ns} ${enB} folder`), [
+          { path, passageIndex: 0 },
         ]),
       );
     }
@@ -358,15 +351,15 @@ function buildCase(category, index, ns, random) {
             `${token} 주기 길이는 23이다.`,
           ], [1]),
         ],
-        query(`conflict-pair-${index}`, ns, 'conflict-pair', koreanQuery(`${token} 주기 길이`), [
-          { path: left, chunkIndex: 1 },
-          { path: right, chunkIndex: 1 },
+        query(`conflict-pair-${index}`, ns, 'conflict-pair', koreanQuery(`${enA} 주기 길이`), [
+          { path: left, passageIndex: 1 },
+          { path: right, passageIndex: 1 },
         ], { multiGold: true, conflictPair: true }),
       );
     }
     case 'no-answer': {
       // 코퍼스 어디에도 없는 토큰만 사용한다. 정답 구절은 비어 있다.
-      // 하이픈 없이 붙여 토크나이저가 코퍼스 경로 조각(dv0 등)과 겹치지 않게 한다.
+      // 하이픈 없이 붙여 토크나이저가 코퍼스 경로 조각(dv0 등)과 겹치지 않게 합니다.
       const rare = `${NO_ANSWER_WORDS[0]}${id}q`;
       return caseResult(
         [],
@@ -384,18 +377,24 @@ function caseResult(documents, queryRecord) {
   return { documents, query: queryRecord };
 }
 
-function spec(path, title, paragraphs, goldChunks = [], forbiddenChunks = []) {
-  return { path, title, paragraphs, goldChunks, forbiddenChunks };
+function spec(path, title, paragraphs, goldPassages = [], forbiddenPassages = []) {
+  return {
+    path,
+    title,
+    paragraphs,
+    goldPassages,
+    forbiddenPassageIndexes: forbiddenPassages,
+  };
 }
 
-function query(id, ns, category, { text, language }, goldChunks, extra = {}) {
+function query(id, ns, category, { text, language }, goldPassages, extra = {}) {
   return {
     id: `${id}-${ns}`,
     category,
     text,
     language,
-    goldChunks,
-    forbiddenChunks: [],
+    goldPassages,
+    forbiddenPassages: [],
     expectNoAnswer: false,
     multiGold: false,
     conflictPair: false,
@@ -405,9 +404,10 @@ function query(id, ns, category, { text, language }, goldChunks, extra = {}) {
 
 function buildFiller(index, ns, random) {
   const familyIndex = index % 16;
-  const en = EN_NAMES[index % EN_NAMES.length];
+  const { en: enNames, ko: koNames } = namesForSplit(ns === 'dv' ? 'dev' : 'heldout');
+  const en = enNames[index % enNames.length];
   const jitter = Math.floor(random() * 400);
-  const ko = KO_NAMES[(index + 3 + jitter) % KO_NAMES.length];
+  const ko = koNames[(index + 3 + jitter) % koNames.length];
   const name = `${en}-fam${familyIndex}-${ns}`;
   const path = `${ns}-fam${familyIndex}/${en}-${index}.md`;
   const title = `${name} 기록`;
@@ -422,11 +422,13 @@ function buildFiller(index, ns, random) {
 
 function assembleDocument(specification) {
   const lines = [];
-  const chunks = [];
+  const passages = [];
   specification.paragraphs.forEach((paragraph, index) => {
+    const hasHeading = /^\s*#{1,6}\s+\S/u.test(paragraph.split('\n')[0] ?? '');
+    const body = hasHeading ? paragraph : `## Section ${index + 1}\n${paragraph}`;
     const startLine = lines.length + 1;
-    for (const line of paragraph.split('\n')) lines.push(line);
-    chunks.push({ index, startLine, endLine: lines.length, text: paragraph });
+    for (const line of body.split('\n')) lines.push(line);
+    passages.push({ index, startLine, endLine: lines.length, text: body });
     lines.push('');
   });
   const text = lines.join('\n');
@@ -434,9 +436,9 @@ function assembleDocument(specification) {
     path: specification.path,
     title: specification.title,
     text,
-    chunks,
-    goldChunkIndexes: [...specification.goldChunks],
-    forbiddenChunkIndexes: [...specification.forbiddenChunks],
+    passages,
+    goldPassageIndexes: [...specification.goldPassages],
+    forbiddenPassageIndexes: [...specification.forbiddenPassageIndexes],
     bytes: Buffer.byteLength(text, 'utf8'),
   };
 }

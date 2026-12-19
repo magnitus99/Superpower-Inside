@@ -9,8 +9,8 @@ const corpus = createSyntheticCorpus({ scale: 'ci', split: 'dev', queriesPerCate
 describe('엔진 어댑터 입력 매핑', () => {
   it('경로별 본문 하나와 후보별 신호·절대 행·미검토 inventory를 전달한다', () => {
     const document = corpus.documents[0];
-    const hits = document.chunks.slice(0, 2).map((chunk, index) => ({
-      path: document.path, startLine: chunk.startLine, score: 3 - index,
+    const hits = document.passages.slice(0, 2).map((passage, index) => ({
+      path: document.path, startLine: passage.startLine, score: 3 - index,
     }));
     const input = buildEnginePlanInput('독립 합성 질의', hits, new Map([[document.path, document], ['other.md', {}]]), 64);
     expect(input.documents).toHaveLength(1);
@@ -20,11 +20,11 @@ describe('엔진 어댑터 입력 매핑', () => {
     expect(input.inventory).toEqual({ indexedCount: 2, unreviewedCount: 1, notIndexedCount: 0 });
   });
 
-  it('갱신된 청크로 본문과 revision을 다시 만들어 오래된 text를 넘기지 않는다', () => {
+  it('갱신된 구절로 본문과 revision을 다시 만들어 오래된 text를 넘기지 않는다', () => {
     const document = corpus.documents[0];
     const hit = [{ path: document.path, startLine: 1, score: 1 }];
     const original = buildEnginePlanInput('합성', hit, new Map([[document.path, document]]), 64);
-    const changed = { ...document, chunks: document.chunks.map((chunk, index) => index === 1 ? { ...chunk, text: '새 합성 본문' } : chunk) };
+    const changed = { ...document, passages: document.passages.map((passage, index) => index === 1 ? { ...passage, text: '새 합성 본문' } : passage) };
     const updated = buildEnginePlanInput('합성', hit, new Map([[document.path, changed]]), 64);
     expect(updated.documents[0].text).toContain('새 합성 본문');
     expect(updated.documents[0].revision).not.toBe(original.documents[0].revision);
@@ -41,15 +41,15 @@ async function evaluateBaseline(target = corpus) {
   return { adapter, results, summary, stats };
 }
 
-describe('BM25 WASM 기준선 어댑터(Node 단위 평가, 제품 DB/IO 아님)', () => {
+describe('lexical WASM 기준선 어댑터(Node 단위 평가, 제품 DB/IO 아님)', () => {
   it('동시 생성도 같은 WASM 모듈·초기화와 독립 인덱스를 유지한다', async () => {
     const pending = loadGeneratedWasm();
     expect(loadGeneratedWasm()).toBe(pending);
     const adapters = await Promise.all([createSearchAdapter('baseline'), createSearchAdapter('baseline')]);
     try {
       await adapters[0].build(corpus.documents.slice(0, 1));
-      expect(adapters[0].stats().chunkCount).toBe(corpus.documents[0].chunks.length);
-      expect(adapters[1].stats().chunkCount).toBe(0);
+      expect(adapters[0].stats().passageCount).toBe(corpus.documents[0].passages.length);
+      expect(adapters[1].stats().passageCount).toBe(0);
       expect(await loadGeneratedWasm()).toBe(await pending);
     } finally {
       for (const adapter of adapters) adapter.free();
@@ -60,7 +60,7 @@ describe('BM25 WASM 기준선 어댑터(Node 단위 평가, 제품 DB/IO 아님)
     const first = await evaluateBaseline();
     const second = await evaluateBaseline();
     try {
-      expect(first.stats.chunkCount).toBe(corpus.stats.chunkCount);
+      expect(first.stats.passageCount).toBe(corpus.stats.passageCount);
       expect(first.stats.bodyBytes).toBe(corpus.stats.bodyBytes);
       // 하한은 측정값보다 낮게 고정해 회귀를 잡는다(정확한 순위 스냅샷을 만들지 않는다).
       expect(first.summary.overall.documentRecall).toBeGreaterThanOrEqual(0.85);
@@ -90,16 +90,16 @@ describe('BM25 WASM 기준선 어댑터(Node 단위 평가, 제품 DB/IO 아님)
       const addition = 'marker-test-addition';
       const changed = {
         ...document,
-        chunks: document.chunks.map((chunk, index) =>
-          index === document.goldChunkIndexes[0] ? { ...chunk, text: `${marker} 갱신 본문` } : chunk,
+        passages: document.passages.map((passage, index) =>
+          index === document.goldPassageIndexes[0] ? { ...passage, text: `${marker} 갱신 본문` } : passage,
         ),
       };
       const added = {
         path: 'update-test/added.md',
         title: 'update test added',
         text: `${addition}\n`,
-        chunks: [{ index: 0, startLine: 1, endLine: 1, text: `${addition} 추가 본문` }],
-        goldChunkIndexes: [0],
+        passages: [{ index: 0, startLine: 1, endLine: 1, text: `${addition} 추가 본문` }],
+        goldPassageIndexes: [0],
         bytes: 24,
       };
       const counts = await adapter.update({ changedDocuments: [changed, added], removedPaths: [removedPath] });
@@ -141,26 +141,26 @@ describe.skipIf(!enginePlannerAvailable)('engine plan/verify 계약(generated WA
     try {
       await adapter.build(corpus.documents);
       const document = corpus.documents[0];
-      const chunk = document.chunks[0];
+      const passage = document.passages[0];
       const statuses = adapter.verifyEvidence({
         evidence: [
           {
             sourceId: 'eval-0',
             path: document.path,
-            revision: `r-${chunk.startLine}-${chunk.endLine}`,
-            startLine: chunk.startLine,
-            endLine: chunk.endLine,
-            quote: `${chunk.text} 조작된 꼬리`,
+            revision: `r-${passage.startLine}-${passage.endLine}`,
+            startLine: passage.startLine,
+            endLine: passage.endLine,
+            quote: `${passage.text} 조작된 꼬리`,
           },
         ],
         documents: [
           {
             path: document.path,
-            revision: `r-${chunk.startLine}-${chunk.endLine}`,
+            revision: `r-${passage.startLine}-${passage.endLine}`,
             indexed: true,
             reviewState: 'reviewed',
-            text: chunk.text,
-            startLine: chunk.startLine,
+            text: passage.text,
+            startLine: passage.startLine,
           },
         ],
         scopes: [],
@@ -182,18 +182,18 @@ function syntheticFieldDocument(overrides = {}) {
     '## 두 번째 절\n마지막 문장입니다.',
   ];
   const lines = [];
-  const chunks = [];
+  const passages = [];
   for (const paragraph of paragraphs) {
     const startLine = lines.length + 1;
     for (const line of paragraph.split('\n')) lines.push(line);
-    chunks.push({ index: chunks.length, startLine, endLine: lines.length, text: paragraph });
+    passages.push({ index: passages.length, startLine, endLine: lines.length, text: paragraph });
     lines.push('');
   }
   const text = lines.join('\n');
   return {
     path: 'synthetic/omega.md',
     text,
-    chunks,
+    passages,
     bytes: Buffer.byteLength(text, 'utf8'),
     ...overrides,
   };
@@ -241,7 +241,7 @@ describe('plan 입력 문서 필드 계약', () => {
   });
 });
 
-describe('BM25 기준선 문서 필드 계약', () => {
+describe('lexical 기준선 문서 필드 계약', () => {
   it('title·path·tag·heading 필드가 후보 인덱스에 실제로 실린다', async () => {
     const document = syntheticFieldDocument({ title: 'alpha omega note', tags: ['tagomeganote'] });
     const adapter = await createSearchAdapter('baseline');

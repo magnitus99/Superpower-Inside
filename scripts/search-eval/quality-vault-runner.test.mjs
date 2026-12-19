@@ -21,8 +21,14 @@ it.each([
 ])('rejects ambiguous host arguments %#', (...values) => {
   expect(() => parseVaultArgs(values)).toThrow();
 });
-it('accepts one explicit host and CLI', () =>
-  expect(parseVaultArgs(args)).toEqual({ vault: 'synthetic', cli: args.at(-1) }));
+it('accepts one explicit host and CLI', () => {
+  expect(parseVaultArgs(args)).toEqual({ vault: 'synthetic', cli: args.at(-1), goldFile: null, latencyOnly: false });
+  const goldFile = path.resolve('other', 'gold.json');
+  expect(parseVaultArgs([...args, '--gold-file', goldFile])).toEqual({ vault: 'synthetic', cli: args.at(-1), goldFile, latencyOnly: false });
+  expect(parseVaultArgs([...args, '--latency-only'])).toEqual({ vault: 'synthetic', cli: args.at(-1), goldFile: null, latencyOnly: true });
+  expect(() => parseVaultArgs([...args, '--gold-file', 'relative.json'])).toThrow();
+  expect(() => parseVaultArgs([...args, '--gold-file', goldFile, '--latency-only'])).toThrow();
+});
 it.each([
   {},
   { status: 'passed' },
@@ -34,16 +40,20 @@ it.each([
 function completedReport(noAnswer = false) {
   const found = noAnswer ? 0 : 1;
   return {
-    schemaVersion: 1, status: 'passed', scope: 'vault-product-runtime', semantic: 'unverified-offline-lexical-only',
+    schemaVersion: 2, status: 'passed', scope: 'vault-product-runtime', semantic: 'unverified-offline-lexical-only',
     ledger: { releases: 1, provider: 0, embedding: 0, network: 0 },
+    categories: { [noAnswer ? 'no-answer' : 'required-facts']: { cases: 1, passed: 1 } },
+    latency: { boundary: 'search-request-to-dossier', warmup: 3, samples: 20, p50Ms: 1, p95Ms: 2, maxMs: 3, budgetMs: 1000, passed: true },
     rows: [{
+      category: noAnswer ? 'no-answer' : 'required-facts',
       required: found, found, missing: 0, noAnswerPass: noAnswer ? true : null, uniqueUsefulRecall: noAnswer ? null : 1,
-      passed: true, current: true, aggregationPass: true, firstLoss: 'none', cappedRecall: null,
+      passed: true, deliveryPassed: true, current: true, aggregationPass: true, firstLoss: 'none', cappedRecall: null,
       citationFailures: 0, hardLeakage: 0, discoveryMissing: 0,
-      duplication: 0, noise: 0, deliveredBytes: found * 3, density: found / 3, dossierBytes: 200,
+      duplication: 0, noise: 0, deliveredBytes: found * 3, requiredEvidenceBytes: found * 2,
+      contextOverheadBytes: found, contextOverheadRatio: found ? 0.5 : null,
+      density: found / 3, dossierBytes: 200,
       oracleDocuments: found, oraclePassages: found, oracleOccurrences: found,
       baseline: { found, missing: 0, passed: true, deliveredBytes: found * 6, duplication: 0, noise: 0, density: found / 6 },
-      densityImproved: noAnswer ? null : true,
     }],
   };
 }
@@ -59,7 +69,18 @@ it.each(['product', 'baseline'])('checks %s delivery arithmetic independently', 
     const report = completedReport(noAnswer);
     const row = report.rows[0];
     Object.assign(side === 'product' ? row : row.baseline, change);
-    row.densityImproved = noAnswer ? null : row.density > row.baseline.density;
+    expect(() => validateVaultResult(report, 1)).toThrow('quality-vault-blocked');
+  }
+});
+it('requires deliveryPassed and consistent context overhead bytes', () => {
+  for (const corrupt of [
+    (report) => { report.rows[0].deliveryPassed = false; },
+    (report) => { report.rows[0].contextOverheadBytes = 99; },
+    (report) => { report.latency.p95Ms = 1001; },
+    (report) => { report.latency.samples = 19; },
+  ]) {
+    const report = completedReport();
+    corrupt(report);
     expect(() => validateVaultResult(report, 1)).toThrow('quality-vault-blocked');
   }
 });
@@ -155,7 +176,7 @@ async function goldVm({ at, change, restoreOnRelease = false } = {}) {
     app: { plugins: { plugins: { 'superpower-inside': { acquireSearchEngineOnlySnapshot } } } },
     TextEncoder, superpowerQualityLoopCases: original,
     __bundleInit: bundleInit,
-    __qualityRuntime: { createEngineOnlyVaultHost: createHost, readOracleDocuments, runProductCase },
+    __qualityRuntime: { createEngineOnlyVaultHost: createHost, readOracleDocuments, runProductCase, measureDossier: async () => ({}) },
     require: (name) => name === 'node:fs' ? {
       writeFileSync: (target, value) => writes.push([target, value]),
       renameSync: () => done(),

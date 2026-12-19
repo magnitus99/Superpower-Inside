@@ -7,11 +7,12 @@ import { createContentHash } from '../../src/core/hash.ts';
 import { tokenizeRust } from '../../src/core/rust-core.ts';
 import { getSearchCandidateFiles } from '../../src/utils/vault.ts';
 import { reviewIndexedVault } from '../../src/agent/indexed-vault-review.ts';
+import { clearQueryExpansionCache, expandVaultSearchQuery } from '../../src/agent/query-expansion.ts';
 import { appLogger } from '../../src/utils/logger.ts';
 import { XLSX_WORKER_SOURCE } from '../../.local/generated/xlsx-worker-source';
 import { PDF_WORKER_ASSETS } from '../../.local/generated/pdf-worker-assets';
 
-export { createContentHash };
+export { clearQueryExpansionCache, createContentHash, expandVaultSearchQuery };
 
 export function getQualityWorkerPolicy() {
   return { source: XLSX_WORKER_SOURCE, pdf: PDF_WORKER_ASSETS.find((asset) => asset.file === 'pdf-worker.js') };
@@ -293,23 +294,44 @@ async function createSyntheticLexicalRuntime(documents, ledger) {
   const encoder = new TextEncoder();
   const files = new Map();
   const texts = new Map();
-  for (const document of documents) {
-    const name = document.path.split('/').at(-1) ?? document.path;
+  const deferredPaths = new Set();
+  const deferredGates = new Map();
+  const readCounts = { total: 0 };
+  let allowed = [];
+  let closed = false;
+  let epoch = 0;
+  let service = null;
+  let wrappedService = null;
+
+  const makeFile = (path, text, mtime) => {
+    const name = path.split('/').at(-1) ?? path;
     const dot = name.lastIndexOf('.');
     const extension = dot >= 0 ? name.slice(dot + 1) : '';
     const basename = dot >= 0 ? name.slice(0, dot) : name;
-    const size = encoder.encode(document.text).length;
-    const file = Object.assign(new TFile(), {
-      path: document.path,
+    const size = encoder.encode(text).length;
+    return Object.assign(new TFile(), {
+      path,
       name,
       basename,
       extension,
-      stat: { mtime: 1, ctime: 1, size },
+      stat: { mtime, ctime: mtime, size },
     });
-    files.set(document.path, file);
+  };
+  const isAllowedPath = (path) => !path.startsWith('excluded/');
+  const addAllowed = (path) => {
+    if (isAllowedPath(path) && !allowed.includes(path)) allowed.push(path);
+  };
+  const upsert = (document, { deferred = false, mtime } = {}) => {
+    const existing = files.get(document.path);
+    const nextMtime = mtime ?? (existing ? existing.stat.mtime + 1 : 1);
+    files.set(document.path, makeFile(document.path, document.text, nextMtime));
     texts.set(document.path, document.text);
-  }
-  let allowed = documents.filter((document) => !document.path.startsWith('excluded/')).map((document) => document.path);
+    addAllowed(document.path);
+    if (deferred) deferredPaths.add(document.path);
+    else deferredPaths.delete(document.path);
+  };
+  for (const document of documents) upsert(document);
+
   const settings = DEFAULT_QUALITY_SETTINGS;
   const app = {
     configDir: '.obsidian',
@@ -342,53 +364,123 @@ async function createSyntheticLexicalRuntime(documents, ledger) {
           headings: [],
           tags: [],
           aliases: [],
+          ...(deferredPaths.has(path) ? { deferred: true } : {}),
         });
       }
       return Promise.resolve(candidates);
     },
-    readText(path) {
+    async readText(path) {
+      readCounts.total++;
       const file = files.get(path);
-      if (!file) return Promise.reject(new Error('missing-file'));
+      if (!file) throw new Error('missing-file');
+      const gate = deferredGates.get(path);
+      if (gate) await gate;
       const text = texts.get(path) ?? '';
-      return Promise.resolve({ text, contentHash: createContentHash(text) });
+      return { text, contentHash: createContentHash(text) };
     },
   };
-  const service = new LexicalIndexService(lexicalHost);
-  if (!(await service.whenReady())) throw new Error('quality-lexical-index-unavailable');
-  const wrappedService = createQualityLexicalService(service, (path) => {
+  const literalRepository = createLiteralPageRepository();
+  const lineCountFor = (path) => {
     const text = texts.get(path);
     return text === undefined ? 1 : text.split('\n').length;
-  });
-  let closed = false;
-  let epoch = 0;
-  const literalRepository = createLiteralPageRepository();
+  };
   const host = {
     app,
-    lexicalIndexService: wrappedService,
+    lexicalIndexService: null,
     settings,
     getCurrentSettings: () => settings,
-    getCandidatePaths: async () => allowed,
+    getCandidatePaths: async () => [...allowed],
     literalStore: literalRepository,
-    openLiteralInventory: createLexicalLiteralInventory({
-      service: wrappedService,
-      readText: (path) => Promise.resolve(texts.get(path) ?? null),
-      repository: literalRepository,
-    }),
+    openLiteralInventory: (...args) =>
+      createLexicalLiteralInventory({
+        service: wrappedService,
+        readText: (path) => Promise.resolve(texts.get(path) ?? null),
+        repository: literalRepository,
+      })(...args),
     acquireSnapshot: () => {
       const capturedEpoch = epoch;
+      const capturedService = wrappedService;
       return {
-        service: wrappedService,
+        service: capturedService,
         isCurrent: () => !closed && capturedEpoch === epoch,
         release: () => { if (ledger) ledger.releases++; },
       };
     },
   };
+  const startService = async () => {
+    const next = new LexicalIndexService(lexicalHost);
+    if (!(await next.whenReady())) {
+      next.dispose();
+      throw new Error('quality-lexical-index-unavailable');
+    }
+    const wrapped = createQualityLexicalService(next, lineCountFor);
+    service = next;
+    wrappedService = wrapped;
+    host.lexicalIndexService = wrapped;
+    return next;
+  };
+  await startService();
   return {
     host,
     texts,
     files,
-    service,
+    get service() { return service; },
     setAllowed: (paths) => { allowed = [...paths]; epoch++; },
+    upsert,
+    remove: (path) => {
+      files.delete(path);
+      texts.delete(path);
+      deferredPaths.delete(path);
+      deferredGates.delete(path);
+      allowed = allowed.filter((candidate) => candidate !== path);
+    },
+    rename: (from, to) => {
+      const text = texts.get(from);
+      if (text === undefined) return;
+      const previous = files.get(from);
+      files.delete(from);
+      texts.delete(from);
+      deferredPaths.delete(from);
+      deferredGates.delete(from);
+      allowed = allowed.filter((candidate) => candidate !== from);
+      files.set(to, makeFile(to, text, previous?.stat.mtime ?? 1));
+      texts.set(to, text);
+      addAllowed(to);
+    },
+    setDeferred: (path, { ready = false } = {}) => {
+      if (!files.has(path)) throw new Error('missing-file');
+      deferredPaths.add(path);
+      if (!ready && !deferredGates.has(path)) {
+        let release;
+        const gate = new Promise((resolve) => { release = resolve; });
+        deferredGates.set(path, gate);
+        deferredGates.set(`${path}\u0000release`, release);
+      }
+      if (ready) {
+        const release = deferredGates.get(`${path}\u0000release`);
+        release?.();
+        deferredGates.delete(path);
+        deferredGates.delete(`${path}\u0000release`);
+      }
+    },
+    releaseDeferred: (path) => {
+      const release = deferredGates.get(`${path}\u0000release`);
+      release?.();
+      deferredGates.delete(path);
+      deferredGates.delete(`${path}\u0000release`);
+    },
+    syncNow: () => service.syncNow(),
+    compactNow: () => service.compactNow(),
+    restart: async () => {
+      if (closed) throw new Error('quality-runtime-closed');
+      wrappedService.dispose();
+      epoch++;
+      await startService();
+      return service.getStatus();
+    },
+    status: () => service.getStatus(),
+    readCounts,
+    resetReadCount: () => { readCounts.total = 0; },
     close: () => {
       if (closed) return;
       closed = true;
@@ -452,8 +544,8 @@ export async function createSyntheticProduct(documents, ledger) {
   return createSyntheticLexicalRuntime(documents, ledger);
 }
 
-function assertQualityOutcome(testCase, source, result) {
-  if (result.engineUnavailable || (result.outcome !== 'no-evidence' && result.outcome !== 'evidence-only')) {
+function assertQualityOutcome(testCase, source, result, allowedOutcomes = ['no-evidence', 'evidence-only']) {
+  if (result.engineUnavailable || !allowedOutcomes.includes(result.outcome)) {
     throw new Error('quality-outcome-incomplete');
   }
   if (testCase.expectNoAnswer === true && (
@@ -599,7 +691,53 @@ export async function collectIndexedSearchSource(host, query, signal, question =
   return source;
 }
 
-export async function runProductCase(host, testCase, ledger, signal, consume) {
+/** 검색 요청 수신부터 engine-only dossier 반환까지의 제품 경로입니다. 모델·UI는 포함하지 않습니다. */
+export async function measureDossier(host, question, signal, ledger) {
+  appLogger.configure({ mirrorToConsole: false, minLevel: 'fatal' });
+  const lease = typeof host.acquireSnapshot === 'function' ? host.acquireSnapshot() : null;
+  if (!lease) {
+    signal?.throwIfAborted();
+    throw new Error('quality-source-unavailable');
+  }
+  let released = false;
+  const releaseLease = () => {
+    if (released) return;
+    released = true;
+    lease.release?.();
+  };
+  let source;
+  try {
+    source = await collectQualitySearchSource(host, question, question, signal, lease, releaseLease);
+    if (!source) {
+      signal?.throwIfAborted();
+      throw new Error('quality-source-unavailable');
+    }
+    const paths = await source.getIndexedPaths();
+    signal?.throwIfAborted();
+    const result = await reviewIndexedVault({
+      ...source, question, indexedPaths: source.reviewPaths ?? paths,
+      discoveryPaths: paths, scopes: [], documentScope: 'all', executionMode: 'engine-only', signal,
+      getFollowupPaths: host.getCandidatePaths,
+      provider: {
+        streamChat: async () => {
+          if (ledger) ledger.provider++;
+          throw new Error('quality-model-blocked');
+        },
+      },
+      onProgress: () => {},
+    });
+    signal?.throwIfAborted();
+    if (result.engineUnavailable || (typeof source.isCurrent === 'function' && source.isCurrent() !== true)) {
+      throw new Error('quality-outcome-incomplete');
+    }
+    return { source, result };
+  } finally {
+    await source?.release?.();
+    releaseLease();
+  }
+}
+
+async function executeProductCase(host, testCase, ledger, signal, consume, options = {}) {
   appLogger.configure({ mirrorToConsole: false, minLevel: 'fatal' });
   const gold = testCase.information ?? [];
   if (new Set(gold.map((info) => info.id)).size !== gold.length) throw new Error('quality-duplicate-gold-id');
@@ -647,7 +785,7 @@ export async function runProductCase(host, testCase, ledger, signal, consume) {
     signal?.throwIfAborted();
     // 내부 catch가 sentinel을 흡수해도 최종 원장을 반드시 검사합니다.
     if (ledger.provider || ledger.embedding || ledger.network) throw new Error('quality-attempt-blocked');
-    if (source.isCurrent?.() !== true) throw new Error('quality-outcome-incomplete');
+    if (typeof source.isCurrent !== 'function' || source.isCurrent() !== true) throw new Error('quality-outcome-incomplete');
   };
   try {
     signal?.throwIfAborted();
@@ -656,10 +794,15 @@ export async function runProductCase(host, testCase, ledger, signal, consume) {
     indexedPaths = new Set(paths);
     const result = await reviewIndexedVault({
       ...source, question: testCase.question, indexedPaths: source.reviewPaths ?? paths,
-      discoveryPaths: paths, scopes: [], documentScope: 'all', executionMode: 'engine-only', signal,
+      discoveryPaths: paths, scopes: [], documentScope: 'all', signal,
+      ...(options.executionMode ? { executionMode: options.executionMode } : {}),
       getFollowupPaths: host.getCandidatePaths,
-      provider: { streamChat: async () => { ledger.provider++; throw new Error('quality-model-blocked'); } },
-      onProgress: () => {},
+      provider: options.provider ?? {
+        streamChat: async () => { ledger.provider++; throw new Error('quality-model-blocked'); },
+      },
+      onProgress: options.onProgress ?? (() => {}),
+      ...(options.onAnswer ? { onAnswer: options.onAnswer } : {}),
+      ...(options.onDiagnostics ? { onDiagnostics: options.onDiagnostics } : {}),
     });
     signal?.throwIfAborted();
     const currentAllowed = assertAllowedPaths(await host.getCandidatePaths?.());
@@ -670,7 +813,7 @@ export async function runProductCase(host, testCase, ledger, signal, consume) {
       [source.discoveryCandidates, source.candidates].some((items) => items?.some(({ path }) => excluded.has(path))) ||
       source.matchInventory?.some((item) => item.documents.some(({ sourcePath }) => excluded.has(sourcePath)))
     )) throw new Error('quality-hard-exclusion-leak');
-    assertQualityOutcome(testCase, source, result);
+    assertQualityOutcome(testCase, source, result, options.allowedOutcomes);
     assertNoAnswerScope(currentAllowed);
     value = { source, result };
     await consume?.(value);
@@ -682,4 +825,25 @@ export async function runProductCase(host, testCase, ledger, signal, consume) {
   assertNoAnswerScope(currentAllowed);
   assertCurrent();
   return value;
+}
+
+export function runProductCase(host, testCase, ledger, signal, consume) {
+  return executeProductCase(host, testCase, ledger, signal, consume, {
+    executionMode: 'engine-only',
+    allowedOutcomes: ['no-evidence', 'evidence-only'],
+  });
+}
+
+/** stub provider로 실제 답변 계약·교정·evidence-only 폴백 경로를 실행합니다. */
+export function runProductAnswerCase(host, testCase, ledger, options = {}) {
+  if (!options.provider || typeof options.provider.streamChat !== 'function') {
+    return Promise.reject(new Error('quality-provider-unavailable'));
+  }
+  return executeProductCase(host, testCase, ledger, options.signal, options.consume, {
+    provider: options.provider,
+    allowedOutcomes: options.allowedOutcomes ?? ['answered', 'evidence-only', 'no-evidence'],
+    onProgress: options.onProgress,
+    onAnswer: options.onAnswer,
+    onDiagnostics: options.onDiagnostics,
+  });
 }

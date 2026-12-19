@@ -26,22 +26,27 @@ const FINGERPRINT_OFFSET_BASIS: u32 = 0x811c_9dc5;
 /// Stable fingerprint multiplier.
 const FINGERPRINT_PRIME: u32 = 0x0100_0193;
 /// Scope and conversational words that are not useful lexical evidence facets.
-const RESEARCH_STOP_TERMS: [&str; 41] = [
+const RESEARCH_STOP_TERMS: [&str; 46] = [
     "all",
     "analyze",
+    "and",
     "anything",
+    "between",
+    "compare",
     "everything",
     "for",
     "from",
     "investigate",
     "notes",
     "obsidian",
+    "or",
     "please",
     "research",
     "summarize",
     "summary",
     "the",
     "vault",
+    "versus",
     "내에서",
     "대해서",
     "되지",

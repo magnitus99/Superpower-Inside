@@ -7,62 +7,43 @@ import { fileURLToPath } from 'node:url';
 import { lexicalOracle, scoreInformation, mandatoryGate, auditLiteralInventory } from './quality-oracle.mjs';
 import { publicReport } from './quality-report.mjs';
 import { createQualityWorkerBindings } from './quality-worker-guard.mjs';
-
-// app 메모리의 독립 gold만 받습니다. 원문·질의·경로를 CLI/파일에 운반하지 않습니다.
-function hasIndependentGold(cases) {
-  return Array.isArray(cases) && cases.length > 0 && !Array.from(cases).some((item) =>
-    !item || typeof item.question !== 'string' || !item.question.trim() ||
-    !Array.isArray(item.terms) || !item.terms.length || Array.from(item.terms).some((term) => typeof term !== 'string' || !term.trim()) ||
-    (item.expectNoAnswer !== undefined && typeof item.expectNoAnswer !== 'boolean') ||
-    (item.hardExcludedPaths !== undefined && (!Array.isArray(item.hardExcludedPaths) || Array.from(item.hardExcludedPaths).some((entry) => typeof entry !== 'string' || !entry.trim()))) ||
-    !Array.isArray(item.information) || (!item.information.length && item.expectNoAnswer !== true) ||
-    Array.from(item.information).some((info) => !info || ['id', 'kind', 'path', 'text'].some((key) => typeof info[key] !== 'string' || !info[key].trim()) || !Number.isSafeInteger(info.line) || info.line < 1) ||
-    new Set(item.information.map((info) => info.id)).size !== item.information.length
-  );
-}
-
-function captureIndependentGold(readCases) {
-  const copyList = (value, copy) => Array.isArray(value) ? Array.from(value, copy) : value;
-  const freeze = (value) => {
-    if (value && typeof value === 'object') {
-      for (const child of Object.values(value)) freeze(child);
-      Object.freeze(value);
-    }
-  };
-  const matches = (live, pinned) => {
-    if (Array.isArray(pinned)) return Array.isArray(live) && live.length === pinned.length && pinned.every((entry, index) => matches(live[index], entry));
-    if (pinned && typeof pinned === 'object') return live != null && Object.keys(pinned).every(key => matches(live[key], pinned[key]));
-    return live === pinned;
-  };
-  try {
-    const original = readCases();
-    // Copy only the evaluation schema, never hold the app's mutable objects in the snapshot.
-    const cases = copyList(original, item => ({
-      question: item?.question,
-      terms: copyList(item?.terms),
-      hardExcludedPaths: copyList(item?.hardExcludedPaths),
-      expectNoAnswer: item?.expectNoAnswer,
-      information: copyList(item?.information, info => ({ id: info?.id, kind: info?.kind, path: info?.path, text: info?.text, line: info?.line })),
-    }));
-    if (!hasIndependentGold(cases)) return null;
-    freeze(cases);
-    // A later restoration (e.g. during lease release) cannot clear an observed mismatch.
-    let current = true;
-    return {
-      cases,
-      isCurrent() {
-        if (current) {
-          try { current = readCases() === original && matches(original, cases) && readCases() === original; }
-          catch { current = false; }
-        }
-        return current;
-      },
-    };
-  } catch { return null; }
-}
+import { hasIndependentGold, captureIndependentGold, validateVaultGoldDocument } from './quality-gold.mjs';
 
 export async function evaluateVaultRuntime(app, plugin, runtime, cases, oracle, score, gate, ledger = { provider: 0, embedding: 0, network: 0, releases: 0 }, audit = auditLiteralInventory) {
   return evaluatePinnedVaultRuntime(app, plugin, runtime, captureIndependentGold(() => cases), oracle, score, gate, ledger, audit);
+}
+
+/** 검색 요청 수신부터 engine-only dossier 반환까지의 vault 지연을 같은 정책으로 측정합니다. */
+export async function measureHostLatency(runtime, host, questions, ledger) {
+  const now = () => (typeof performance !== 'undefined' && typeof performance.now === 'function')
+    ? performance.now()
+    : Date.now();
+  const warmup = 3;
+  const sampleTarget = 20;
+  const budgetMs = 1000;
+  if (!Array.isArray(questions) || questions.length === 0) return null;
+  for (let index = 0; index < warmup; index += 1) {
+    await runtime.measureDossier(host, questions[index % questions.length], undefined, ledger);
+  }
+  const values = [];
+  for (let index = 0; index < sampleTarget; index += 1) {
+    const startedAt = now();
+    await runtime.measureDossier(host, questions[index % questions.length], undefined, ledger);
+    values.push(now() - startedAt);
+  }
+  values.sort((left, right) => left - right);
+  const quantile = (fraction) => values[Math.min(values.length - 1, Math.max(0, Math.ceil(fraction * values.length) - 1))];
+  const p95Ms = quantile(0.95);
+  return {
+    boundary: 'search-request-to-dossier',
+    warmup,
+    samples: values.length,
+    p50Ms: quantile(0.5),
+    p95Ms,
+    maxMs: values[values.length - 1],
+    budgetMs,
+    passed: values.length === sampleTarget && p95Ms <= budgetMs,
+  };
 }
 
 async function evaluatePinnedVaultRuntime(app, plugin, runtime, gold, oracle, score, gate, ledger, audit) {
@@ -111,18 +92,25 @@ async function evaluatePinnedVaultRuntime(app, plugin, runtime, gold, oracle, sc
         const document = documentsByPath.get(item.path);
         return document && typeof document.revision === 'string' && !!document.revision && typeof document.contentHash === 'string' && !!document.contentHash && item.revision === document.revision && item.contentHash === document.contentHash;
       });
-      rows.push({ ...row, dossierBytes: new TextEncoder().encode(JSON.stringify(result.dossier)).length,
+      rows.push({ ...row, category: testCase.category ?? 'uncategorized', dossierBytes: new TextEncoder().encode(JSON.stringify(result.dossier)).length,
         baseline: { found: baseline.found, missing: baseline.missing, passed: baseline.passed, duplication: baseline.duplication, noise: baseline.noise, deliveredBytes: baseline.deliveredBytes, density: baseline.density },
-        densityImproved: row.passed && baseline.passed && row.required > 0 ? row.density > baseline.density : null,
         cappedRecall: null,
-        discoveryMissing, aggregationPass, current, firstLoss: discoveryMissing > 0 ? 'discovery' : row.passed && current && aggregationPass ? 'none' : 'unknown',
+        discoveryMissing, aggregationPass, current, firstLoss: discoveryMissing > 0 ? 'discovery' : row.passed && row.deliveryPassed && current && aggregationPass ? 'none' : 'unknown',
         oracleDocuments: expected.documents, oraclePassages: expected.passages, oracleOccurrences: expected.occurrences,
-        passed: row.passed && !discoveryMissing && aggregationPass && current });
+        passed: row.passed && row.deliveryPassed && !discoveryMissing && aggregationPass && current });
     }
-    const report = ['provider', 'embedding', 'network'].every(key => ledger[key] === 0)
-      ? { schemaVersion: 1, status: gate(rows) ? 'passed' : 'failed', scope: 'vault-product-runtime', semantic: 'unverified-offline-lexical-only', rows, ledger }
-      : { status: 'failed', reason: 'quality-attempt-blocked', ledger };
+    const categories = {};
+    for (const row of rows) {
+      const category = row.category ?? 'uncategorized';
+      const bucket = categories[category] ??= { cases: 0, passed: 0 };
+      bucket.cases += 1;
+      if (row.passed === true) bucket.passed += 1;
+    }
+    const latency = await measureHostLatency(runtime, host, gold.cases.map((testCase) => testCase.question), ledger);
     assertGoldCurrent();
+    const report = ['provider', 'embedding', 'network'].every(key => ledger[key] === 0)
+      ? { schemaVersion: 2, status: gate(rows) && latency?.passed === true ? 'passed' : 'failed', scope: 'vault-product-runtime', semantic: 'unverified-offline-lexical-only', rows, categories, latency, ledger }
+      : { status: 'failed', reason: 'quality-attempt-blocked', ledger };
     return report;
   } catch {
     return gold?.isCurrent() ? { status: 'failed', reason: 'quality-vault-blocked', ledger } : goldBlocked;
@@ -131,7 +119,35 @@ async function evaluatePinnedVaultRuntime(app, plugin, runtime, gold, oracle, sc
   }
 }
 
-export function buildQualityVaultCode({ root, outputPath, statusPath, vault, atomicStatus = vault !== undefined }) {
+export async function evaluateVaultLatencyOnly(app, plugin, runtime, ledger) {
+  const acquire = plugin?.acquireSearchEngineOnlySnapshot;
+  if (typeof acquire !== 'function') return { status: 'blocked', reason: 'engine-only-snapshot-required' };
+  let lease;
+  try {
+    lease = await acquire.call(plugin);
+    const service = lease?.lexicalIndexService;
+    if (!service || typeof service !== 'object' || typeof service.search !== 'function' || typeof lease.release !== 'function' || 'embeddingProvider' in service || 'vectorStore' in service) {
+      return { status: 'blocked', reason: 'engine-only-snapshot-unavailable' };
+    }
+    const host = runtime.createEngineOnlyVaultHost(app, plugin, lease);
+    const allowed = new Set(await host.getCandidatePaths());
+    const indexed = (await (service.getIndexedPaths?.() ?? [])).filter((path) => allowed.has(path)).slice(0, 24);
+    if (indexed.length === 0) return { status: 'blocked', reason: 'engine-only-snapshot-unavailable' };
+    const questions = indexed.map((path) => (path.split('/').at(-1) ?? path).replace(/\.[^.]+$/u, '').replace(/[-_.]+/gu, ' ').trim()).filter(Boolean);
+    if (questions.length === 0) return { status: 'blocked', reason: 'engine-only-snapshot-unavailable' };
+    const latency = await measureHostLatency(runtime, host, questions, ledger);
+    return ['provider', 'embedding', 'network'].every(key => ledger[key] === 0)
+      ? { schemaVersion: 2, status: latency?.passed === true ? 'passed' : 'failed', scope: 'vault-product-runtime', semantic: 'unverified-offline-lexical-only', rows: [], categories: {}, latency, ledger }
+      : { status: 'failed', reason: 'quality-attempt-blocked', ledger };
+  } catch {
+    return { status: 'failed', reason: 'quality-vault-blocked', ledger };
+  } finally {
+    if (typeof lease?.release === 'function') { lease.release(); ledger.releases++; }
+  }
+}
+
+export function buildQualityVaultCode({ root, outputPath, statusPath, vault, atomicStatus = vault !== undefined, goldFile, goldDigest, latencyOnly = false }) {
+  const expectedVault = vault === undefined ? 'undefined' : JSON.stringify(vault);
   return `(() => { void (async () => {
     const fs = require('node:fs');
     const publicReport = (${publicReport.toString()});
@@ -151,14 +167,45 @@ export function buildQualityVaultCode({ root, outputPath, statusPath, vault, ato
       if (typeof plugin?.acquireSearchEngineOnlySnapshot !== 'function') { emit({status:'blocked',reason:'engine-only-snapshot-required'}); return; }
       const hasIndependentGold = (${hasIndependentGold.toString()});
       const captureIndependentGold = (${captureIndependentGold.toString()});
-      gold = captureIndependentGold(() => globalThis.superpowerQualityLoopCases);
-      if (!gold?.isCurrent()) { emit(goldBlocked); return; }
-      caseCount = gold.cases.length;
+      const validateVaultGoldDocument = (${validateVaultGoldDocument.toString()});
+      const measureHostLatency = (${measureHostLatency.toString()});
+      const latencyOnly = ${latencyOnly === true ? 'true' : 'false'};
+      const goldFile = ${goldFile === undefined ? 'null' : JSON.stringify(goldFile)};
+      const goldDigest = ${goldDigest === undefined ? 'null' : JSON.stringify(goldDigest)};
+      const expectedVault = ${expectedVault};
+      if (!latencyOnly && goldFile !== null) {
+        try {
+          const bytes = fs.readFileSync(goldFile);
+          const digest = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+          if (digest !== goldDigest) throw new Error('independent-gold-required');
+          const cases = validateVaultGoldDocument(JSON.parse(bytes.toString('utf8')), expectedVault);
+          if (!cases) throw new Error('independent-gold-required');
+          const captured = captureIndependentGold(() => cases);
+          if (!captured) throw new Error('independent-gold-required');
+          gold = {
+            cases: captured.cases,
+            isCurrent() {
+              try {
+                if (!captured.isCurrent()) return false;
+                if (expectedVault !== undefined && app.vault?.getName?.() !== expectedVault) return false;
+                const current = fs.readFileSync(goldFile);
+                return require('node:crypto').createHash('sha256').update(current).digest('hex') === goldDigest;
+              } catch { return false; }
+            },
+          };
+        } catch { emit(goldBlocked); return; }
+        caseCount = gold.cases.length;
+        if (!gold.isCurrent()) { emit(goldBlocked); return; }
+      } else if (!latencyOnly) {
+        gold = captureIndependentGold(() => globalThis.superpowerQualityLoopCases);
+        if (!gold?.isCurrent()) { emit(goldBlocked); return; }
+        caseCount = gold.cases.length;
+      }
       const localRequire = require('node:module').createRequire(${JSON.stringify(path.join(root, 'package.json'))});
       const esbuild = localRequire('esbuild');
       const loadYaml = () => { loadYaml.value ??= localRequire('js-yaml'); return loadYaml.value; };
       const built = await esbuild.build({entryPoints:[${JSON.stringify(path.join(root, 'scripts/search-eval/product-runtime.mjs'))}],bundle:true,write:false,platform:'node',format:'cjs',target:'es2022',packages:'external',logLevel:'silent'});
-      if (!gold.isCurrent()) { emit(goldBlocked); return; }
+      if (!latencyOnly && !gold.isCurrent()) { emit(goldBlocked); return; }
       const module = {exports:{}};
       const ledger = {provider:0,embedding:0,network:0,releases:0};
       function blocked() { ledger.network++; throw new Error('quality-network-blocked'); }
@@ -226,6 +273,10 @@ export function buildQualityVaultCode({ root, outputPath, statusPath, vault, ato
       }});
       Object.assign(bindings, {globalThis:scope, window:scope, self:scope, global:scope});
       new Function('module','exports','require',...Object.keys(bindings),built.outputFiles[0].text).call(scope,module,module.exports,productRequire,...Object.values(bindings));
+      if (latencyOnly) {
+        emit(await (${evaluateVaultLatencyOnly.toString()})(app, plugin, module.exports, ledger));
+        return;
+      }
       emit(await (${evaluatePinnedVaultRuntime.toString()})(app, plugin, module.exports,
         gold,
         ${lexicalOracle.toString()},
@@ -241,15 +292,18 @@ export function parseVaultArgs(args) {
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
     if (options.has(flag)) invalid();
-    if (flag === '--mode=vault') { options.set(flag, true); continue; }
-    if (!['--vault', '--obsidian-cli'].includes(flag)) invalid();
+    if (flag === '--mode=vault' || flag === '--latency-only') { options.set(flag, true); continue; }
+    if (!['--vault', '--obsidian-cli', '--gold-file'].includes(flag)) invalid();
     const value = args[++i];
     if (typeof value !== 'string' || !value.trim() || value !== value.trim() || /^-|[\r\n\0]/.test(value)) invalid();
     options.set(flag, value);
   }
-  const vault = options.get('--vault'), cli = options.get('--obsidian-cli');
+  const vault = options.get('--vault'), cli = options.get('--obsidian-cli'), goldFile = options.get('--gold-file');
+  const latencyOnly = options.get('--latency-only') === true;
   if (!vault || !cli || !path.isAbsolute(cli) || !/^obsidian(?:-cli)?(?:\.exe|\.com)?$/i.test(path.basename(cli))) invalid();
-  return { vault, cli };
+  if (goldFile !== undefined && !path.isAbsolute(goldFile)) invalid();
+  if (goldFile !== undefined && latencyOnly) invalid();
+  return { vault, cli, goldFile: goldFile ?? null, latencyOnly };
 }
 
 // A public key/value allowlist is not proof of a complete successful run.
@@ -264,21 +318,37 @@ export function validateVaultResult(raw, cases) {
     score.density === (score.deliveredBytes ? score.found / score.deliveredBytes : 0) &&
     (!score.found || score.deliveredBytes > 0) &&
     (required > 0 || (score.duplication === 0 && (!score.passed || (score.deliveredBytes === 0 && score.noise === 0))));
+  const validLatency = (latency) =>
+    latency && latency.boundary === 'search-request-to-dossier' &&
+    latency.warmup === 3 && latency.samples === 20 && latency.budgetMs === 1000 &&
+    latency.passed === true &&
+    ['p50Ms', 'p95Ms', 'maxMs'].every((key) => typeof latency[key] === 'number' && Number.isFinite(latency[key]) && latency[key] >= 0) &&
+    latency.p50Ms <= latency.p95Ms && latency.p95Ms <= latency.maxMs && latency.p95Ms <= latency.budgetMs;
   const {rows, ledger} = value;
-  if (value.schemaVersion !== 1 || value.reason !== undefined || value.scope !== 'vault-product-runtime' || value.semantic !== 'unverified-offline-lexical-only' ||
-      !count(cases) || !cases || !Array.isArray(rows) || rows.length !== cases ||
-      ledger?.releases !== 1 || !['provider', 'embedding', 'network'].every(k => ledger[k] === 0)) invalid();
+  if (value.schemaVersion !== 2 || value.reason !== undefined || value.scope !== 'vault-product-runtime' || value.semantic !== 'unverified-offline-lexical-only' ||
+      !count(cases) || !Array.isArray(rows) || rows.length !== cases ||
+      ledger?.releases !== 1 || !['provider', 'embedding', 'network'].every(k => ledger[k] === 0) ||
+      !value.categories || typeof value.categories !== 'object' || Array.isArray(value.categories) || !validLatency(value.latency)) invalid();
+  let categoryCases = 0;
+  for (const bucket of Object.values(value.categories)) {
+    if (!bucket || !count(bucket.cases) || !count(bucket.passed) || bucket.passed > bucket.cases) invalid();
+    categoryCases += bucket.cases;
+  }
+  if (categoryCases !== rows.length) invalid();
   for (const r of rows) {
     const b = r?.baseline;
-    if (!counts(r, 'required found missing duplication noise deliveredBytes dossierBytes oracleDocuments oraclePassages oracleOccurrences') ||
+    if (!counts(r, 'required found missing duplication noise deliveredBytes dossierBytes oracleDocuments oraclePassages oracleOccurrences requiredEvidenceBytes contextOverheadBytes') ||
+        !(r.contextOverheadRatio === null || (typeof r.contextOverheadRatio === 'number' && Number.isFinite(r.contextOverheadRatio) && r.contextOverheadRatio >= 0)) ||
         r.dossierBytes === 0 || r.required !== r.found || r.missing !== 0 || r.uniqueUsefulRecall !== (r.required ? 1 : null) ||
         r.noAnswerPass !== (r.required ? null : true) || !validDelivery(r, r.required) || r.deliveredBytes > r.dossierBytes ||
+        r.contextOverheadBytes !== Math.max(0, r.deliveredBytes - r.requiredEvidenceBytes) ||
+        r.deliveryPassed !== true ||
         r.oracleDocuments > r.oraclePassages || r.oraclePassages > r.oracleOccurrences ||
         (!r.oracleDocuments && r.oracleOccurrences > 0) ||
         !['passed','current','aggregationPass'].every(k => r[k] === true) ||
         !['hardLeakage','discoveryMissing','citationFailures'].every(k => r[k] === 0) || r.firstLoss !== 'none' || r.cappedRecall !== null ||
         !counts(b, 'found missing duplication noise deliveredBytes') || b.found + b.missing !== r.required || !validDelivery(b, r.required) ||
-        typeof b.passed !== 'boolean' || (b.passed && b.missing !== 0) || r.densityImproved !== (b.passed && r.required ? r.density > b.density : null)) invalid();
+        typeof b.passed !== 'boolean' || (b.passed && b.missing !== 0)) invalid();
     // The baseline delivers one nonempty quote per oracle passage, all noise in a no-answer case.
     if (r.required === 0 && (b.noise !== r.oraclePassages || b.passed !== (r.oraclePassages === 0) ||
         (r.oraclePassages === 0 ? b.deliveredBytes !== 0 : b.deliveredBytes < r.oraclePassages))) invalid();
@@ -304,10 +374,15 @@ function buildQualityVaultLoader(scriptPath, vault, digest) {
 }
 
 export async function runVaultQuality(args) {
-  const { vault, cli } = parseVaultArgs(args);
+  const { vault, cli, goldFile, latencyOnly } = parseVaultArgs(args);
   const selector = `vault=${vault}`;
   if (Buffer.byteLength(selector, 'utf8') > cliArgLimit) throw new Error('quality-vault-blocked');
   const root = fileURLToPath(new URL('../../', import.meta.url));
+  let goldDigest;
+  if (goldFile) {
+    execFileSync('git', ['check-ignore', '--quiet', '--', goldFile], { cwd: root, stdio: 'ignore' });
+    goldDigest = createHash('sha256').update(await readFile(goldFile)).digest('hex');
+  }
   const parent = path.join(root, '.local/cache/search-eval/work');
   execFileSync('git', ['check-ignore', '--quiet', '--', parent], { cwd: root, stdio: 'ignore' });
   await mkdir(parent, { recursive: true });
@@ -316,7 +391,10 @@ export async function runVaultQuality(args) {
   try {
     const statusPath = path.join(directory, 'status.json'), outputPath = path.join(directory, 'report.json');
     const scriptPath = path.join(directory, 'evaluate.js');
-    const source = buildQualityVaultCode({ root, statusPath, outputPath, atomicStatus: true });
+    const source = buildQualityVaultCode({
+      root, statusPath, outputPath, atomicStatus: true,
+      goldFile: goldFile ?? undefined, goldDigest, latencyOnly,
+    });
     const digest = createHash('sha256').update(source, 'utf8').digest('hex');
     const codeArg = `code=${buildQualityVaultLoader(scriptPath, vault, digest)}`;
     if (Buffer.byteLength(codeArg, 'utf8') > cliArgLimit) throw new Error('quality-vault-blocked');

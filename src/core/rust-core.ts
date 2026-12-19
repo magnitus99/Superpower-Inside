@@ -319,12 +319,27 @@ export interface RustLexicalSearchRequest {
   limit?: number;
 }
 
+/** lexical term별 일치 문서 출처입니다. */
+export interface RustLexicalTermSource {
+  path: string;
+  occurrences: number;
+}
+
 /** lexical term별 일치 집계입니다. */
 export interface RustLexicalTermInventory {
   term: string;
   documents: number;
   passages: number;
   occurrences: number;
+  sources?: readonly RustLexicalTermSource[];
+}
+
+/** 문서 하나의 문자권 등장 여부입니다. */
+export interface RustScriptProfile {
+  latin: boolean;
+  hangul: boolean;
+  han: boolean;
+  other: boolean;
 }
 
 /** lexical phrase별 일치 집계입니다. */
@@ -566,11 +581,21 @@ function isRustLexicalInventory(value: unknown): value is RustLexicalInventory {
 function isRustLexicalTermInventory(value: unknown): value is RustLexicalTermInventory {
   if (!value || typeof value !== 'object') return false;
   const item = value as Partial<RustLexicalTermInventory>;
+  const sources = item.sources;
   return (
     isStringValue(item.term) &&
     isValidNonNegativeInteger(item.documents) &&
     isValidNonNegativeInteger(item.passages) &&
-    isValidNonNegativeInteger(item.occurrences)
+    isValidNonNegativeInteger(item.occurrences) &&
+    (sources === undefined ||
+      (Array.isArray(sources) &&
+        sources.every(
+          (source) =>
+            source !== null &&
+            typeof source === 'object' &&
+            isStringValue((source as Partial<RustLexicalTermSource>).path) &&
+            isValidNonNegativeInteger((source as Partial<RustLexicalTermSource>).occurrences),
+        )))
   );
 }
 
@@ -1326,6 +1351,26 @@ export function tokenizeRust(text: string): string[] | null {
       return null;
     }
     return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** 텍스트에 어떤 문자권이 등장하는지 Rust 코어에서 판정합니다. */
+export function scriptProfileRust(text: string): RustScriptProfile | null {
+  if (!isStringValue(text) || !ensureRustCore()) return null;
+  try {
+    const run = resolveRustStringExport('script_profile_json');
+    if (!run) return null;
+    const parsed: unknown = JSON.parse(run(text));
+    if (!isStringRecordValueMap(parsed)) return null;
+    const { latin, hangul, han, other } = parsed;
+    return typeof latin === 'boolean' &&
+      typeof hangul === 'boolean' &&
+      typeof han === 'boolean' &&
+      typeof other === 'boolean'
+      ? { latin, hangul, han, other }
+      : null;
   } catch {
     return null;
   }

@@ -24,6 +24,7 @@ async function evaluate(operation, selectedPolicy = policy) {
   const body = `module.exports = {
     getQualityWorkerPolicy: () => globalThis.__workerPolicy,
     createEngineOnlyVaultHost: () => ({}),
+    measureDossier: async () => ({}),
     readOracleDocuments: async () => { ${operation} },
     runProductCase: async (_host,_case,_ledger,_signal,consume) => {
       const value = {source:{discoveryCandidates:[]},result:{readLiteralDiscoveryPage:async()=>null,dossier:{

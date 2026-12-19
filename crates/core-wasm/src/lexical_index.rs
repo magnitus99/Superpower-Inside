@@ -1,7 +1,7 @@
 //! passage 단위 lexical 색인과 단일 순회 검색입니다.
 
 use crate::{normalize_search_text, tokenize};
-use serde_json::{Map as JsonMap, Number as JsonNumber, Value as JsonValue};
+use serde_json::{Map as JsonMap, Number as JsonNumber, Value as JsonValue, json};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::io::Write;
@@ -1171,6 +1171,38 @@ pub fn plan_query_expansion_json(facet_ids_json: &str, response_json: &str) -> S
     JsonValue::Object(output).to_string()
 }
 
+/// 텍스트에 등장하는 문자권을 문서 단위 불리언으로 보고합니다.
+#[must_use]
+#[wasm_bindgen]
+pub fn script_profile_json(text: &str) -> String {
+    let mut latin = false;
+    let mut hangul = false;
+    let mut han = false;
+    let mut other = false;
+    for character in text.chars().filter(|character| character.is_alphabetic()) {
+        let code = u32::from(character);
+        if character.is_ascii_alphabetic()
+            || (0x00c0..=0x024f).contains(&code)
+            || (0x1e00..=0x1eff).contains(&code)
+        {
+            latin = true;
+        } else if (0x1100..=0x11ff).contains(&code)
+            || (0x3130..=0x318f).contains(&code)
+            || (0xac00..=0xd7af).contains(&code)
+        {
+            hangul = true;
+        } else if (0x3400..=0x4dbf).contains(&code)
+            || (0x4e00..=0x9fff).contains(&code)
+            || (0xf900..=0xfaff).contains(&code)
+        {
+            han = true;
+        } else {
+            other = true;
+        }
+    }
+    json!({"latin": latin, "hangul": hangul, "han": han, "other": other}).to_string()
+}
+
 /// 현재 색인 상태를 압축 스냅샷으로 encode한다.
 fn encode_snapshot(index: &LexicalVaultIndex) -> Option<Vec<u8>> {
     let payload = encode_snapshot_payload(index)?;
@@ -1706,6 +1738,22 @@ struct InventoryCounts {
     occurrences: u64,
 }
 
+/// term 하나가 일치한 문서 경로와 발생 횟수입니다.
+struct TermSourceCount {
+    /// 볼트 상대 경로입니다.
+    path: String,
+    /// 문서 안 term 발생 횟수입니다.
+    occurrences: u64,
+}
+
+/// term 하나의 집계와 일치 문서 목록입니다.
+struct TermInventory {
+    /// term 집계입니다.
+    counts: InventoryCounts,
+    /// 결정적 순서로 정렬한 일치 문서 목록입니다.
+    sources: Vec<TermSourceCount>,
+}
+
 /// passage 하나에 누적한 점수와 일치 정보입니다.
 #[derive(Default)]
 struct PassageScore {
@@ -1829,8 +1877,8 @@ struct DocumentAggregate {
 
 /// 검색 응답에 필요한 모든 집계입니다.
 struct SearchResults {
-    /// term별 집계입니다.
-    term_inventories: BTreeMap<String, InventoryCounts>,
+    /// term별 집계와 일치 문서 목록입니다.
+    term_inventories: BTreeMap<String, TermInventory>,
     /// 구문별 집계입니다.
     phrases: Vec<PhraseEntry>,
     /// facet별 집계이며 요청 순서입니다.
@@ -1970,18 +2018,23 @@ impl LexicalVaultIndex {
         &self,
         facets: &[QueryFacet],
         allowed: Option<&[bool]>,
-    ) -> BTreeMap<String, InventoryCounts> {
-        let mut inventories: BTreeMap<String, InventoryCounts> = BTreeMap::new();
+    ) -> BTreeMap<String, TermInventory> {
+        let mut inventories: BTreeMap<String, TermInventory> = BTreeMap::new();
         for facet in facets {
             for term in facet.terms.keys() {
-                inventories.entry(term.clone()).or_default();
+                inventories
+                    .entry(term.clone())
+                    .or_insert_with(|| TermInventory {
+                        counts: InventoryCounts::default(),
+                        sources: Vec::new(),
+                    });
             }
         }
-        for (term, counts) in &mut inventories {
+        for (term, inventory) in &mut inventories {
             let Some(postings) = self.postings.get(term) else {
                 continue;
             };
-            let mut last_file = None;
+            let mut by_file: BTreeMap<usize, u64> = BTreeMap::new();
             for posting in postings {
                 let Some(passage) = self.passage(posting.passage_id) else {
                     continue;
@@ -1992,13 +2045,32 @@ impl LexicalVaultIndex {
                 if !self.allowed_live_file(allowed, file_index) {
                     continue;
                 }
-                counts.passages = counts.passages.saturating_add(1);
-                counts.occurrences = counts.occurrences.saturating_add(u64::from(posting.tf));
-                if last_file != Some(file_index) {
-                    counts.documents = counts.documents.saturating_add(1);
-                    last_file = Some(file_index);
-                }
+                inventory.counts.passages = inventory.counts.passages.saturating_add(1);
+                inventory.counts.occurrences = inventory
+                    .counts
+                    .occurrences
+                    .saturating_add(u64::from(posting.tf));
+                let count = by_file.entry(file_index).or_default();
+                *count = count.saturating_add(u64::from(posting.tf));
             }
+            inventory.counts.documents = u64::try_from(by_file.len()).unwrap_or(u64::MAX);
+            let mut sources = by_file
+                .into_iter()
+                .filter_map(|(file_index, occurrences)| {
+                    let file = self.files.get(file_index)?;
+                    Some(TermSourceCount {
+                        path: file.path.clone(),
+                        occurrences,
+                    })
+                })
+                .collect::<Vec<_>>();
+            sources.sort_by(|left, right| {
+                right
+                    .occurrences
+                    .cmp(&left.occurrences)
+                    .then_with(|| left.path.cmp(&right.path))
+            });
+            inventory.sources = sources;
         }
         inventories
     }
@@ -2148,7 +2220,7 @@ impl LexicalVaultIndex {
         &self,
         facets: &[QueryFacet],
         scores: &BTreeMap<u32, PassageScore>,
-        term_inventories: &BTreeMap<String, InventoryCounts>,
+        term_inventories: &BTreeMap<String, TermInventory>,
     ) -> Vec<InventoryCounts> {
         let mut inventories = facets
             .iter()
@@ -2161,7 +2233,7 @@ impl LexicalVaultIndex {
                     .map(|term| {
                         term_inventories
                             .get(term)
-                            .map_or(0, |counts| counts.occurrences)
+                            .map_or(0, |inventory| inventory.counts.occurrences)
                     })
                     .fold(0_u64, u64::saturating_add),
             })
@@ -2366,7 +2438,9 @@ impl LexicalVaultIndex {
         let ranked_passages = self.rank_passages(&scores);
         let total_occurrences = term_inventories
             .values()
-            .fold(0_u64, |sum, counts| sum.saturating_add(counts.occurrences))
+            .fold(0_u64, |sum, inventory| {
+                sum.saturating_add(inventory.counts.occurrences)
+            })
             .saturating_add(phrases.iter().fold(0_u64, |sum, entry| {
                 sum.saturating_add(entry.counts.occurrences)
             }));
@@ -2431,7 +2505,32 @@ fn inventory_json(request: &SearchRequest, results: &SearchResults) -> JsonValue
     let terms = results
         .term_inventories
         .iter()
-        .map(|(term, counts)| labeled_inventory_json("term", term, *counts))
+        .map(|(term, inventory)| {
+            let mut object = JsonMap::new();
+            object.insert("term".to_owned(), JsonValue::String(term.clone()));
+            object.insert(
+                "documents".to_owned(),
+                count_json(inventory.counts.documents),
+            );
+            object.insert("passages".to_owned(), count_json(inventory.counts.passages));
+            object.insert(
+                "occurrences".to_owned(),
+                count_json(inventory.counts.occurrences),
+            );
+            object.insert(
+                "sources".to_owned(),
+                JsonValue::Array(
+                    inventory
+                        .sources
+                        .iter()
+                        .map(|source| {
+                            json!({"path": source.path.as_str(), "occurrences": source.occurrences})
+                        })
+                        .collect(),
+                ),
+            );
+            JsonValue::Object(object)
+        })
         .collect::<Vec<_>>();
     inventory.insert("terms".to_owned(), JsonValue::Array(terms));
     let phrases = results
@@ -3040,11 +3139,11 @@ mod tests {
         assert_eq!(
             at(&response, "/inventory/terms"),
             &json!([
-                {"term":"alpha","documents":2,"passages":2,"occurrences":3},
-                {"term":"beta","documents":1,"passages":1,"occurrences":1},
-                {"term":"gamma","documents":1,"passages":1,"occurrences":1}
+                {"term":"alpha","documents":2,"passages":2,"occurrences":3,"sources":[{"path":"one.md","occurrences":2},{"path":"two.md","occurrences":1}]},
+                {"term":"beta","documents":1,"passages":1,"occurrences":1,"sources":[{"path":"one.md","occurrences":1}]},
+                {"term":"gamma","documents":1,"passages":1,"occurrences":1,"sources":[{"path":"two.md","occurrences":1}]}
             ]),
-            "term 집계는 term 문자열 순서입니다"
+            "term 집계는 term 문자열 순서이고 문서 출처를 포함합니다"
         );
         assert_eq!(
             at(&response, "/inventory/facets"),
@@ -3286,6 +3385,23 @@ mod tests {
             index.total_documents(),
             1,
             "본문 상한 거절도 색인을 바꾸지 않습니다"
+        );
+    }
+
+    #[test]
+    fn script_profile_reports_presence_by_script() {
+        let profile = |text: &str| -> JsonValue { parse_wire(&script_profile_json(text)) };
+        assert_eq!(
+            profile("Alpha 한글 漢字"),
+            json!({"latin":true,"hangul":true,"han":true,"other":false})
+        );
+        assert_eq!(
+            profile("12345 !!!"),
+            json!({"latin":false,"hangul":false,"han":false,"other":false})
+        );
+        assert_eq!(
+            profile("こんにちは"),
+            json!({"latin":false,"hangul":false,"han":false,"other":true})
         );
     }
 

@@ -143,13 +143,22 @@ describe('밀도 비교와 관측 범위의 정직성', () => {
         const value = { source: { discoveryCandidates: discovered.map((path) => ({ path })) }, result: { readLiteralDiscoveryPage: literal.readPage, dossier: { literalInventory: literal.inventory, evidence, matchInventory: [{ query: 'zephyr', totalDocuments: expected.documents, totalOccurrences: expected.occurrences }] } } };
         await consume?.(value); return value;
       },
+      measureDossier: async () => ({}),
     }, [item], lexicalOracle, scoreInformation, mandatoryGate);
   }
 
   it('필수 조건을 잃은 기준선보다 높다는 이유만으로 밀도 개선을 인증하지 않는다', async () => {
     const report = await evaluate();
     expect(report.status).toBe('passed');
-    expect(report.rows[0]).toMatchObject({ found: 1, missing: 0, densityImproved: null, cappedRecall: null, baseline: { found: 0, missing: 1, passed: false } });
+    expect(report.rows[0]).toMatchObject({ found: 1, missing: 0, deliveryPassed: true, cappedRecall: null, baseline: { found: 0, missing: 1, passed: false } });
+    expect('densityImproved' in report.rows[0]).toBe(false);
+  });
+
+  it('사례 deliveryBudget을 넘으면 전달 게이트가 실패한다', () => {
+    const row = scoreInformation({ ...testCase, deliveryBudget: { maxDeliveredBytes: 0 } }, [passage], documents);
+    expect(row.passed).toBe(true);
+    expect(row.deliveryPassed).toBe(false);
+    expect(mandatoryGate([{ ...row, passed: true }])).toBe(false);
   });
 
   it('최종 필수 정보가 있어도 관측한 discovery 누락을 none으로 숨기지 않는다', async () => {

@@ -51,10 +51,13 @@ Release 노트는 직전 태그부터 현재 태그의 실제 이력을 사용�
 | 계약 검사 | `npm run test:contracts` (`check:i18n` → 오프라인 `chat:quality-eval`) |
 | 제품 여정 | `npm run test:e2e` |
 | 합성 검색 품질 | `npm run quality:loop` |
+| 실제 볼트 gold 품질 | `npm run quality:loop:vault -- --vault <이름> --obsidian-cli <경로> --gold-file <gitignored 절대경로>` |
+| 볼트 gold 준비 | `npm run gold:prepare -- --vault <이름> --input <로컬 markdown> --output <gitignored JSON>` |
+| 실모델 3회 승인 | `npm run quality:live -- --settings <gitignored 로컬 설정>` |
 | 검색·벤치 평가 | `npm run search:eval`, `npm run search:bench` |
 | 검색 성능 게이트 | `npm run core:perf-gate` |
 | Rust 검사 | `npm run rust:check` (fmt·clippy·tests, frozen) |
-| 전체 릴리스 게이트 | `npm run security:full` (lint·typecheck·test·core:perf-gate·rust:security) |
+| 전체 릴리스 게이트 | `npm run security:full` (lint·typecheck·test·quality:loop·core:perf-gate·rust:security) |
 | 변경 범위 검사 | `npm run quality:local -- --base <커밋>` |
 | 릴리스 검사 | `npm run release:check` |
 | 볼트 유출 검사 | `npm run vault:leak-check` |
@@ -68,7 +71,7 @@ Release 노트는 직전 태그부터 현재 태그의 실제 이력을 사용�
 - `npm run build`는 WASM·worker 생성과 esbuild 번들만 수행합니다. 검색 품질 테스트는 빌드가 아니라 테스트 단계에서 실행합니다.
 - `security:full`의 Rust 경로에는 toolchain 준비·비-frozen 명령·외부 보안 검사(`cargo-deny`·`cargo-audit`·`cargo-geiger`·`cargo-vet`, `npm audit`)가 포함되므로 frozen 로컬 검사와 같은 명령으로 취급하지 않습니다. 권한·도구 설치·네트워크 전제 없이 자동 실행하거나 통과로 기록하지 않습니다.
 
-`quality:local`은 HEAD 대비 스테이징·작업 파일·새 파일을 기준으로 필요한 검사를 고릅니다. CI는 `--base`로 실제 비교 커밋을 전달합니다. TS·product 변경은 lint → typecheck → `test:unit`을, 스크립트 변경은 `test:scripts`를, 채팅·검색 UI·설정·i18n·CSS 변경은 `test:contracts`와 UI 프리뷰 안내를, Rust/WASM 변경은 TS·Rust 검사를 선택합니다. 문서·메타데이터만 바뀌면 review·볼트 유출·diff를 확인하고 변경 없는 Rust·성능·온라인 보안 검사를 강제하지 않습니다.
+`quality:local`은 HEAD 대비 스테이징·작업 파일·새 파일을 기준으로 필요한 검사를 고릅니다. CI는 `--base`로 실제 비교 커밋을 전달합니다. TS·product 변경은 lint → typecheck → `test:unit`을, 스크립트 변경은 `test:scripts`를, 채팅·검색 UI·설정·i18n·CSS 변경은 `test:contracts`와 UI 프리뷰 안내를, 검색·에이전트·색인 코어·평가 스크립트 변경은 `quality:loop`를, Rust/WASM 변경은 TS·Rust 검사를 선택합니다. 문서·메타데이터만 바뀌면 review·볼트 유출·diff를 확인하고 변경 없는 Rust·성능·온라인 보안 검사를 강제하지 않습니다.
 
 UI/DOM/CSS/카피 배치·상태·모션·접근성 변경은 구조 테스트와 review 외에 `npm run preview:verify`로 헤드리스 Chrome 고정 뷰포트 스크린샷과 DOM 계약을 확인합니다. 정상·빈 상태·접기/펼치기·오류·disabled·진행·좁은 폭·테마·focus·계산된 텍스트 대비·200% 확대·동작 줄이기를 포함합니다. 시나리오 정본은 `scripts/obsidian-preview/scenarios.mjs`이며 `--only`·`--list`로 반복 검수를 좁힙니다. 결과 PNG는 Git 제외 `.local/cache/preview/screens/obsidian-preview/`에 남습니다. 제품 코드 변경 뒤 `preview:build`로 갱신합니다. 기본 테마를 수제 CSS로 대체하지 않으며 네이티브 앱의 마우스·타이핑 자동화는 금지합니다. 촬영 불가는 미완료로 명시합니다.
 
@@ -94,7 +97,9 @@ UI/DOM/CSS/카피 배치·상태·모션·접근성 변경은 구조 테스트�
 
 볼트 유출 검사는 단위 테스트와 별도로 격리하되 `npm test`와 `quality:local`에 항상 포함합니다. 볼트가 없으면 생략하고 내용 없이 파일 위치만 출력합니다. 추적 파일과 미스테이징 새 파일을 검사하며 `src/i18n.ts`의 사용자 정본 문구는 위반으로 간주하지 않습니다. 이미 공개된 법적 고지와 볼트 자료가 겹쳐 생기는 오탐은 고정 등록한 `THIRD_PARTY_NOTICES.md`의 Git HEAD 기준선에 한해 구분합니다. 검사 통과는 실제 답변 품질의 증거가 아닙니다.
 
-평가 하네스(`quality:loop`, `search:eval`, `chat:quality-eval`, `test:e2e:vault`)의 오프라인·합성 결과는 계약 검증이며 실제 모델 답변 품질·전수 recall·외부 장애 무발생의 증거가 아닙니다. 실제 앱·볼트·모델 검증은 실행 중인 Obsidian, 색인이 준비된 대상 볼트, 사용자가 선택한 제공자 인증·모델이 필요하며, 미완료·차단 사유를 기록합니다. `test:e2e:vault`는 자기 문서 회수 집계일 뿐 gold label 기반 정확도 증거가 아닙니다.
+평가 계약은 세 층으로 분리합니다. ① `quality:loop`는 모델·네트워크 없는 합성 제품 runtime에서 어휘 계약(필수 근거·전수 색인 oracle/fuzz·색인 수명주기·질의 확장 stub·답변 계약·열거·dossier 지연)을 검증하는 필수 오프라인 게이트입니다. 전달 품질은 정보성 `density`와 별개로 사례별 문맥 오버헤드·중복·noise·전달 바이트 예산으로 게이트하며, 의미 왜곡(조건·부정·상충 표현)은 결정적 validator 레버가 없으므로 모델 rubric에서 평가합니다. ② `quality:loop:vault`는 실행 중인 Obsidian에서 실제 볼트 lexical 경로와 현재 원문 검증을 확인하는 수동 계층입니다. `--gold-file`은 Git 제외·절대경로만 받으며 내용은 앱 안에서 digest·볼트 이름·schema를 확인한 뒤 메모리로 올리고 보고서에는 집계만 남깁니다. ③ `quality:live`는 공개 합성 fixture를 선택 제공자·모델·동일 설정으로 연속 3회 실행해 근거 누락·조건/부정 왜곡·검증되지 않은 인용·무답 불이행·금지 주장 rubric을 남기는 모델별 릴리스 증거입니다. 오프라인 `security:full`·`release:check`와 합치지 않고 실행하지 않은 모델을 검증됨으로 표시하지 않습니다.
+
+`search:eval`과 `test:e2e:vault`의 집계는 같은 경로의 회귀·진단이며 실제 답변 품질·전수 recall·외부 장애 무발생의 증거가 아닙니다. 포화 진단(`saturation`)은 통과를 품질 증거로 재사용하지 않기 위한 표시입니다. 실제 앱·볼트·모델 검증은 실행 중인 Obsidian, 색인이 준비된 대상 볼트, 사용자가 선택한 제공자 인증·모델이 필요하며, 미완료·차단 사유를 기록합니다.
 
 ## README·문구 검사
 

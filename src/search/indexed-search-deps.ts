@@ -3,7 +3,7 @@ import type {
   IndexedEvidenceCandidate,
   IndexedEvidenceInventory,
 } from '../agent/indexed-vault-review';
-import type { QueryExpansionMap } from '../agent/query-expansion';
+import type { QueryExpansionMap, QueryExpansionScope } from '../agent/query-expansion';
 import type { LexicalIndexService } from '../core/lexical-index-service';
 import type { RustIndexedEvidenceFilters, RustIndexedSearchFacet } from '../core/rust-core';
 import type { SuperpowerInsideSettings } from '../settings';
@@ -20,6 +20,7 @@ export interface IndexedSearchDepsHost {
   getCurrentSettings?: () => Pick<SuperpowerInsideSettings, 'rag' | 'chat'>;
   expandQuery?: (
     facets: readonly RustIndexedSearchFacet[],
+    scope?: QueryExpansionScope,
   ) => Promise<QueryExpansionMap | null>;
 }
 

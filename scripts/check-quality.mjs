@@ -51,6 +51,11 @@ export function qualityPlan(
       file,
     ),
   );
+  const quality = changed.some((file) =>
+    /^(src\/(agent|search)\/.*\.(ts|tsx)$|src\/core\/.*\.ts$|main\.ts$|scripts\/search-eval\/.*\.(mjs|ts)$|scripts\/prepare-vault-gold\.mjs$)/.test(
+      file,
+    ),
+  );
   const ui = changed.some((file) =>
     /^(styles\.css$|src\/(chat|search)\/.*\.(ts|tsx|css)$|src\/settings(\.ts|-[^/]+\.ts)$|src\/(provider-picker-modal|settings-overview|settings-mcp-modal|settings-exclude-popover|settings-storage|storage\/retired-artifacts-settings|llm\/provider-quota-display|llm\/chatgpt-login-ui|llm\/gemini-login-ui|core\/settings-display|core\/indexing-progress-view)\.ts$|main\.ts$|design\.md$|scripts\/obsidian-preview(\.mjs|\/)|scripts\/preview-verify(\.test)?\.mjs$)/.test(
       file,
@@ -61,6 +66,7 @@ export function qualityPlan(
     tests,
     scriptsTest,
     contracts,
+    quality,
     ui,
     rust,
     review: files.length > 0,
@@ -139,11 +145,12 @@ function run() {
   if (plan.tests) commands.push(['npm', ['run', 'test:unit']]);
   if (plan.scriptsTest) commands.push(['npm', ['run', 'test:scripts']]);
   if (plan.contracts) commands.push(['npm', ['run', 'test:contracts']]);
+  if (plan.quality) commands.push(['npm', ['run', 'quality:loop']]);
   if (plan.rust) commands.push(['npm', ['run', 'rust:check']]);
   if (plan.review) commands.push(['npm', ['run', 'review']]);
   commands.push(['npm', ['run', 'vault:leak-check']]);
   commands.push(['git', ['diff', '--check']], ['git', ['diff', '--cached', '--check']]);
-  if (!plan.tests && !plan.scriptsTest && !plan.contracts && !plan.rust)
+  if (!plan.tests && !plan.scriptsTest && !plan.contracts && !plan.quality && !plan.rust)
     console.log('문서·메타데이터 변경: 코드·Rust·모델 검사를 생략합니다.');
   if (plan.security)
     console.log('의존성·보안 변경: CI 또는 릴리스 전에 `npm run security:full`을 실행합니다.');

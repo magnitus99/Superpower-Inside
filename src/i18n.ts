@@ -2432,7 +2432,7 @@ const ko: I18nKeys = {
   llmQueryExpansionSystem:
     '당신은 볼트 검색 질의 확장기입니다. 사용자 질문과 검색 facet을 보고 원문 언어·동의어·관련어 검색어를 제안하세요. 볼트 내용은 주어지지 않았으므로 근거·인용·답을 만들지 마세요. 도구를 호출하지 말고 JSON만 반환하세요.',
   llmQueryExpansionUser:
-    '질문: {question}\n검색 facet: {facets}\n각 facet id마다 원문 자료에 나타날 가능성이 높은 번역어·동의어·관련어를 최대 8개 제안하세요. 출력 형식: {"facets":[{"id":"...","terms":["..."]}]}',
+    '질문: {question}\n검색 facet: {facets}\n언어 힌트: {languageHints}\n문자권별 범위 문서 수: {documentCounts}\n각 facet id마다 원문 자료에 나타날 가능성이 높은 번역어·동의어·관련어를 최대 8개 제안하세요. 출력 형식: {"facets":[{"id":"...","terms":["..."]}]}',
   llmIndexedReviewAnswer: [
     'sameQuoteAs는 동일 인용문을 이미 제공한 sourceId입니다. 같은 텍스트라도 경로·행·facet은 각 행 자체의 주소를 쓰세요. 각 covers 항목에 대해 paragraphContract.allowedSourcesByFacet의 해당 배열에서 실제 주장을 지지하는 ID를 반드시 sources에 넣으세요.',
     '이 호출은 toolChoice:none입니다. 재검색하거나 도구를 사용하지 말고 제공된 검증 근거만으로 현재 질문에 답하세요.',
@@ -3882,7 +3882,7 @@ const en: I18nKeys = {
   llmQueryExpansionSystem:
     'You expand search queries for a vault search engine. Given the user question and search facets, propose source-language translations, synonyms, and related search terms. No vault content is provided; do not invent facts, citations, or answers. Do not call tools; return JSON only.',
   llmQueryExpansionUser:
-    'Question: {question}\nSearch facets: {facets}\nFor each facet id, suggest up to 8 terms likely to appear in source material: translations, synonyms, related terms. Output format: {"facets":[{"id":"...","terms":["..."]}]}',
+    'Question: {question}\nSearch facets: {facets}\nLanguage hints: {languageHints}\nScoped document counts by script: {documentCounts}\nFor each facet id, suggest up to 8 terms likely to appear in source material: translations, synonyms, related terms. Output format: {"facets":[{"id":"...","terms":["..."]}]}',
   llmIndexedReviewAnswer: [
     'sameQuoteAs references identical quote text already supplied at another sourceId. Retain each row’s own path, lines and facet membership. For EACH facet in covers include a source ID from its paragraphContract.allowedSourcesByFacet list that actually supports this claim.',
     'This call uses toolChoice:none. Do not search again or use tools; answer the current question using only the supplied verified evidence.',

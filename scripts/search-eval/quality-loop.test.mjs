@@ -39,20 +39,26 @@ import { createContext, runInContext, runInNewContext } from 'node:vm';
 
 describe('제품 runtime 경계와 비노출', () => {
   it('실제 제품 collect/current/review를 실행하며 semantic 합격으로 승격하지 않는다', async () => {
-    const report = await runSyntheticQuality();
+    const report = await runSyntheticQuality({ fuzz: { cases: 2 }, latency: { warmup: 0, samples: 2 } });
+    expect(report.schemaVersion).toBe(2);
     expect(report.status).toBe('passed');
-    expect(report.rows[0]).toMatchObject({ found: 6, missing: 0, current: true, aggregationPass: true, discoveryMissing: 0 });
+    expect(report.rows[0]).toMatchObject({ found: 6, missing: 0, current: true, aggregationPass: true, discoveryMissing: 0, deliveryPassed: true });
     expect(report.rows).toHaveLength(qualityFixture.cases.length);
     qualityFixture.cases.forEach((item, index) => {
       expect(report.rows[index]).toMatchObject({
+        category: item.category,
         required: new Set(item.information.map((info) => info.id)).size,
         found: new Set(item.information.map((info) => info.id)).size,
-        missing: 0, passed: true, current: true, aggregationPass: true, discoveryMissing: 0,
+        missing: 0, passed: true, deliveryPassed: true, current: true, aggregationPass: true, discoveryMissing: 0,
         noAnswerPass: item.expectNoAnswer ? true : null,
       });
     });
     expect(report.semantic).toBe('unverified-offline-lexical-only');
-    expect(report.ledger).toMatchObject({ provider: 0, embedding: 0, network: 0, releases: qualityFixture.cases.length });
+    expect(report.ledger).toMatchObject({ provider: 0, embedding: 0, network: 0 });
+    expect(report.ledger.releases).toBeGreaterThan(0);
+    expect(Object.keys(report.suites).sort()).toEqual(['answer', 'enumeration', 'expansion', 'fuzz', 'latency', 'lifecycle']);
+    for (const suite of Object.values(report.suites)) expect(suite.passed).toBe(true);
+    expect(report.suites.latency).toMatchObject({ boundary: 'search-request-to-dossier', budgetMs: 1000, passed: true });
     expect(publicReport(report)).toEqual(report);
   });
   it('내부에서 흡수한 embedding sentinel도 최종 시도 원장으로 실패한다', async () => {
@@ -155,6 +161,7 @@ it('vault CLI VM 성공 경로도 원문·질의·경로·인용 대신 고정 �
   const runtime = {
     createEngineOnlyVaultHost: () => ({}),
     readOracleDocuments: async () => currentDocuments,
+    measureDossier: async () => ({}),
     runProductCase: async (_host, _case, _ledger, _signal, consume) => {
       const value = { source: { discoveryCandidates: expected.rows.map((row) => ({ path: row.path })) }, result: { readLiteralDiscoveryPage: literal.readPage, dossier: {
         literalInventory: literal.inventory,
@@ -240,6 +247,7 @@ const noAnswerCase = { question: 'independent-absent', terms: ['independent-abse
 const emptyVaultRuntime = {
   createEngineOnlyVaultHost: () => ({}),
   readOracleDocuments: async () => [],
+  measureDossier: async () => ({}),
   runProductCase: async (_host, testCase, _ledger, _signal, consume) => {
     const literal = literalProtocolFixture([], testCase.terms);
     const value = { source: {}, result: { readLiteralDiscoveryPage: literal.readPage, dossier: {
@@ -380,9 +388,10 @@ describe('vault 독립 no-answer와 gold shape', () => {
     };
     const { outputs, releases } = await runVaultVm('module.exports=globalThis.__qualityRuntime', cases, runtime);
     expect(outputs[0]).toMatchObject({ status: 'passed', rows: [{
-      noAnswerPass: true, deliveredBytes: 0, oraclePassages: 2, oracleOccurrences: 3, densityImproved: null,
+      noAnswerPass: true, deliveredBytes: 0, oraclePassages: 2, oracleOccurrences: 3, deliveryPassed: true,
       baseline: { noise: 2, passed: false, deliveredBytes: 9 },
     }] });
+    expect('densityImproved' in outputs[0].rows[0]).toBe(false);
     expect(validateVaultResult(outputs[0], 1)).toEqual(outputs[0]);
     expect(releases).toBe(1);
   });

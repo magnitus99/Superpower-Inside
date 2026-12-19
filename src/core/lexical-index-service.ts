@@ -4,10 +4,12 @@ import {
   type GeneratedArtifactBinding,
 } from '../storage/generated-artifacts';
 import {
+  scriptProfileRust,
   tokenizerVersionRust,
   type RustLexicalFileMetadata,
   type RustLexicalSearchRequest,
   type RustLexicalSearchResponse,
+  type RustScriptProfile,
 } from './rust-core';
 import {
   canUseLexicalWorker,
@@ -60,6 +62,7 @@ export interface LexicalFileRecord {
   tags: string[];
   aliases: string[];
   updatedAt: number;
+  scripts?: RustScriptProfile;
 }
 
 export type LexicalIndexState = 'idle' | 'loading' | 'building' | 'ready' | 'failed';
@@ -755,6 +758,7 @@ export class LexicalIndexService {
     previous: LexicalFileRecord | undefined,
   ): RecordResult {
     const now = Date.now();
+    const scripts = read ? (scriptProfileRust(read.text) ?? undefined) : undefined;
     const base: LexicalFileRecord = {
       path: candidate.path,
       mtime: candidate.mtime,
@@ -766,6 +770,7 @@ export class LexicalIndexService {
       tags: [...candidate.tags],
       aliases: [...candidate.aliases],
       updatedAt: now,
+      ...(scripts ? { scripts } : {}),
     };
     if (!read) {
       return {
@@ -875,6 +880,7 @@ function errorMessage(error: unknown, fallback: string): string {
 
 function sameMetadata(record: LexicalFileRecord, candidate: LexicalIndexCandidate): boolean {
   if (
+    record.scripts === undefined ||
     record.title !== candidate.title ||
     record.headings.length !== candidate.headings.length ||
     record.tags.length !== candidate.tags.length ||

@@ -8,7 +8,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createSyntheticCorpus, SEARCH_EVAL_SCALES } from './corpus.mjs';
-import { benchmarkGate, latencySummary, summarizeSearchEvaluation } from './metrics.mjs';
+import { benchmarkGate, latencySummary, saturationDiagnostic, summarizeSearchEvaluation } from './metrics.mjs';
 import { createSearchAdapter, SEARCH_EVAL_SCOPE } from './adapters.mjs';
 
 const args = process.argv.slice(2);
@@ -22,7 +22,6 @@ async function main() {
   const adapterName = option('--adapter') ?? 'baseline';
   const k = Number(option('--k') ?? 8);
   const repeat = Number(option('--repeat') ?? 3);
-  const minScore = Number(option('--min-score') ?? 0);
   const queriesPerCategory = option('--queries-per-category')
     ? Number(option('--queries-per-category'))
     : undefined;
@@ -60,7 +59,7 @@ async function main() {
   }
   const memoryAfterWarm = process.memoryUsage().rss;
 
-  const metrics = summarizeSearchEvaluation(queries, resultsByQueryId, { k, minScore });
+  const metrics = summarizeSearchEvaluation(queries, resultsByQueryId, { k });
   const storageBeforeUpdate = adapter.stats();
   const update = flag('--skip-update') ? { supported: false, reason: 'skipped' } : await runUpdateScenario(adapter, corpus);
   const storageAfterUpdate = adapter.stats();
@@ -77,14 +76,15 @@ async function main() {
       seed: corpus.seed,
       queriesPerCategory: corpus.queriesPerCategory,
       documentCount: corpus.stats.documentCount,
-      chunkCount: corpus.stats.chunkCount,
+      passageCount: corpus.stats.passageCount,
       bodyBytes: corpus.stats.bodyBytes,
       queryCount: corpus.stats.queryCount,
       evaluatedQueryCount: queries.length,
       categoryCounts: corpus.stats.categoryCounts,
     },
-    config: { k, repeat, minScore, queryForm },
+    config: { k, repeat, queryForm },
     metrics: { overall: metrics.overall, byCategory: metrics.byCategory },
+    saturation: saturationDiagnostic(metrics),
     latency: { coldBuildMs, warm: latencySummary(warmSamplesMs) },
     memory: {
       rssBeforeBytes: memoryBefore,
@@ -154,22 +154,22 @@ async function runUpdateScenario(adapter, corpus) {
   const removedPath = removeTarget.goldPaths[0];
   const changedDocument = corpus.documents.find((document) => document.path === changedPath);
   const removedDocument = corpus.documents.find((document) => document.path === removedPath);
-  const goldChunkIndex = changedDocument?.goldChunkIndexes[0] ?? 0;
+  const goldPassageIndex = changedDocument?.goldPassageIndexes[0] ?? 0;
   const marker = `marker-${corpus.split}-refresh`;
   const additionMarker = `marker-${corpus.split}-addition`;
   const changed = {
     ...changedDocument,
-    chunks: changedDocument.chunks.map((chunk) =>
-      chunk.index === goldChunkIndex ? { ...chunk, text: `${marker} 갱신된 구절 본문` } : chunk,
+    passages: changedDocument.passages.map((passage) =>
+      passage.index === goldPassageIndex ? { ...passage, text: `${marker} 갱신된 구절 본문` } : passage,
     ),
   };
   const added = {
     path: `update-${corpus.split}/added.md`,
     title: `update ${corpus.split} added`,
     text: `${additionMarker} 추가된 구절 본문\n`,
-    chunks: [{ index: 0, startLine: 1, endLine: 1, text: `${additionMarker} 추가된 구절 본문` }],
-    goldChunkIndexes: [0],
-    forbiddenChunkIndexes: [],
+    passages: [{ index: 0, startLine: 1, endLine: 1, text: `${additionMarker} 추가된 구절 본문` }],
+    goldPassageIndexes: [0],
+    forbiddenPassageIndexes: [],
     bytes: Buffer.byteLength(`${additionMarker} 추가된 구절 본문\n`, 'utf8'),
   };
   const startedAt = performance.now();
@@ -178,7 +178,7 @@ async function runUpdateScenario(adapter, corpus) {
   const changedHits = await adapter.query(marker, 5);
   const addedHits = await adapter.query(additionMarker, 5);
   const removedHits = await adapter.query(removeTarget.text, 5);
-  const changedChunk = changed.chunks.find((chunk) => chunk.index === goldChunkIndex);
+  const changedPassage = changed.passages.find((passage) => passage.index === goldPassageIndex);
   return {
     supported: true,
     changedSources: counts?.changedSources ?? null,
@@ -187,8 +187,8 @@ async function runUpdateScenario(adapter, corpus) {
     changedRetrievable: changedHits.some(
       (hit) =>
         hit.path === changedPath &&
-        hit.startLine <= changedChunk.endLine &&
-        changedChunk.startLine <= hit.endLine,
+        hit.startLine <= changedPassage.endLine &&
+        changedPassage.startLine <= hit.endLine,
     ),
     addedRetrievable: addedHits.some((hit) => hit.path === added.path),
     removedAbsent: removedHits.every((hit) => hit.path !== removedPath),

@@ -1,17 +1,14 @@
 // 합성 검색 평가 지표. 입력은 어댑터와 무관한 {path, startLine, endLine, score} 결과만 받는다.
 // 골드는 문서(path)·구절(line range 겹침)·상충/복수 문서(모두 상위 k) 3단으로 채점한다.
 
-// 직접 호출은 기존처럼 score를 거르지 않고, 요약의 cutoff는 순위 지표에만 적용한다.
-export function evaluateQuery(query, results, k = 8, minScore) {
-  const scoredResults = minScore === undefined
-    ? results
-    : results.filter((result) => (result.score ?? 1) >= minScore);
-  const ranked = rankResults(scoredResults, k);
+// 점수 필터 없이 반환 전체에서 순위·구절·금지 문서를 평가한다.
+export function evaluateQuery(query, results, k = 8) {
+  const ranked = rankResults(results, k);
   const paths = ranked.map((result) => result.path);
   const goldPaths = query.goldPaths ?? [];
   const foundGold = goldPaths.filter((path) => paths.includes(path));
   const firstRank = paths.findIndex((path) => goldPaths.includes(path));
-  const passages = scoredResults.slice(0, k);
+  const passages = results.slice(0, k);
   const passageHits = (query.goldPassages ?? []).filter((passage) =>
     passages.some((result) => result.path === passage.path && overlapsPassage(result, passage)),
   );
@@ -49,22 +46,38 @@ export function evaluateQuery(query, results, k = 8, minScore) {
 // 기존 소형 어댑터 회귀의 평균 하한을 CLI에도 적용하되 필수 사례 실패는 따로 막습니다.
 export function benchmarkGate(summary, update, stable) {
   const overall = summary.overall;
+  const rows = summary.rows ?? [];
   return stable && overall.documentRecall >= 0.85 && overall.mrr >= 0.8 &&
     overall.ndcg10 >= 0.7 && overall.passageHitRatio >= 0.5 &&
-    summary.rows.every((row) => row.documentRecall !== 0 && row.passageAllHit !== false && row.noAnswerPass !== false &&
+    rows.every((row) => row.documentRecall !== 0 && row.passageAllHit !== false && row.noAnswerPass !== false &&
       row.multiGoldCovered !== false && row.conflictPairCovered !== false && !row.hardExclusionLeakage) &&
+    (!summary.byCategory?.['no-answer'] || summary.byCategory['no-answer'].noAnswerAccuracy === 1) &&
+    (!summary.byCategory?.['conflict-pair'] || summary.byCategory['conflict-pair'].conflictPairCoverage === 1) &&
     (!update.supported || (update.changedRetrievable && update.addedRetrievable && update.removedAbsent));
+}
+
+export function saturationDiagnostic(summary) {
+  const categories = {};
+  for (const [category, metrics] of Object.entries(summary.byCategory ?? {})) {
+    const recall = metrics.documentRecall;
+    const mrr = metrics.mrr;
+    categories[category] = {
+      recall,
+      mrr,
+      saturated: recall !== null && recall >= 0.999 && mrr !== null && mrr >= 0.95,
+    };
+  }
+  const saturatedCategories = Object.entries(categories).filter(([, value]) => value.saturated).map(([key]) => key);
+  return { saturated: saturatedCategories.length > 0, saturatedCategories, categories };
 }
 
 export function summarizeSearchEvaluation(queries, resultsByQueryId, options = {}) {
   const k = options.k ?? 8;
-  const minScore = options.minScore ?? 0;
   const rows = queries.map((query) =>
     evaluateQuery(
       query,
       resultsByQueryId.get(query.id) ?? [],
       k,
-      minScore,
     ),
   );
   const byCategory = {};
@@ -74,7 +87,7 @@ export function summarizeSearchEvaluation(queries, resultsByQueryId, options = {
   }
   const categories = {};
   for (const [category, bucket] of Object.entries(byCategory)) categories[category] = aggregateRows(bucket);
-  return { k, minScore, queryCount: rows.length, overall: aggregateRows(rows), byCategory: categories, rows };
+  return { k, queryCount: rows.length, overall: aggregateRows(rows), byCategory: categories, rows };
 }
 
 export function aggregateRows(rows) {

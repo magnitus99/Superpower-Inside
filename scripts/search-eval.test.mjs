@@ -18,7 +18,7 @@ describe('합성 검색 평가 코퍼스', () => {
     expect(JSON.stringify(otherSeed)).not.toBe(JSON.stringify(first));
     // 문서 수는 스케일 계약이고, 청크·본문량은 생성기 집계에 남는다.
     expect(first.stats.documentCount).toBe(240);
-    expect(first.stats.chunkCount).toBeGreaterThan(200);
+    expect(first.stats.passageCount).toBeGreaterThan(200);
     expect(first.stats.bodyBytes).toBeGreaterThan(10_000);
   });
 
@@ -79,7 +79,7 @@ describe('합성 검색 평가 코퍼스', () => {
     for (const query of corpus.queries.filter((item) => item.category === 'field-title')) {
       const document = byPath.get(query.goldPaths[0]);
       const titleToken = document.path.split('/').at(-1).replace(/\.md$/, '');
-      expect(document.chunks.every((chunk) => !chunk.text.includes(titleToken))).toBe(true);
+      expect(document.passages.every((passage) => !passage.text.includes(titleToken))).toBe(true);
     }
     for (const query of corpus.queries.filter((item) => item.category === 'field-path')) {
       const document = byPath.get(query.goldPaths[0]);
@@ -191,12 +191,6 @@ describe('검색 평가 지표', () => {
 });
 
 describe('평가 원장 회귀', () => {
-  const lowScores = [
-    ['minScore 미달', 0.5],
-    ['zero', 0],
-    ['negative', -1],
-    ['NaN', Number.NaN],
-  ];
   const goldQuery = {
     id: 'hard-exclusion', category: 'synthetic', goldPaths: ['a'],
     goldPassages: [{ path: 'a', startLine: 9, endLine: 9 }], hardExcludedPaths: ['x'],
@@ -204,82 +198,53 @@ describe('평가 원장 회귀', () => {
   const goldResult = { path: 'a', startLine: 9, endLine: 9, score: 2 };
   const noUpdate = { supported: false };
 
-  it.each(lowScores)('%s 제외 결과는 minScore 미달·rank > k여도 게이트를 실패시킨다', (_label, score) => {
-    const options = { k: 1, minScore: 1 };
-    const allowed = summarizeSearchEvaluation([goldQuery], new Map([
-      [goldQuery.id, [goldResult, { path: 'allowed-low', score }]],
-    ]), options);
-    const leaked = summarizeSearchEvaluation([goldQuery], new Map([
-      [goldQuery.id, [goldResult, { path: 'x', score }]],
-    ]), options);
-    expect(allowed.rows[0].hardExclusionLeakage).toBe(false);
-    expect(benchmarkGate(allowed, noUpdate, true)).toBe(true);
-    expect(leaked.overall).toEqual(allowed.overall);
-    expect(leaked.rows[0]).toEqual({ ...allowed.rows[0], hardExclusionLeakage: true });
-    expect(benchmarkGate(leaked, noUpdate, true)).toBe(false);
-  });
+  it.each([0.5, 0, -1, Number.NaN])(
+    '점수 %s와 무관하게 hard 제외 누출은 게이트를 실패시킨다',
+    (score) => {
+      const raw = [goldResult, { path: 'x', startLine: 1, endLine: 1, score }];
+      const row = evaluateQuery(goldQuery, raw, 1);
+      expect(row.resultCount).toBe(1);
+      expect(row.hardExclusionLeakage).toBe(true);
+      const summary = summarizeSearchEvaluation([goldQuery], new Map([[goldQuery.id, raw]]), { k: 1 });
+      expect(summary.rows[0].hardExclusionLeakage).toBe(true);
+      expect(benchmarkGate(summary, noUpdate, true)).toBe(false);
+    },
+  );
 
-  it.each(lowScores)('%s 제외 결과는 cutoff 후 no-answer 성공으로 숨길 수 없다', (_label, score) => {
+  it('no-answer 반환에 hard 제외 문서가 있으면 무답으로 인정하지 않는다', () => {
     const noAnswer = { id: 'empty', category: 'no-answer', goldPaths: [], expectNoAnswer: true, hardExcludedPaths: ['x'] };
     const summary = summarizeSearchEvaluation([goldQuery, noAnswer], new Map([
-      [goldQuery.id, [goldResult]], [noAnswer.id, [{ path: 'x', score }]],
-    ]), { k: 1, minScore: 1 });
-    expect(summary.rows[1].resultCount).toBe(0);
-    expect(summary.rows[1].noAnswerPass).toBe(true);
-    expect(summary.overall.noAnswerAccuracy).toBe(1);
+      [goldQuery.id, [goldResult]], [noAnswer.id, [{ path: 'x', score: 0.5 }]],
+    ]), { k: 1 });
+    expect(summary.rows[1].resultCount).toBe(1);
+    expect(summary.rows[1].noAnswerPass).toBe(false);
     expect(summary.rows[1].hardExclusionLeakage).toBe(true);
     expect(benchmarkGate(summary, noUpdate, true)).toBe(false);
   });
 
-  it('summary 기본 cutoff 0도 음수·NaN hard 제외 누출을 숨기지 않는다', () => {
-    for (const score of [-1, Number.NaN]) {
-      const summary = summarizeSearchEvaluation([goldQuery], new Map([
-        [goldQuery.id, [goldResult, { path: 'x', score }]],
-      ]));
-      expect(summary.minScore).toBe(0);
-      expect(summary.rows[0].resultCount).toBe(1);
-      expect(summary.rows[0].hardExclusionLeakage).toBe(true);
-      expect(benchmarkGate(summary, noUpdate, true)).toBe(false);
-    }
-  });
-
-  it.each(lowScores)('%s 직접 평가는 기본적으로 점수를 거르지 않는다', (_label, score) => {
-    const row = evaluateQuery(goldQuery, [goldResult, { path: 'x', score }]);
-    expect(row.resultCount).toBe(2);
-    expect(row.hardExclusionLeakage).toBe(true);
-    expect(evaluateQuery(goldQuery, [goldResult, { path: 'x', score }], 1).hardExclusionLeakage).toBe(true);
-  });
-
-  it('허용 자료의 score cutoff와 문서·구절·상충쌍·no-answer 순위 의미를 보존한다', () => {
+  it('낮은 점수라도 허용 자료의 문서·구절·상충쌍·distractor 순위 의미를 보존한다', () => {
     const query = {
       ...goldQuery, goldPaths: ['a', 'b'], multiGold: true, conflictPair: true,
       goldPassages: [...goldQuery.goldPassages, { path: 'b', startLine: 2, endLine: 2 }],
       forbiddenPaths: ['allowed-low'], forbiddenPassages: [{ path: 'allowed-low', startLine: 1, endLine: 1 }],
     };
     const noAnswer = { id: 'empty', category: 'no-answer', goldPaths: [], expectNoAnswer: true };
-    const queries = [query, noAnswer];
     const raw = [
       { path: 'allowed-low', startLine: 1, endLine: 1, score: 0.5 },
       goldResult,
       { path: 'b', startLine: 2, endLine: 2, score: 0.5 },
       { path: 'a', startLine: 1, endLine: 1 },
     ];
-    const low = [{ path: 'allowed-low', score: 0.5 }, { path: 'nan', score: Number.NaN }];
-    const summary = summarizeSearchEvaluation(queries, new Map([[query.id, raw], [noAnswer.id, low]]), { k: 1, minScore: 1 });
-    const expectedRows = [evaluateQuery(query, [goldResult, raw[3]], 1), evaluateQuery(noAnswer, [], 1)];
-    expect(summary.rows).toEqual(expectedRows);
-    expect(summary.overall).toEqual(aggregateRows(expectedRows));
+    const summary = summarizeSearchEvaluation([query, noAnswer], new Map([
+      [query.id, raw], [noAnswer.id, [{ path: 'allowed-low', score: 0.5 }]],
+    ]), { k: 1 });
     expect(summary.rows[0]).toMatchObject({
-      resultCount: 1, documentRecall: 0.5, precision: 1, reciprocalRank: 1,
-      passageHitRatio: 0.5, passageAllHit: false, multiGoldCovered: false,
-      conflictPairCovered: false, forbiddenTop1: false, distractorLeakage: false,
+      resultCount: 1, documentRecall: 0, precision: 0, reciprocalRank: 0,
+      passageHitRatio: 0, passageAllHit: false, multiGoldCovered: false,
+      conflictPairCovered: false, forbiddenTop1: true, distractorLeakage: true,
       hardExclusionLeakage: false,
     });
-    expect(summary.rows[1].noAnswerPass).toBe(true);
-    const unfiltered = summarizeSearchEvaluation(queries, new Map([[query.id, raw], [noAnswer.id, low]]), { k: 1 });
-    expect(unfiltered.rows[0].forbiddenTop1).toBe(true);
-    expect(unfiltered.rows[0].documentRecall).toBe(0);
-    expect(unfiltered.rows[1].noAnswerPass).toBe(false);
+    expect(summary.rows[1].noAnswerPass).toBe(false);
   });
 
   it('뒤쪽 같은 문서의 정답 구절과 rank 2 hard 제외 누출을 잃지 않는다', () => {
@@ -289,11 +254,16 @@ describe('평가 원장 회귀', () => {
     expect(row.passageAllHit).toBe(true);
     expect(row.hardExclusionLeakage).toBe(true);
   });
-  it('문서의 금지 chunk 원장을 관련성 distractor로 연결한다', () => {
+  it('문서의 금지 passage 원장을 관련성 distractor로 연결한다', () => {
     const corpus = createSyntheticCorpus({ scale: 'ci' });
-    const documents = corpus.documents.filter((doc) => doc.forbiddenChunkIndexes.length);
+    const documents = corpus.documents.filter((doc) => doc.forbiddenPassageIndexes.length);
     expect(documents.length).toBeGreaterThan(0);
     for (const doc of documents) expect(corpus.queries.some((q) => q.forbiddenPaths.includes(doc.path))).toBe(true);
+  });
+  it('범주 saturation 진단은 상한에 붙은 범주를 표시한다', async () => {
+    const { saturationDiagnostic } = await import('./search-eval/metrics.mjs');
+    const summary = summarizeSearchEvaluation([{ ...goldQuery, category: 'easy' }], new Map([[goldQuery.id, [{ path: 'a', startLine: 9, endLine: 9 }]]]), { k: 1 });
+    expect(saturationDiagnostic(summary)).toMatchObject({ saturated: true, saturatedCategories: ['easy'] });
   });
 });
 

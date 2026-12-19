@@ -12,6 +12,7 @@ import {
   planIndexedSearchQueriesRust,
   planNativeVaultFilteredIndicesRust,
   scopeIndexedDiscoveryRust,
+  scriptProfileRust,
   tokenizeRust,
   type IndexedSearchPlan,
   type RustIndexedEvidenceFilters,
@@ -27,7 +28,7 @@ import {
 } from '../utils/vault';
 import type { IndexedEvidenceSourceSnapshot, IndexedSearchSource } from './engine-adapter';
 import { createVaultRevisionReader, createVaultSourceReader } from './vault-source-readers';
-import type { QueryExpansionMap } from '../agent/query-expansion';
+import type { QueryExpansionMap, QueryExpansionScope } from '../agent/query-expansion';
 
 const REVIEW_PATH_LIMIT = 96;
 const REVIEW_PATHS_PER_FACET = 8;
@@ -53,6 +54,7 @@ export interface LexicalSearchSourceOptions {
   queryVariants?: readonly string[];
   expandQuery?: (
     facets: readonly RustIndexedSearchFacet[],
+    scope?: QueryExpansionScope,
   ) => Promise<QueryExpansionMap | null>;
 }
 
@@ -128,7 +130,10 @@ export async function collectLexicalSearchSource(
   let expansion: QueryExpansionMap | null = null;
   if (options.expandQuery) {
     try {
-      expansion = await options.expandQuery(plan.facets);
+      expansion = await options.expandQuery(
+        plan.facets,
+        buildQueryExpansionScope(options.question, scopedPaths, records),
+      );
     } catch (error) {
       if (options.signal?.aborted) throw error;
       expansion = null;
@@ -204,6 +209,32 @@ export async function collectLexicalSearchSource(
     revisionReader: createVaultRevisionReader(app),
     sourceReader,
   };
+}
+
+function buildQueryExpansionScope(
+  question: string,
+  scopedPaths: readonly string[],
+  records: ReadonlyMap<string, LexicalFileRecord>,
+): QueryExpansionScope {
+  const languageHints: string[] = [];
+  const questionProfile = scriptProfileRust(question);
+  if (questionProfile) {
+    for (const script of ['latin', 'hangul', 'han', 'other'] as const) {
+      if (questionProfile[script]) languageHints.push(script);
+    }
+  }
+  const documentCounts = { latin: 0, hangul: 0, han: 0, other: 0 };
+  let documentCount = 0;
+  for (const path of scopedPaths) {
+    const record = records.get(path);
+    if (!record || record.status === 'failed') continue;
+    documentCount += 1;
+    if (!record.scripts) continue;
+    for (const script of ['latin', 'hangul', 'han', 'other'] as const) {
+      if (record.scripts[script]) documentCounts[script] += 1;
+    }
+  }
+  return { languageHints, documentCount, documentCounts };
 }
 
 function scopePaths(
@@ -304,7 +335,9 @@ function buildFacetTerms(
     if (current === undefined || weight > current) seen.set(token, weight);
   };
   const baseTokens = filterIdentifierFragments(
-    tokenizeRust(facet.query) ?? facet.terms.map((term) => term.toLowerCase()),
+    facet.terms.length > 0
+      ? facet.terms.flatMap((term) => tokenizeRust(term) ?? [term.toLowerCase()])
+      : (tokenizeRust(facet.query) ?? []),
   );
   for (const token of baseTokens) {
     if (seen.size >= MAX_FACET_TOKENS) break;
@@ -410,7 +443,10 @@ function toMatchInventory(response: RustLexicalSearchResponse): IndexedMatchCoun
     totalDocuments: entry.documents,
     totalChunks: entry.passages,
     totalOccurrences: entry.occurrences,
-    documents: [],
+    documents: (entry.sources ?? []).map((source) => ({
+      sourcePath: source.path,
+      occurrences: source.occurrences,
+    })),
   }));
 }
 

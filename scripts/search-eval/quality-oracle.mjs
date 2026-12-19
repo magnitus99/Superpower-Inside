@@ -123,6 +123,9 @@ export function scoreInformation(testCase, evidence, documents) {
   const gold = testCase.information ?? [];
   const required = new Set(gold.map((info) => info.id));
   if (required.size !== gold.length) throw new Error('quality-duplicate-gold-id');
+  const encoder = new TextEncoder();
+  const requiredEvidenceBytes = [...new Set(gold.map((info) => info.text))]
+    .reduce((total, text) => total + encoder.encode(text).length, 0);
   const found = new Set();
   const usefulSeen = new Set();
   let usefulCopies = 0, noise = 0, citationFailures = 0;
@@ -172,15 +175,41 @@ export function scoreInformation(testCase, evidence, documents) {
   }
   const missing = [...required].filter((id) => !found.has(id)).length;
   const hardLeakage = evidence.filter((item) => (testCase.hardExcludedPaths ?? []).includes(item.path)).length;
+  const duplication = usefulCopies - usefulSeen.size;
+  const contextOverheadBytes = Math.max(0, deliveredBytes - requiredEvidenceBytes);
+  const contextOverheadRatio = requiredEvidenceBytes > 0 ? contextOverheadBytes / requiredEvidenceBytes : null;
+  const budget = testCase.deliveryBudget;
+  const deliveryPassed = !budget || (
+    (budget.maxDuplication === undefined || duplication <= budget.maxDuplication) &&
+    (budget.maxNoise === undefined || noise <= budget.maxNoise) &&
+    (budget.maxDeliveredBytes === undefined || deliveredBytes <= budget.maxDeliveredBytes) &&
+    (budget.maxOverheadBytes === undefined || contextOverheadBytes <= budget.maxOverheadBytes)
+  );
   return { required: required.size, found: found.size, missing,
     uniqueUsefulRecall: required.size ? found.size / required.size : null,
-    duplication: usefulCopies - usefulSeen.size, noise, deliveredBytes,
+    duplication, noise, deliveredBytes, requiredEvidenceBytes, contextOverheadBytes, contextOverheadRatio, deliveryPassed,
     density: deliveredBytes ? found.size / deliveredBytes : 0,
     citationFailures, hardLeakage, noAnswerPass: testCase.expectNoAnswer ? evidence.length === 0 : null,
     passed: missing === 0 && citationFailures === 0 && hardLeakage === 0 && (!testCase.expectNoAnswer || evidence.length === 0) };
 }
 
-export function mandatoryGate(rows) { return rows.length > 0 && rows.every((row) => row.passed === true); }
+export function categorySummary(rows) {
+  const categories = {};
+  for (const row of rows) {
+    const category = row.category ?? 'uncategorized';
+    const bucket = categories[category] ?? (categories[category] = { cases: 0, passed: 0 });
+    bucket.cases += 1;
+    if (row.passed === true && row.deliveryPassed !== false) bucket.passed += 1;
+  }
+  return categories;
+}
+
+export function mandatoryGate(rows, categories = []) {
+  if (!(rows.length > 0 && rows.every((row) => row.passed === true && row.deliveryPassed !== false))) return false;
+  if (!categories.length) return true;
+  const summary = categorySummary(rows);
+  return categories.every((category) => (summary[category]?.passed ?? 0) > 0);
+}
 
 // 관측되지 않은 중간 단계를 추측하지 않습니다.
 export function firstLoss({ oracleFound, discoveryFound, verifiedFound, dossierFound }) {

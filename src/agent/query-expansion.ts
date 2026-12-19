@@ -10,6 +10,12 @@ const MAX_CACHED_EXPANSIONS = 64;
 
 export type QueryExpansionMap = Readonly<Record<string, readonly string[]>>;
 
+export interface QueryExpansionScope {
+  languageHints: readonly string[];
+  documentCount: number;
+  documentCounts: Readonly<Record<'latin' | 'hangul' | 'han' | 'other', number>>;
+}
+
 const expansionCache = new Map<string, QueryExpansionMap>();
 
 export function clearQueryExpansionCache(): void {
@@ -35,6 +41,7 @@ export async function expandVaultSearchQuery(options: {
   provider: Pick<LLMProvider, 'streamChat'>;
   question: string;
   facets: readonly RustIndexedSearchFacet[];
+  scope?: QueryExpansionScope;
   signal?: AbortSignal;
 }): Promise<QueryExpansionMap | null> {
   const facets = options.facets.slice(0, 3).map((facet) => ({
@@ -53,6 +60,11 @@ export async function expandVaultSearchQuery(options: {
   const timer = timerHost.setTimeout(() => controller.abort(), EXPANSION_TIMEOUT_MS);
   let content = '';
   try {
+    const scope = options.scope ?? {
+      languageHints: [],
+      documentCount: 0,
+      documentCounts: { latin: 0, hangul: 0, han: 0, other: 0 },
+    };
     const messages = [
       { role: 'system' as const, content: t('llmQueryExpansionSystem') },
       {
@@ -60,6 +72,11 @@ export async function expandVaultSearchQuery(options: {
         content: t('llmQueryExpansionUser', {
           question: options.question.slice(0, 4_000),
           facets: JSON.stringify(facets),
+          languageHints: scope.languageHints.join(', '),
+          documentCounts: JSON.stringify({
+            total: scope.documentCount,
+            ...scope.documentCounts,
+          }),
         }),
       },
     ];

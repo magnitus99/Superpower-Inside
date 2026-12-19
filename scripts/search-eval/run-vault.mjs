@@ -28,8 +28,12 @@ async function main() {
     '.test-vault';
   const queries = Number(option('--queries') ?? 24);
   const timeoutMinutes = Number(option('--timeout-min') ?? 30);
+  const repeat = Number(option('--repeat') ?? 3);
+  const warmup = Number(option('--warmup') ?? 3);
   if (!Number.isInteger(queries) || queries < 1 || queries > 200)
     throw new Error('--queries는 1..200 정수여야 합니다.');
+  if (!Number.isInteger(repeat) || repeat < 1 || repeat > 20) throw new Error('--repeat은 1..20 정수여야 합니다.');
+  if (!Number.isInteger(warmup) || warmup < 0 || warmup > 20) throw new Error('--warmup은 0..20 정수여야 합니다.');
   const tempRoot = path.resolve(ARTIFACT_PATHS.searchEval);
   execFileSync('git', ['check-ignore', '--quiet', path.join(tempRoot, 'probe')]);
   await mkdir(tempRoot, { recursive: true });
@@ -37,7 +41,7 @@ async function main() {
   const statusPath = path.join(directory, 'status.json');
   const outputPath = path.join(directory, 'report.json');
   const scriptPath = path.join(directory, 'evaluate.js');
-  const code = buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs: timeoutMinutes * 60_000 });
+  const code = buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs: timeoutMinutes * 60_000, warmup, repeat });
   const cli = option('--obsidian-cli') ?? '/Applications/Obsidian.app/Contents/MacOS/obsidian-cli';
   try {
     // Obsidian.com은 4KB를 넘는 eval 인자를 조용히 무시하므로 짧은 로더로 파일을 실행합니다.
@@ -95,7 +99,7 @@ function isAlive(pid) {
 }
 
 // 평가 코드는 앱 안에서 실행되며 집계만 status/output 파일로 내보낸다.
-export function buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs = 30 * 60_000 }) {
+export function buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs = 30 * 60_000, warmup = 1, repeat = 1 }) {
   return [
     'void (async () => {',
     '  let stage = "plugin";',
@@ -147,20 +151,28 @@ export function buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs
     '      } catch (error) { /* 읽기 실패 시 파일명 질의 유지 */ }',
     '      query = query.slice(0, 80);',
     '      let hits = null;',
-    '      const startedAt = performance.now();',
-    '      try {',
-    '        if (searchPath === "search-port") {',
-    '          const response = await port({ query });',
-    '          if (!response) { nullResponses += 1; hits = []; }',
-    '          else {',
-    '            hits = response.evidence || [];',
-    '            const coverage = response.coverage || {};',
-    '            reviewed += coverage.reviewedDocuments || 0;',
-    '            unreviewed += coverage.unreviewedDocuments || 0;',
-    '            notIndexed += coverage.notIndexedDocuments || 0;',
+    `      for (let warm = 0; warm < ${warmup}; warm++) {`,
+    '        try { if (searchPath === "search-port") await port({ query }); } catch (error) { /* warm-up 폐기 */ }',
+    '      }',
+    `      for (let round = 0; round < ${repeat}; round++) {`,
+    '        const startedAt = performance.now();',
+    '        try {',
+    '          if (searchPath === "search-port") {',
+    '            const response = await port({ query });',
+    '            if (round === 0) {',
+    '              if (!response) { nullResponses += 1; hits = []; }',
+    '              else {',
+    '                hits = response.evidence || [];',
+    '                const coverage = response.coverage || {};',
+    '                reviewed += coverage.reviewedDocuments || 0;',
+    '                unreviewed += coverage.unreviewedDocuments || 0;',
+    '                notIndexed += coverage.notIndexedDocuments || 0;',
+    '              }',
+    '            }',
     '          }',
-    '        }',    '      } catch (error) { errors += 1; hits = null; }',
-    '      latencies.push(performance.now() - startedAt);',
+    '        } catch (error) { if (round === 0) { errors += 1; hits = null; } }',
+    '        latencies.push(performance.now() - startedAt);',
+    '      }',
     '      if (hits !== null) {',
     '        evidenceTotal += hits.length;',
     '        if (hits.length === 0) zeroHit += 1;',
@@ -228,7 +240,7 @@ export function buildEvaluationCode({ queries, statusPath, outputPath, timeoutMs
     '      contractFailures: Object.values(contracts).reduce((total, row) => total + row.checked - row.passed, 0),',
     '      uncoveredContracts: ["selectedRevisionCurrent", "selectedQuoteAtAbsoluteLines", "preCancelled", "noAnswer", "pathFilter", "extensionFilter", "modifiedFilter", "quotedPhrase", "typoResponseContract"].filter((name) => !contracts[name]?.checked),',
     '      metadataTagProbeAvailable: Boolean(contracts.tagFilter?.checked),',
-    '      latency: { meanMs: sorted.length ? sorted.reduce((total, value) => total + value, 0) / sorted.length : null, p50Ms: quantile(0.5), p95Ms: quantile(0.95), maxMs: sorted.length ? sorted[sorted.length - 1] : null },',
+    `      latency: { boundary: "search-port-search-verify", warmup: ${warmup}, repeat: ${repeat}, meanMs: sorted.length ? sorted.reduce((total, value) => total + value, 0) / sorted.length : null, p50Ms: quantile(0.5), p95Ms: quantile(0.95), maxMs: sorted.length ? sorted[sorted.length - 1] : null },`,
     '      coverage: { zeroHit, top1SelfHit: top1Self, topkSelfHit: topkSelf, nullResponses, errors, evidenceTotal, reviewedDocumentsSum: reviewed, unreviewedDocumentsSum: unreviewed, notIndexedDocumentsSum: notIndexed },',
     '      memory: { rssBeforeBytes: rssBefore, rssAfterBytes: rssAfter },',
     '      privacy: "aggregate-only: no queries, paths, or bodies recorded",',
