@@ -656,6 +656,11 @@ export function render_indexed_review_answer_json(source_ids: string, response: 
 export function scope_indexed_discovery_json(input: string): string;
 
 /**
+ * 텍스트에 등장하는 문자권을 문서 단위 불리언으로 보고합니다.
+ */
+export function script_profile_json(text: string): string;
+
+/**
  * Context7 검색에서 이름이 일치하는 단일 문서 ID만 선택한다.
  * 동명이거나 모호한 후보는 임의로 첫 결과를 선택하지 않는다.
  */
@@ -854,6 +859,7 @@ export interface InitOutput {
     readonly prepare_source_text_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly render_indexed_review_answer_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly scope_indexed_discovery_json: (a: number, b: number) => [number, number];
+    readonly script_profile_json: (a: number, b: number) => [number, number];
     readonly select_plugin_context7_library_id: (a: number, b: number, c: number, d: number) => [number, number];
     readonly should_append_mcp_path_hint_rust: (a: number, b: number, c: number, d: number) => number;
     readonly should_offer_context7_for_prompt: (a: number, b: number) => number;

@@ -2910,6 +2910,26 @@ export function scope_indexed_discovery_json(input) {
 }
 
 /**
+ * 텍스트에 등장하는 문자권을 문서 단위 불리언으로 보고합니다.
+ * @param {string} text
+ * @returns {string}
+ */
+export function script_profile_json(text) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ptr0 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.script_profile_json(ptr0, len0);
+        deferred2_0 = ret[0];
+        deferred2_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
  * Context7 검색에서 이름이 일치하는 단일 문서 ID만 선택한다.
  * 동명이거나 모호한 후보는 임의로 첫 결과를 선택하지 않는다.
  * @param {string} plugin_json
