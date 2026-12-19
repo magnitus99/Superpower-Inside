@@ -14,8 +14,8 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 encoding_rs = "=0.8.44"
 chardetng = "1.0.0"
-# 1.0.154의 preserve_order가 기존 허용 목록 밖인 Zlib 라이선스의 foldhash를 추가합니다.
-serde_json = { version = "=1.0.153", features = ["preserve_order"] }
+# 1.0.154부터 preserve_order가 Zlib 라이선스 foldhash를 사용합니다. deny.toml에서 허용합니다.
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 regex = "1.13.2"
 wasm-bindgen = "=0.2.130"
 # 9.4.2부터 필수 zeroize_derive가 wasm-bindgen의 syn 3과 중복되는 syn 2를 추가합니다.
