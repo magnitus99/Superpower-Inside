@@ -12,6 +12,7 @@ async function withSourceRelease<T>(source: { release?: () => void | Promise<voi
 
 import { resolveChatModelState } from './chat-model-state';
 import { buildStoredChatModelRef, prepareChatProviderForModel } from '../llm/provider-resolution';
+import { deriveProviderSessionId } from '../llm/provider-api-format';
 import type {
   ChatMessage,
   LLMProvider,
@@ -153,7 +154,7 @@ import {
   selectPreviousUserQuestions,
   type RegenerationDraft,
 } from './conversation-variants';
-import { enhanceCodeBlocks, renderMarkdownToElement } from './markdown';
+import { enhanceMarkdownContent, renderMarkdownToElement } from './markdown';
 import { renderChatVariantNav } from './chat-variant-nav';
 import { createProviderWaitStatus } from './provider-wait';
 import { SourcePanel } from './source-panel';
@@ -178,7 +179,15 @@ import {
   type ChatTurnStage,
   type ChatTurnState,
 } from './turn-state';
-import { formatNumber, t } from '../i18n';
+import {
+  createButton,
+  createDisclosure,
+  createIconButton,
+  createStatusBand,
+  createToneStatus,
+} from '../utils/ui-primitives';
+import { setIconButtonLabel } from '../utils/icon-button';
+import { t } from '../i18n';
 import { isDomInstance } from '../utils/dom';
 import { promptWithModal } from '../utils/modal-prompts';
 import { EditMessageModal } from './edit-modal';
@@ -210,6 +219,7 @@ const MAX_TOOL_CALLS_PER_TURN = 64;
 const MENTION_TOP_VAR = '--superpower-inside-mention-top';
 const MENTION_BOTTOM_VAR = '--superpower-inside-mention-bottom';
 const CHAT_INPUT_HEIGHT_VAR = '--superpower-inside-chat-input-height';
+let questionCardSequence = 0;
 
 function getProviderReferenceIdentity(reference: string): string {
   const [kind = '', id = ''] = reference.split(':');
@@ -276,7 +286,7 @@ export class ChatView extends ItemView {
   private container: HTMLElement | null;
   private headerEl: HTMLElement | null;
   private sessionTitleEl: HTMLElement | null;
-  private sessionInfoEl: HTMLElement | null;
+  private preparationErrorTextEl: HTMLElement | null = null;
   private messagesArea: HTMLElement | null;
   private inputArea: HTMLTextAreaElement | null;
   private sendBtn: HTMLButtonElement | null;
@@ -333,13 +343,17 @@ export class ChatView extends ItemView {
     this.sessionSystemPrompt = null;
     this.isStreaming = false;
     this.autoScroll = true;
-    this.session = { filePath: null, title: '', isDirty: false };
+    this.session = {
+      filePath: null,
+      title: '',
+      isDirty: false,
+      providerSessionId: deriveProviderSessionId(),
+    };
     this.autoSaveTimer = null;
     this.messageEls = new Map();
     this.container = null;
     this.headerEl = null;
     this.sessionTitleEl = null;
-    this.sessionInfoEl = null;
     this.messagesArea = null;
     this.inputArea = null;
     this.sendBtn = null;
@@ -408,14 +422,15 @@ export class ChatView extends ItemView {
     this.messagesArea.addEventListener('scroll', () => this.handleScroll());
     this.renderEmptyState();
 
-    this.scrollBtn = messagesShell.createEl('button', {
-      cls: 'superpower-inside-scroll-to-bottom',
-      attr: { type: 'button', 'aria-label': t('chatScrollToBottom') },
+    this.scrollBtn = createIconButton(messagesShell, {
+      icon: 'arrow-down',
+      ariaLabel: t('chatScrollToBottom'),
+      title: t('chatScrollToBottom'),
+      variant: 'secondary',
+      className: 'superpower-inside-scroll-to-bottom',
+      onClick: () => this.scrollToBottom(),
     });
     setHidden(this.scrollBtn, true);
-    setIcon(this.scrollBtn, 'arrow-down');
-    this.scrollBtn.createSpan({ text: t('chatScrollToBottom') });
-    this.scrollBtn.addEventListener('click', () => this.scrollToBottom());
 
     this.typingIndicator = this.messagesArea.createDiv({
       cls: 'superpower-inside-typing-indicator',
@@ -501,22 +516,22 @@ export class ChatView extends ItemView {
     });
     this.emptyStateEl = emptyState;
     emptyState.createDiv({
-      cls: 'superpower-inside-chat-empty-state-title',
-      text: t('chatEmptyStateTitle'),
+      cls: 'superpower-inside-chat-empty-state-hint',
+      text: t('chatEmptyStateHint'),
     });
-    emptyState.createDiv({
-      cls: 'superpower-inside-chat-empty-state-detail',
-      text: t('chatEmptyStateDetail'),
-    });
-    const prompts = emptyState.createDiv({ cls: 'superpower-inside-chat-empty-state-prompts' });
+    const chips = emptyState.createDiv({ cls: 'superpower-inside-chat-empty-state-chips' });
     for (const prompt of [t('chatEmptyStatePromptSummary'), t('chatEmptyStatePromptConnections')]) {
-      const button = prompts.createEl('button', { text: prompt, attr: { type: 'button' } });
-      button.addEventListener('click', () => {
-        if (!this.inputArea) return;
-        this.inputArea.value = prompt;
-        this.autoResizeInput();
-        this.renderContextPreview(prompt);
-        this.inputArea.focus();
+      createButton(chips, {
+        label: prompt,
+        variant: 'secondary',
+        className: 'superpower-inside-chat-empty-state-chip',
+        onClick: () => {
+          if (!this.inputArea) return;
+          this.inputArea.value = prompt;
+          this.autoResizeInput();
+          this.renderContextPreview(prompt);
+          this.inputArea.focus();
+        },
       });
     }
   }
@@ -557,35 +572,31 @@ export class ChatView extends ItemView {
     });
     this.sessionTitleEl.addEventListener('click', () => this.promptRenameSession());
 
-    this.sessionInfoEl = titleSection.createDiv({ cls: 'superpower-inside-chat-session-info' });
-    this.updateSessionInfo();
-
     const actions = this.headerEl.createDiv({ cls: 'superpower-inside-chat-header-actions' });
 
-    const newChatBtn = actions.createEl('button', {
-      cls: 'superpower-inside-chat-header-btn',
-      attr: { type: 'button', 'aria-label': t('chatNewSession'), title: t('chatNewSession') },
+    createIconButton(actions, {
+      icon: 'message-square-plus',
+      ariaLabel: t('chatNewSession'),
+      title: t('chatNewSession'),
+      variant: 'ghost',
+      onClick: () => void this.startNewSession(),
     });
-    newChatBtn.setText(t('chatNewSession'));
-    newChatBtn.addEventListener('click', () => void this.startNewSession());
 
-    const historyBtn = actions.createEl('button', {
-      cls: 'superpower-inside-chat-header-btn',
-      attr: { type: 'button', 'aria-label': t('chatHistory'), title: t('chatHistory') },
+    createIconButton(actions, {
+      icon: 'history',
+      ariaLabel: t('chatHistory'),
+      title: t('chatHistory'),
+      variant: 'ghost',
+      onClick: () => void this.openSessionHistoryModal(),
     });
-    historyBtn.setText(t('chatHistory'));
-    historyBtn.addEventListener('click', () => void this.openSessionHistoryModal());
 
-    const moreBtn = actions.createEl('button', {
-      cls: 'superpower-inside-chat-header-btn',
-      attr: {
-        type: 'button',
-        'aria-label': t('assistantResponseMoreActions'),
-        title: t('assistantResponseMoreActions'),
-        'aria-haspopup': 'menu',
-      },
+    const moreBtn = createIconButton(actions, {
+      icon: 'ellipsis',
+      ariaLabel: t('assistantResponseMoreActions'),
+      title: t('assistantResponseMoreActions'),
+      variant: 'ghost',
     });
-    moreBtn.setText(t('assistantResponseMoreActions'));
+    moreBtn.setAttribute('aria-haspopup', 'menu');
     moreBtn.addEventListener('click', () => {
       const menu = new Menu();
       menu.setUseNativeMenu(false);
@@ -593,7 +604,10 @@ export class ChatView extends ItemView {
         item
           .setTitle(t('chatSearchButton'))
           .setIcon('search')
-          .onClick(() => void this.focusMessageSearch()),
+          .onClick(() => {
+            moreBtn.focus();
+            void this.focusMessageSearch();
+          }),
       );
       menu.addItem((item) =>
         item
@@ -625,26 +639,31 @@ export class ChatView extends ItemView {
       cls: 'superpower-inside-chat-readiness',
     });
 
-    this.preparationErrorEl = wrapper.createDiv({
-      cls: 'superpower-inside-chat-preparation-error',
-      attr: { role: 'status', 'aria-live': 'polite' },
+    const preparation = createToneStatus(wrapper, {
+      tone: 'danger',
+      text: '',
+      className: 'superpower-inside-chat-preparation-error',
     });
+    this.preparationErrorEl = preparation.root;
+    this.preparationErrorTextEl = preparation.textEl;
+    this.preparationErrorTextEl.setAttribute('role', 'status');
+    this.preparationErrorTextEl.setAttribute('aria-live', 'polite');
     setHidden(this.preparationErrorEl, true);
 
     this.runControlEl = wrapper.createDiv({
       cls: 'superpower-inside-chat-run-control',
-      attr: { role: 'status', 'aria-live': 'polite' },
     });
     setHidden(this.runControlEl, true);
     const runStatus = this.runControlEl.createSpan({
       cls: 'superpower-inside-chat-run-control-status',
+      attr: { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' },
     });
     const runStatusIcon = runStatus.createSpan({
       cls: 'superpower-inside-chat-run-control-status-icon',
     });
     runStatusIcon.addClass('superpower-inside-composer-spinner');
     runStatusIcon.setAttribute('aria-hidden', 'true');
-    runStatus.createSpan({ text: t('chatRunActive') });
+    runStatus.createSpan({ cls: 'superpower-inside-chat-run-control-label', text: t('chatRunActive') });
 
     this.contextPreviewEl = wrapper.createDiv({
       cls: 'superpower-inside-chat-context-preview',
@@ -691,17 +710,17 @@ export class ChatView extends ItemView {
     this.modelSelectEl.addEventListener('change', () => this.renderChatReadiness());
     this.populateModelSelect();
 
-    this.sendBtn = toolbar.createEl('button', {
-      cls: 'superpower-inside-chat-send-btn',
-      text: t('sendButton'),
-      attr: { type: 'button' },
-    });
-    this.sendBtn.addEventListener('click', () => {
-      if (this.isStreaming) {
-        this.stopStreaming();
-        return;
-      }
-      void this.handleSend();
+    this.sendBtn = createButton(toolbar, {
+      label: t('sendButton'),
+      variant: 'primary',
+      className: 'superpower-inside-chat-send-btn',
+      onClick: () => {
+        if (this.isStreaming) {
+          this.stopStreaming();
+          return;
+        }
+        void this.handleSend();
+      },
     });
 
     this.renderChatReadiness();
@@ -860,14 +879,17 @@ export class ChatView extends ItemView {
     let list = this.readinessEl.querySelector<HTMLElement>('.superpower-inside-chat-readiness-items');
     if (!list) list = this.readinessEl.createDiv({ cls: 'superpower-inside-chat-readiness-items' });
     for (const row of Array.from(list.children)) {
-      const visible = snapshot.items.some(item => row.classList.contains(`superpower-inside-chat-readiness-${item.kind}`));
+      const visible = snapshot.items.some((item) =>
+        row.classList.contains(`superpower-inside-chat-readiness-${item.kind}`),
+      );
       setHidden(row as HTMLElement, !visible);
     }
     for (const item of snapshot.items.slice(0, 3)) {
       let row = list.querySelector<HTMLElement>(`.superpower-inside-chat-readiness-${item.kind}`);
-      if (!row) row = list.createDiv({ cls: `superpower-inside-chat-readiness-${item.kind}` });
+      if (!row) row = this.createReadinessRow(list, item);
       row.className = `superpower-inside-chat-readiness-${item.kind} superpower-inside-chat-readiness-item ${item.kind} severity-${item.severity} tone-${item.tone}`;
       if (item.kind === 'rag' && indexing) {
+        row.toggleClass('has-progress', true);
         for (const child of Array.from(row.children)) {
           if (!child.classList.contains('superpower-inside-indexing-progress')) setHidden(child as HTMLElement, true);
         }
@@ -876,31 +898,67 @@ export class ChatView extends ItemView {
         if (widget) setHidden(widget, false);
         continue;
       }
+      row.toggleClass('has-progress', false);
       const widget = row.querySelector<HTMLElement>('.superpower-inside-indexing-progress');
       if (widget) setHidden(widget, true);
-      let label = row.querySelector<HTMLElement>('.superpower-inside-chat-readiness-label');
-      if (!label) label = row.createSpan({ cls: 'superpower-inside-chat-readiness-label', attr: { role: 'status', 'aria-live': 'polite' } });
-      setHidden(label, false);
-      if (label.textContent !== item.label) label.setText(item.label);
-      let detail = row.querySelector<HTMLElement>('.superpower-inside-chat-readiness-detail');
-      if (!detail) detail = row.createSpan({ cls: 'superpower-inside-chat-readiness-detail' });
-      setHidden(detail, false);
-      if (detail.textContent !== item.detail) detail.setText(item.detail);
-      let action = row.querySelector<HTMLButtonElement>('.superpower-inside-chat-readiness-action');
-      if (item.action) {
-        if (!action) {
-          action = row.createEl('button', { cls: 'superpower-inside-chat-readiness-action', attr: { type: 'button' } });
-          const button = action;
-          button.addEventListener('click', () => this.handleReadinessAction({ ...item,
-            action: button.getAttribute('data-action') === 'select-model' ? 'select-model' : 'configure-provider',
-          }));
+      const statusHost = row.querySelector<HTMLElement>('.superpower-inside-tone-status');
+      if (statusHost) {
+        for (const tone of ['neutral', 'warning', 'danger', 'success']) {
+          statusHost.toggleClass(`is-${tone}`, tone === item.tone);
         }
+        statusHost.className = `superpower-inside-tone-status is-${item.tone} superpower-inside-chat-readiness-label`;
+      }
+      const labelText = row.querySelector<HTMLElement>('.superpower-inside-tone-status-text');
+      if (labelText) {
+        if (labelText.textContent !== item.label) labelText.setText(item.label);
+      }
+      const detail = row.querySelector<HTMLElement>('.superpower-inside-chat-readiness-detail');
+      if (detail) {
+        setHidden(detail, false);
+        if (detail.textContent !== item.detail) detail.setText(item.detail);
+      }
+      const action = row.querySelector<HTMLButtonElement>('.superpower-inside-chat-readiness-action');
+      if (item.action) {
+        if (!action) throw new Error('Readiness action control is missing.');
         action.setAttribute('data-action', item.action);
         setHidden(action, false);
         const text = this.getReadinessActionText(item);
-        if (action.textContent !== text) action.setText(text);
-      } else if (action) setHidden(action, true);
+        const label = action.querySelector<HTMLElement>('.superpower-inside-button-label');
+        if (label && label.textContent !== text) setIconButtonLabel(action, text);
+      } else if (action) {
+        setHidden(action, true);
+      }
     }
+  }
+
+  private createReadinessRow(list: HTMLElement, item: ChatReadinessItem): HTMLElement {
+    const row = list.createDiv({
+      cls: `superpower-inside-chat-readiness-${item.kind} superpower-inside-chat-readiness-item ${item.kind}`,
+    });
+    const status = createToneStatus(row, {
+      tone: 'neutral',
+      text: '',
+      className: 'superpower-inside-chat-readiness-label',
+    });
+    status.textEl.setAttribute('role', 'status');
+    status.textEl.setAttribute('aria-live', 'polite');
+    row.createSpan({ cls: 'superpower-inside-chat-readiness-detail' });
+    const action = createButton(row, {
+      label: '',
+      variant: 'primary',
+      className: 'superpower-inside-chat-readiness-action',
+    });
+    setHidden(action, true);
+    action.addEventListener('click', () => {
+      this.handleReadinessAction({
+        ...item,
+        action:
+          action.getAttribute('data-action') === 'select-model'
+            ? 'select-model'
+            : 'configure-provider',
+      });
+    });
+    return row;
   }
 
   private getReadinessActionText(item: ChatReadinessItem): string {
@@ -1292,6 +1350,9 @@ export class ChatView extends ItemView {
     this.emptyStateEl?.remove();
     this.emptyStateEl = null;
     this.markDirtyAndAutoSave();
+    if (metaInput?.progressText !== undefined) {
+      this.progressTextByMessage.set(id, metaInput.progressText);
+    }
 
     const wrapper = this.messagesArea!.createDiv({
       cls: `superpower-inside-chat-message-wrapper ${role}`,
@@ -1536,12 +1597,13 @@ export class ChatView extends ItemView {
     this.assistantResponseLayouts.set(bubbleContainer, layout);
     this.renderAssistantResponseCollapseControl(bubbleContainer, layout.root);
 
-    const workStatus = layout.panels.work.createDiv({
-      cls: 'superpower-inside-chat-work-status',
-      attr: { 'aria-live': 'polite' },
+    const workStatus = createToneStatus(layout.panels.work, {
+      tone: 'neutral',
+      text: progressText ?? '',
+      className: 'superpower-inside-chat-work-status',
     });
-    workStatus.setText(progressText ?? '');
-    setHidden(workStatus, !progressText?.trim());
+    workStatus.root.setAttribute('aria-live', 'polite');
+    setHidden(workStatus.root, !progressText?.trim());
 
     const thinking = layout.panels.work.createEl('details', {
       cls: 'superpower-inside-chat-thinking superpower-inside-chat-reasoning',
@@ -1550,17 +1612,27 @@ export class ChatView extends ItemView {
     if (shouldShowStreamingPlaceholders) {
       thinking.open = true;
     }
-    thinking.addEventListener('toggle', () => {
-      if (this.autoScroll) this.scrollToBottom();
-    });
+    const thinkingContentId = `superpower-inside-chat-thinking-${encodeURIComponent(messageId)}`;
     const thinkingSummary = thinking.createEl('summary');
     const thinkingIcon = thinkingSummary.createSpan({
       cls: 'superpower-inside-chat-layer-icon',
     });
     setIcon(thinkingIcon, 'brain');
     thinkingSummary.createSpan({ text: t('reasoningLabel') });
+    const thinkingChevron = thinkingSummary.createSpan({
+      cls: 'superpower-inside-disclosure-icon',
+      attr: { 'aria-hidden': 'true' },
+    });
+    setIcon(thinkingChevron, 'chevron-right');
+    thinkingSummary.setAttribute('aria-controls', thinkingContentId);
+    thinkingSummary.setAttribute('aria-expanded', String(thinking.open));
+    thinking.addEventListener('toggle', () => {
+      thinkingSummary.setAttribute('aria-expanded', String(thinking.open));
+      if (this.autoScroll) this.scrollToBottom();
+    });
     const thinkingContent = thinking.createDiv({
       cls: 'superpower-inside-chat-thinking-content superpower-inside-chat-reasoning-content',
+      attr: { id: thinkingContentId },
     });
     thinkingContent.setText(reasoning ?? t('thinkingPlaceholder'));
 
@@ -1574,12 +1646,6 @@ export class ChatView extends ItemView {
     const answerLayer = layout.panels.answer.createDiv({
       cls: 'superpower-inside-chat-answer',
     });
-    const answerLabel = answerLayer.createDiv({
-      cls: 'superpower-inside-chat-answer-label',
-    });
-    const answerIcon = answerLabel.createSpan({ cls: 'superpower-inside-chat-layer-icon' });
-    setIcon(answerIcon, 'message-square-text');
-    answerLabel.createSpan({ text: t('answerLabel') });
     const bubble = answerLayer.createDiv({
       cls: 'superpower-inside-chat-bubble assistant',
     });
@@ -1666,6 +1732,10 @@ export class ChatView extends ItemView {
           thinkingContent.setText('');
           thinking.open = false;
         }
+        const summary = thinking.querySelector('summary');
+        if (isDomInstance(summary, HTMLElement)) {
+          summary.setAttribute('aria-expanded', String(thinking.open));
+        }
       } else if (!hasReasoning && isDone) {
         thinking.open = false;
       }
@@ -1673,7 +1743,10 @@ export class ChatView extends ItemView {
 
     const workStatus = bubbleContainer.querySelector('.superpower-inside-chat-work-status');
     if (isDomInstance(workStatus, HTMLElement)) {
-      workStatus.setText(progressText ?? '');
+      const workStatusText = workStatus.querySelector('.superpower-inside-tone-status-text');
+      if (isDomInstance(workStatusText, HTMLElement)) {
+        workStatusText.setText(progressText ?? '');
+      }
       setHidden(workStatus, !progressText?.trim());
     }
 
@@ -1686,24 +1759,7 @@ export class ChatView extends ItemView {
 
     const bubble = bubbleContainer.querySelector('.superpower-inside-chat-bubble.assistant');
     if (isDomInstance(bubble, HTMLElement)) {
-      const meta = bubbleContainer.querySelector('.superpower-inside-chat-meta');
-      const generatingLabel = meta?.querySelector('.superpower-inside-chat-generating-label');
       if (!isDone) {
-        if (
-          !content.trim() &&
-          !generatingLabel &&
-          !bubbleContainer
-            .querySelector('.superpower-inside-chat-thinking-content')
-            ?.textContent?.trim() &&
-          !(toolCalls && toolCalls.length > 0)
-        ) {
-          const label = bubbleContainer.ownerDocument.createElement('span');
-          label.className = 'superpower-inside-chat-generating-label';
-          label.textContent = t('chatGeneratingResponse');
-          if (isDomInstance(meta, HTMLElement)) {
-            meta.appendChild(label);
-          }
-        }
         this.scheduleStreamingMarkdownRender(bubble, content);
       } else {
         this.cancelStreamingMarkdownRender();
@@ -1713,9 +1769,6 @@ export class ChatView extends ItemView {
           void this.renderMarkdownBubble(bubble, content).then(() =>
             this.sourcePanel.linkAnswerCitationMarkers(bubbleContainer, citations ?? []),
           );
-        }
-        if (isDomInstance(generatingLabel, HTMLElement)) {
-          generatingLabel.remove();
         }
         wrapper.classList.remove('generating');
       }
@@ -1730,7 +1783,12 @@ export class ChatView extends ItemView {
     );
     layout.update({
       hasAnswer: Boolean(content.trim() || assistantQuestion),
-      hasWork: Boolean(reasoning?.trim() || toolCalls?.length || progressText?.trim()),
+      hasWork: Boolean(
+        reasoning?.trim() ||
+          toolCalls?.length ||
+          progressText?.trim() ||
+          (!isDone && !content.trim()),
+      ),
       sourceCount: this.getAssistantResponseSourceCount({
         citations,
         sourceWarnings,
@@ -1742,6 +1800,7 @@ export class ChatView extends ItemView {
   private renderAssistantQuestionCard(container: HTMLElement, question: AssistantQuestion): void {
     container.empty();
     container.addClass('superpower-inside-chat-question-card');
+    const questionId = `superpower-inside-chat-question-${++questionCardSequence}`;
     const prompt = container.createDiv({
       cls: 'superpower-inside-chat-question-prompt',
       text: question.prompt,
@@ -1781,18 +1840,25 @@ export class ChatView extends ItemView {
 
     let freeTextInput: HTMLTextAreaElement | null = null;
     if (question.allowFreeText) {
+      const freeTextId = `${questionId}-free-text`;
+      container.createEl('label', {
+        cls: 'superpower-inside-chat-question-free-text-label',
+        text: t('assistantQuestionFreeTextPlaceholder'),
+        attr: { for: freeTextId },
+      });
       freeTextInput = container.createEl('textarea', {
         cls: 'superpower-inside-chat-question-free-text',
-        attr: { placeholder: t('assistantQuestionFreeTextPlaceholder') },
+        attr: { id: freeTextId, rows: '3' },
       });
     }
 
-    const submit = container.createEl('button', {
-      cls: 'superpower-inside-chat-question-submit',
-      text:
+    const submit = createButton(container, {
+      label:
         question.selectionMode === 'multiple'
           ? t('assistantQuestionCompleteSelection')
           : t('assistantQuestionSendAnswer'),
+      variant: 'primary',
+      className: 'superpower-inside-chat-question-submit',
     });
     submit.addEventListener('click', () => {
       const selectedLabels = question.choices
@@ -1894,8 +1960,8 @@ export class ChatView extends ItemView {
     const heading = citation.heading ? `#${citation.heading}` : '';
     try {
       await navigator.clipboard.writeText(`[[${citation.filePath}${heading}]]`);
-      button.setText(t('copied'));
-      window.setTimeout(() => button.setText(t('sourceCopyLinkAction')), 1500);
+      setIconButtonLabel(button, t('copied'));
+      window.setTimeout(() => setIconButtonLabel(button, t('sourceCopyLinkAction')), 1500);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       new Notice(t('sourceCopyLinkFailedNotice', { message }), 5000);
@@ -1931,7 +1997,7 @@ export class ChatView extends ItemView {
 
   private async renderMarkdownBubble(bubble: HTMLElement, content: string): Promise<void> {
     await renderMarkdownToElement(this.app, bubble, content, '', this);
-    enhanceCodeBlocks(bubble);
+    enhanceMarkdownContent(bubble);
     this.stylizeMentions(bubble);
   }
 
@@ -1997,34 +2063,29 @@ export class ChatView extends ItemView {
   }
 
   private renderMessageMeta(meta: HTMLElement, msg: ChatMessageWithMeta): void {
-    meta.empty();
     const technicalSummary = createChatMessageTechnicalSummary(msg);
     if (technicalSummary) {
       meta.setAttribute('title', technicalSummary);
     } else {
       meta.removeAttribute('title');
     }
+    let itemsHost = meta.querySelector<HTMLElement>('.superpower-inside-chat-meta-items');
+    if (!isDomInstance(itemsHost, HTMLElement)) {
+      itemsHost = meta.createDiv({ cls: 'superpower-inside-chat-meta-items' });
+    }
+    itemsHost.empty();
     for (const item of createChatMessageMetaItems(msg)) {
-      const el = meta.createSpan({ cls: item.className });
       if (item.kind === 'status') {
-        const icon = el.createSpan({
-          cls: 'superpower-inside-chat-message-status-icon',
-          attr: { 'aria-hidden': 'true' },
+        const tone =
+          msg.status === 'error' ? 'danger' : msg.status === 'complete' ? 'success' : 'neutral';
+        const status = createToneStatus(itemsHost, {
+          tone,
+          text: item.text,
+          className: item.className,
         });
-        setIcon(
-          icon,
-          msg.status === 'complete'
-            ? 'check'
-            : msg.status === 'error'
-              ? 'circle-alert'
-              : 'loader-circle',
-        );
-        el.createSpan({ text: item.text });
+        if (item.title) status.root.setAttribute('title', item.title);
       } else {
-        el.setText(item.text);
-      }
-      if (item.title) {
-        el.setAttribute('title', item.title);
+        itemsHost.createSpan({ cls: item.className, text: item.text });
       }
     }
   }
@@ -2035,29 +2096,34 @@ export class ChatView extends ItemView {
   ): void {
     const meta = bubbleContainer.querySelector('.superpower-inside-chat-meta');
     if (!isDomInstance(meta, HTMLElement)) return;
-    meta.querySelector('.superpower-inside-chat-response-collapse')?.remove();
-    const button = meta.createEl('button', {
-      cls: 'superpower-inside-chat-response-collapse',
-      attr: {
-        type: 'button',
-        'aria-controls': response.id,
-      },
-    });
+    let button = meta.querySelector<HTMLButtonElement>('.superpower-inside-chat-response-collapse');
+    if (!isDomInstance(button, HTMLButtonElement)) {
+      button = createIconButton(meta, {
+        icon: 'chevron-right',
+        ariaLabel: t('assistantResponseCollapse'),
+        title: t('assistantResponseCollapse'),
+        variant: 'ghost',
+        className: 'superpower-inside-chat-response-collapse',
+      });
+    }
+    const collapseButton = button;
     const setExpanded = (expanded: boolean): void => {
       const label = expanded ? t('assistantResponseCollapse') : t('assistantResponseExpand');
-      button.setAttribute('aria-expanded', String(expanded));
-      button.setAttribute('aria-label', label);
-      button.setAttribute('title', label);
+      collapseButton.setAttribute('aria-expanded', String(expanded));
+      collapseButton.setAttribute('aria-controls', response.id);
+      collapseButton.setAttribute('aria-label', label);
+      collapseButton.setAttribute('title', label);
       response.hidden = !expanded;
       const actions = bubbleContainer.querySelector('.superpower-inside-chat-message-actions');
       if (isDomInstance(actions, HTMLElement)) {
         actions.hidden = !expanded;
       }
-      setIcon(button, expanded ? 'chevron-down' : 'chevron-right');
     };
     setExpanded(!response.hidden);
-    button.addEventListener('click', () => {
-      setExpanded(button.getAttribute('aria-expanded') !== 'true');
+    if (collapseButton.dataset.bound === 'true') return;
+    collapseButton.dataset.bound = 'true';
+    collapseButton.addEventListener('click', () => {
+      setExpanded(collapseButton.getAttribute('aria-expanded') !== 'true');
     });
   }
 
@@ -2103,8 +2169,28 @@ export class ChatView extends ItemView {
     section.empty();
     if (isDomInstance(section, HTMLDetailsElement)) {
       section.open = rows.some((row) => row.active && row.id === msg.id);
+      if (!section.dataset.variantBound) {
+        section.dataset.variantBound = 'true';
+        section.addEventListener('toggle', () => {
+          const summaryEl = section.querySelector('summary');
+          if (isDomInstance(summaryEl, HTMLElement)) {
+            summaryEl.setAttribute('aria-expanded', String(section.open));
+          }
+        });
+      }
     }
-    section.createEl('summary', { text: t('variantCompareTitle') });
+    const summary = section.createEl('summary', {
+      cls: 'superpower-inside-chat-variant-compare-summary',
+      attr: {
+        'aria-expanded': String(isDomInstance(section, HTMLDetailsElement) ? section.open : false),
+      },
+    });
+    const summaryIcon = summary.createSpan({
+      cls: 'superpower-inside-disclosure-icon',
+      attr: { 'aria-hidden': 'true' },
+    });
+    setIcon(summaryIcon, 'chevron-right');
+    summary.createSpan({ text: t('variantCompareTitle') });
     for (const row of rows) {
       const item = section.createDiv({
         cls: `superpower-inside-chat-variant-row ${row.active ? 'active' : ''}`,
@@ -2200,14 +2286,29 @@ export class ChatView extends ItemView {
 
     if (msg.role === 'assistant' && msg.errorKind) {
       actions.addClass('has-error');
-      for (const [index, recoveryAction] of createChatRecoveryActions(msg.errorKind).entries()) {
-        const button = registerActionButton(
-          actions.createEl('button', {
-            text: recoveryAction.label,
-            cls: index === 0 ? 'mod-cta' : undefined,
-          }),
-          createRecoveryMessageActionId(recoveryAction.id),
-        );
+      const recoveryActions = createChatRecoveryActions(msg.errorKind);
+      const presentation = createChatErrorPresentation(msg.errorKind).content.trim();
+      const headline = presentation.split('\n')[0] || t('chatErrorGeneric');
+      const rawContent = msg.content.trim();
+      const detail =
+        rawContent.startsWith(headline) && rawContent.length > headline.length
+          ? rawContent.slice(headline.length).trim()
+          : '';
+      const band = createStatusBand(actions, {
+        tone: 'danger',
+        headline,
+        detail: detail || undefined,
+      });
+      band.root.addClass('superpower-inside-chat-status-block');
+      const actionRow = band.root.createDiv({ cls: 'superpower-inside-status-band-action' });
+      for (const [index, recoveryAction] of recoveryActions.entries()) {
+        const variant =
+          index === 0 ? 'primary' : recoveryAction.id === 'copy-debug' ? 'ghost' : 'secondary';
+        const button = createButton(actionRow, {
+          label: recoveryAction.label,
+          variant,
+        });
+        registerActionButton(button, createRecoveryMessageActionId(recoveryAction.id));
         if (
           recoveryAction.id === 'retry-same-context' &&
           msg.errorRetryAt &&
@@ -2228,35 +2329,19 @@ export class ChatView extends ItemView {
       }
       this.renderVariantNavIfNeeded(actions, msg);
       if (msg.errorMessage) {
-        const diagnostics = actions.createDiv({
-          cls: 'superpower-inside-chat-error-diagnostics',
+        const diagnostics = createDisclosure(band.root, {
+          id: renderState.diagnosticsContentId,
+          title: t('chatErrorDiagnostics'),
+          defaultOpen: renderState.diagnosticsExpanded,
+          rootClassName: 'superpower-inside-chat-error-diagnostics',
+          buttonClassName: 'superpower-inside-chat-error-diagnostics-toggle',
         });
-        const diagnosticsToggle = registerActionButton(
-          diagnostics.createEl('button', {
-            cls: 'superpower-inside-chat-error-diagnostics-toggle',
-            attr: {
-              type: 'button',
-              'aria-controls': renderState.diagnosticsContentId,
-            },
-          }),
+        registerActionButton(
+          diagnostics.button,
           createChatMessageActionId('error-diagnostics'),
         );
-        const diagnosticsIcon = diagnosticsToggle.createSpan({
-          cls: 'superpower-inside-chat-error-diagnostics-toggle-icon',
-        });
-        diagnosticsToggle.createSpan({ text: t('chatErrorDiagnostics') });
-        const diagnosticsContent = diagnostics.createEl('pre', {
-          text: msg.errorMessage,
-        });
-        diagnosticsContent.id = renderState.diagnosticsContentId;
-        const setDiagnosticsExpanded = (expanded: boolean): void => {
-          diagnosticsToggle.setAttribute('aria-expanded', String(expanded));
-          diagnosticsContent.hidden = !expanded;
-          setIcon(diagnosticsIcon, expanded ? 'chevron-down' : 'chevron-right');
-        };
-        setDiagnosticsExpanded(renderState.diagnosticsExpanded);
-        diagnosticsToggle.addEventListener('click', () => {
-          setDiagnosticsExpanded(diagnosticsToggle.getAttribute('aria-expanded') !== 'true');
+        diagnostics.panel.createEl('pre', {
+          text: redactDebugDetail(msg.errorMessage),
         });
       }
       restoreActionFocus();
@@ -2264,12 +2349,41 @@ export class ChatView extends ItemView {
     }
 
     if (msg.stopReason === 'cancelled') {
-      actions.createDiv({ text: t('chatGenerationStopped'), attr: { role: 'status' } });
-      const retry = actions.createEl('button', {
-        text: t('messageRetryAction'),
-        attr: { type: 'button' },
+      const band = createStatusBand(actions, {
+        tone: 'neutral',
+        headline: t('chatGenerationStoppedHeadline'),
+        detail: t('chatGenerationStopped'),
       });
+      band.root.addClass('superpower-inside-chat-status-block');
+      const actionRow = band.root.createDiv({ cls: 'superpower-inside-status-band-action' });
+      const retry = registerActionButton(
+        createButton(actionRow, {
+          label: t('messageRetryAction'),
+          variant: 'primary',
+        }),
+        createChatMessageActionId('regenerate'),
+      );
       retry.addEventListener('click', () => void this.regenerateFromAssistant(msg.id));
+    } else if (msg.role === 'assistant' && (msg.sourceWarnings?.length ?? 0) > 0) {
+      const warnings = msg.sourceWarnings ?? [];
+      const firstWarning = warnings[0];
+      const band = createStatusBand(actions, {
+        tone: 'warning',
+        headline: t('sourceUnverifiedCount', { count: warnings.length }),
+        detail: firstWarning?.detail || firstWarning?.label,
+      });
+      band.root.addClass('superpower-inside-chat-status-block');
+      const actionRow = band.root.createDiv({ cls: 'superpower-inside-status-band-action' });
+      const repair = registerActionButton(
+        createButton(actionRow, {
+          label: t('sourceRepairAction'),
+          variant: 'primary',
+        }),
+        createRecoveryMessageActionId('source-repair'),
+      );
+      repair.addEventListener('click', () => {
+        if (firstWarning) this.repairSourceWarning(firstWarning, msg.id);
+      });
     }
 
     const actionButtons = actions.createDiv({
@@ -2280,19 +2394,15 @@ export class ChatView extends ItemView {
       icon: string,
       actionId: string,
     ): HTMLButtonElement => {
-      const button = registerActionButton(
-        actionButtons.createEl('button', {
-          attr: { type: 'button', 'aria-label': label, title: label },
+      return registerActionButton(
+        createButton(actionButtons, {
+          label,
+          icon,
+          variant: 'ghost',
+          className: 'superpower-inside-chat-message-action',
         }),
         actionId,
       );
-      const iconEl = button.createSpan({
-        cls: 'superpower-inside-chat-message-action-icon',
-        attr: { 'aria-hidden': 'true' },
-      });
-      setIcon(iconEl, icon);
-      button.createSpan({ text: label });
-      return button;
     };
     const copyBtn = createVisibleAction(
       t('messageCopyAction'),
@@ -2313,18 +2423,16 @@ export class ChatView extends ItemView {
 
       const moreLabel = t('assistantResponseMoreActions');
       const moreBtn = registerActionButton(
-        actionButtons.createEl('button', {
-          cls: 'superpower-inside-chat-message-more-actions',
-          attr: {
-            type: 'button',
-            'aria-label': moreLabel,
-            title: moreLabel,
-            'aria-haspopup': 'menu',
-          },
+        createIconButton(actionButtons, {
+          icon: 'ellipsis',
+          ariaLabel: moreLabel,
+          title: moreLabel,
+          variant: 'ghost',
+          className: 'superpower-inside-chat-message-more-actions',
         }),
         createChatMessageActionId('more'),
       );
-      moreBtn.setText(moreLabel);
+      moreBtn.setAttribute('aria-haspopup', 'menu');
       moreBtn.addEventListener('click', () => {
         const menu = new Menu();
         menu.setUseNativeMenu(false);
@@ -2383,9 +2491,11 @@ export class ChatView extends ItemView {
         return;
       case 'copy-debug':
         try {
-          await navigator.clipboard.writeText(msg.errorMessage ?? msg.content);
-          button.setText(t('copied'));
-          window.setTimeout(() => button.setText(action.label), 1500);
+          await navigator.clipboard.writeText(
+            redactDebugDetail(msg.errorMessage ?? msg.content),
+          );
+          setIconButtonLabel(button, t('copied'));
+          window.setTimeout(() => setIconButtonLabel(button, action.label), 1500);
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           new Notice(t('messageCopyFailedNotice', { message }), 5000);
@@ -2419,8 +2529,8 @@ export class ChatView extends ItemView {
     this.noticeSourceWarnings(msg);
     try {
       await navigator.clipboard.writeText(msg.content);
-      button.setText(t('copied'));
-      window.setTimeout(() => button.setText(t('messageCopyAction')), 1500);
+      setIconButtonLabel(button, t('copied'));
+      window.setTimeout(() => setIconButtonLabel(button, t('messageCopyAction')), 1500);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       new Notice(t('messageCopyFailedNotice', { message }), 5000);
@@ -2540,6 +2650,7 @@ export class ChatView extends ItemView {
         filePath: null,
         title: `${this.session.title || t('chatSessionTitle')} branch`,
         isDirty: true,
+        providerSessionId: deriveProviderSessionId(),
       };
       this.rebuildMessagesDOM();
       await this.saveCurrentSession();
@@ -2555,7 +2666,12 @@ export class ChatView extends ItemView {
     this.messages = [];
     this.activeVariantByRoot.clear();
     this.sessionSystemPrompt = null;
-    this.session = { filePath: null, title: '', isDirty: false };
+    this.session = {
+      filePath: null,
+      title: '',
+      isDirty: false,
+      providerSessionId: deriveProviderSessionId(),
+    };
     this.progressTextByMessage?.clear();
     this.clearAutoSaveTimer();
     this.updateSessionTitle();
@@ -2600,7 +2716,12 @@ export class ChatView extends ItemView {
     this.activeVariantByRoot.clear();
     this.sessionSystemPrompt = null;
     this.messageEls.clear();
-    this.session = { filePath: null, title: '', isDirty: false };
+    this.session = {
+      filePath: null,
+      title: '',
+      isDirty: false,
+      providerSessionId: deriveProviderSessionId(),
+    };
     if (this.messagesArea) {
       const children = Array.from(this.messagesArea.children);
       for (const child of children) {
@@ -2618,19 +2739,11 @@ export class ChatView extends ItemView {
       this.sessionTitleEl.textContent = this.session.title || t('chatTabTitle');
       this.sessionTitleEl.toggleClass('unsaved', this.session.isDirty);
     }
-    this.updateSessionInfo();
   }
 
-  private updateSessionInfo(): void {
-    if (!this.sessionInfoEl) return;
-    const parts: string[] = [];
-    if (this.messages.length > 0) {
-      parts.push(`${formatNumber(this.messages.length)}${t('chatMessageUnit')}`);
-    }
-    if (this.session.isDirty) {
-      parts.push('●');
-    }
-    this.sessionInfoEl.setText(parts.join(' '));
+  private setPreparationError(text: string): void {
+    this.preparationErrorTextEl?.setText(text);
+    setHidden(this.preparationErrorEl, false);
   }
 
   private updateSessionTitle(): void {
@@ -2748,6 +2861,7 @@ export class ChatView extends ItemView {
         filePath,
         title: session.title || '',
         isDirty: false,
+        providerSessionId: deriveProviderSessionId(filePath),
       };
       this.rebuildMessagesDOM();
       this.updateHeaderTitle();
@@ -2961,7 +3075,11 @@ export class ChatView extends ItemView {
     };
 
     try {
-      const resolved = await prepareChatProviderForModel(this.plugin.settings, selectedModel);
+      const resolved = await prepareChatProviderForModel(
+        this.plugin.settings,
+        selectedModel,
+        this.session?.providerSessionId,
+      );
       if (!isChatRunActive(this.activeRun, run)) return;
       if (!resolved) {
         new Notice(t('noActiveProviderNotice'));
@@ -3063,8 +3181,7 @@ export class ChatView extends ItemView {
         this.restoreSubmittedDraft();
         this.pendingRegeneration = null;
         this.setLoading(false);
-        this.preparationErrorEl?.setText(t('answerNotePreparing'));
-        setHidden(this.preparationErrorEl, false);
+        this.setPreparationError(t('answerNotePreparing'));
         const detail = error instanceof Error ? error.message : String(error);
         new Notice(t('contextSearchLoadFailed', { error: redactDebugDetail(detail) }), 5000);
       }
@@ -3176,13 +3293,15 @@ export class ChatView extends ItemView {
       elapsedMs: 0,
       capability: providerCapability,
     });
+    const initialRetrievalWait = requiresVaultSearch && retrievalReadiness !== 'ready';
+    const initialProgressText = initialRetrievalWait
+      ? t('chatRetrievalWaiting')
+      : providerCapability.streaming
+        ? undefined
+        : waitStatus.headline;
     const assistantId = this.addMessage(
       'assistant',
-      requiresVaultSearch && retrievalReadiness !== 'ready'
-        ? t('chatRetrievalWaiting')
-        : providerCapability.streaming
-          ? ''
-          : waitStatus.headline,
+      '',
       undefined,
       undefined,
       {
@@ -3191,6 +3310,7 @@ export class ChatView extends ItemView {
         providerLabel,
         model: modelName,
         providerCapability,
+        progressText: initialProgressText,
         ...toTurnMeta(),
         ...contextMeta,
         ...assistantVariantMeta,
@@ -3237,6 +3357,7 @@ export class ChatView extends ItemView {
         if (retrievalReadiness !== 'ready') {
           this.updateMessage(assistantId, '', false, undefined, undefined, {
             ...contextMeta,
+            progressText: '',
             ...applyTurnEvent({ type: 'context-built' }),
           });
         }
@@ -4020,12 +4141,6 @@ export class ChatView extends ItemView {
       }
       if (assistantWrapper) {
         assistantWrapper.classList.remove('generating');
-        const generatingLabel = assistantWrapper.querySelector(
-          '.superpower-inside-chat-generating-label',
-        );
-        if (isDomInstance(generatingLabel, HTMLElement)) {
-          generatingLabel.remove();
-        }
       }
     } catch (err) {
       const ownsRun = isChatRunOwner(this.activeRun, run);
@@ -4094,12 +4209,6 @@ export class ChatView extends ItemView {
         });
         if (assistantWrapper) {
           assistantWrapper.classList.remove('generating');
-          const generatingLabel = assistantWrapper.querySelector(
-            '.superpower-inside-chat-generating-label',
-          );
-          if (isDomInstance(generatingLabel, HTMLElement)) {
-            generatingLabel.remove();
-          }
         }
       } else {
         const errorTurnMeta = applyTurnEvent({ type: 'error', errorMessage: errDetail });
@@ -4151,8 +4260,7 @@ export class ChatView extends ItemView {
     this.isStreaming = state.isStreaming;
     if (this.sendBtn) {
       this.sendBtn.disabled = state.sendButton.disabled;
-      this.sendBtn.setText(state.sendButton.text);
-      this.sendBtn.toggleClass('superpower-inside-chat-stop-all', loading);
+      setIconButtonLabel(this.sendBtn, state.sendButton.text);
       this.sendBtn.setAttribute(
         'aria-label',
         loading ? state.runControl.stopText : state.sendButton.text,
@@ -5123,6 +5231,7 @@ export class ChatView extends ItemView {
         const resumedProvider = await prepareChatProviderForModel(
           this.plugin.settings,
           buildStoredChatModelRef(message.providerKey, message.model),
+          this.session?.providerSessionId,
         );
         if (!resumedProvider) throw new Error(t('noActiveProviderNotice'));
         const provider = withTurnUsage(
@@ -5590,63 +5699,29 @@ export class ChatView extends ItemView {
       cls: 'superpower-inside-tool-call-name',
       text: toolName || t('messageTool'),
     });
-    const statusBadge = callRow.createSpan({
-      cls: `superpower-inside-tool-call-status ${status}`,
-    });
-    const statusIcon = statusBadge.createSpan({
-      cls: 'superpower-inside-tool-call-status-icon',
-      attr: { 'aria-hidden': 'true' },
-    });
-    setIcon(
-      statusIcon,
-      status === 'running' ? 'loader-circle' : status === 'success' ? 'check' : 'circle-alert',
-    );
-    statusBadge.createSpan({
+    const statusBadge = createToneStatus(callRow, {
+      tone: status === 'error' ? 'danger' : status === 'success' ? 'success' : 'neutral',
       text:
         status === 'running'
           ? t('chatStatusRunning')
           : status === 'success'
             ? t('chatStatusDone')
             : t('chatStatusError'),
+      className: `superpower-inside-tool-call-status ${status}`,
     });
-
-    const resultArea = bubble.createDiv({ cls: 'superpower-inside-tool-result' });
-    if (resultText && status !== 'running') {
-      void this.renderMarkdownBubble(resultArea, resultText);
-    }
+    statusBadge.root.setAttribute('role', 'status');
+    statusBadge.root.setAttribute('aria-live', 'polite');
 
     if (resultText && status !== 'running') {
-      const resultId = `superpower-inside-tool-result-${this.localToolCallSequence++}`;
-      resultArea.id = resultId;
-      const toggle = bubble.createEl('button', {
-        cls: 'superpower-inside-tool-result-toggle collapsed',
-        attr: {
-          type: 'button',
-          'aria-expanded': 'false',
-          'aria-controls': resultId,
-        },
+      const disclosure = createDisclosure(bubble, {
+        id: `superpower-inside-tool-result-${this.localToolCallSequence++}`,
+        title: t('toolResult'),
+        defaultOpen: false,
+        rootClassName: 'superpower-inside-tool-result-disclosure',
+        buttonClassName: 'superpower-inside-tool-result-toggle',
       });
-      const toggleIcon = toggle.createSpan({
-        cls: 'superpower-inside-tool-result-toggle-chevron',
-        attr: { 'aria-hidden': 'true' },
-      });
-      setIcon(toggleIcon, 'chevron-right');
-      toggle.createSpan({ text: t('toolResult') });
-      toggle.addEventListener('click', () => {
-        const isCollapsed = resultArea.classList.contains('collapsed');
-        if (isCollapsed) {
-          resultArea.classList.remove('collapsed');
-          toggle.classList.remove('collapsed');
-          toggle.setAttribute('aria-expanded', 'true');
-          setIcon(toggleIcon, 'chevron-down');
-        } else {
-          resultArea.classList.add('collapsed');
-          toggle.classList.add('collapsed');
-          toggle.setAttribute('aria-expanded', 'false');
-          setIcon(toggleIcon, 'chevron-right');
-        }
-      });
-      resultArea.classList.add('collapsed');
+      disclosure.panel.addClass('superpower-inside-tool-result');
+      void this.renderMarkdownBubble(disclosure.panel, resultText);
     }
   }
 }

@@ -1,5 +1,6 @@
 import { t } from '../i18n';
 import { isDomInstance } from '../utils/dom';
+import { createButton, createToneStatus, type StatusTone } from '../utils/ui-primitives';
 import type { ToolCallRecord } from './types';
 import { planNativeVaultToolRequestRust } from '../core/rust-core';
 import { resolveNamedNativeVaultAction } from '../agent/native-vault-tool';
@@ -168,6 +169,12 @@ function getToolCallStatusView(status: ToolCallRecord['status']): {
   return { iconName: 'circle-alert', text: t('chatStatusError') };
 }
 
+function getToolCallStatusTone(status: ToolCallRecord['status']): StatusTone {
+  if (status === 'success') return 'success';
+  if (status === 'error') return 'danger';
+  return 'neutral';
+}
+
 export class ToolCallPanel {
   constructor(private readonly handlers: ToolCallPanelHandlers) {}
 
@@ -216,12 +223,14 @@ export class ToolCallPanel {
           cls: 'superpower-inside-tool-call-name',
           text: view.placeholder.nameText,
         });
-        const statusBadge = header.createSpan({ cls: view.placeholder.statusClassName });
-        this.renderToolCallStatus(
-          statusBadge,
-          view.placeholder.statusIconName,
-          view.placeholder.statusText,
-        );
+        const statusBadge = createToneStatus(header, {
+          tone: 'neutral',
+          text: view.placeholder.statusText,
+          className: `superpower-inside-tool-call-status ${view.placeholder.statusClassName.split(' ').at(-1) ?? 'running'}`,
+        });
+        statusBadge.root.setAttribute('role', 'status');
+        statusBadge.root.setAttribute('aria-live', 'polite');
+        statusBadge.root.setAttribute('aria-label', view.placeholder.statusText);
       }
       return;
     }
@@ -256,7 +265,14 @@ export class ToolCallPanel {
           cls: 'superpower-inside-tool-call-name',
           text: rowView.nameText,
         });
-        header.createSpan({ cls: rowView.statusClassName });
+        const statusBadge = createToneStatus(header, {
+          tone: getToolCallStatusTone(rowView.status),
+          text: rowView.statusText,
+          className: `superpower-inside-tool-call-status ${rowView.status}`,
+        });
+        statusBadge.root.setAttribute('role', 'status');
+        statusBadge.root.setAttribute('aria-live', 'polite');
+        statusBadge.root.setAttribute('aria-label', rowView.statusText);
         const summary = callGroup.createSpan({ cls: 'superpower-inside-tool-call-summary' });
         summary.hidden = true;
       } else {
@@ -269,8 +285,12 @@ export class ToolCallPanel {
 
       const statusBadge = callGroup.querySelector('.superpower-inside-tool-call-status');
       if (isDomInstance(statusBadge, HTMLElement)) {
-        statusBadge.className = rowView.statusClassName;
-        this.renderToolCallStatus(statusBadge, rowView.statusIconName, rowView.statusText);
+        statusBadge.className = `superpower-inside-tone-status is-${getToolCallStatusTone(rowView.status)} superpower-inside-tool-call-status ${rowView.status}`;
+        statusBadge.setAttribute('aria-label', rowView.statusText);
+        const statusText = statusBadge.querySelector('.superpower-inside-tone-status-text');
+        if (isDomInstance(statusText, HTMLElement)) {
+          statusText.setText(rowView.statusText);
+        }
       }
 
       const resultSummary = callGroup.querySelector('.superpower-inside-tool-call-summary');
@@ -287,12 +307,12 @@ export class ToolCallPanel {
         rowView.approvalRequired &&
         !callGroup.querySelector('.superpower-inside-tool-call-approve')
       ) {
-        const approveBtn = callGroup.createEl('button', {
-          cls: 'superpower-inside-tool-call-approve',
-          text: t('toolApproveExecution'),
+        const approveBtn = createButton(callGroup, {
+          label: t('toolApproveExecution'),
+          variant: 'secondary',
+          ariaLabel: t('toolApproveExecution'),
+          className: 'superpower-inside-tool-call-approve',
         });
-        approveBtn.setAttribute('type', 'button');
-        approveBtn.setAttribute('aria-label', t('toolApproveExecution'));
         const details = callGroup.querySelector('.superpower-inside-tool-call-details');
         if (details) callGroup.insertBefore(approveBtn, details);
         approveBtn.addEventListener('click', () => {
@@ -324,7 +344,7 @@ export class ToolCallPanel {
           cls: 'superpower-inside-tool-call-details-icon',
           attr: { 'aria-hidden': 'true' },
         });
-        this.handlers.setIcon(detailsIcon, details.open ? 'chevron-down' : 'chevron-right');
+        this.handlers.setIcon(detailsIcon, 'chevron-right');
         detailsSummary.createSpan({
           cls: 'superpower-inside-tool-call-details-label',
           text: rowView.detailsLabel,
@@ -335,7 +355,6 @@ export class ToolCallPanel {
         });
         details.addEventListener('toggle', () => {
           detailsSummary.setAttribute('aria-expanded', String(details.open));
-          this.handlers.setIcon(detailsIcon, details.open ? 'chevron-down' : 'chevron-right');
         });
 
         if (rowView.argumentsPreview) {
@@ -374,26 +393,6 @@ export class ToolCallPanel {
           element.remove();
         }
       });
-  }
-
-  private renderToolCallStatus(
-    statusBadge: HTMLElement,
-    iconName: string,
-    statusText: string,
-  ): void {
-    statusBadge.empty();
-    statusBadge.setAttribute('role', 'status');
-    statusBadge.setAttribute('aria-live', 'polite');
-    statusBadge.setAttribute('aria-label', statusText);
-    const icon = statusBadge.createSpan({
-      cls: 'superpower-inside-tool-call-status-icon',
-      attr: { 'aria-hidden': 'true' },
-    });
-    this.handlers.setIcon(icon, iconName);
-    statusBadge.createSpan({
-      cls: 'superpower-inside-tool-call-status-text',
-      text: statusText,
-    });
   }
 }
 

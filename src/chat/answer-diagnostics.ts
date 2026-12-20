@@ -1,6 +1,6 @@
-import { setIcon } from 'obsidian';
 import { t } from '../i18n';
 import { isDomInstance } from '../utils/dom';
+import { createDisclosure } from '../utils/ui-primitives';
 import { createCitationCardView } from './source-panel';
 import type { ChatMessageWithMeta } from './types';
 import { planResearchCitationIndicesRust } from '../core/rust-core';
@@ -11,50 +11,7 @@ export function hasAnswerDiagnostics(message: ChatMessageWithMeta): boolean {
   return message.role === 'assistant';
 }
 
-/** 펼침 버튼은 유지하여 스트리밍 갱신으로 포커스나 사용자의 선택을 잃지 않습니다. */
-export function renderAnswerDiagnostics(
-  container: HTMLElement,
-  message: ChatMessageWithMeta,
-): void {
-  if (!hasAnswerDiagnostics(message)) return;
-  let section = container.querySelector('.superpower-inside-answer-diagnostics');
-  if (!isDomInstance(section, HTMLElement)) {
-    section = container.createDiv({ cls: 'superpower-inside-answer-diagnostics' });
-    container.prepend(section);
-    const button = section.createEl('button', {
-      cls: 'superpower-inside-answer-diagnostics-toggle',
-      attr: { type: 'button', 'aria-expanded': 'false' },
-    });
-    const icon = button.createSpan({
-      cls: 'superpower-inside-answer-diagnostics-icon',
-      attr: { 'aria-hidden': 'true' },
-    });
-    setIcon(icon, 'chevron-right');
-    button.createSpan({ cls: 'superpower-inside-answer-diagnostics-title' });
-    section.createDiv({ cls: 'superpower-inside-answer-diagnostics-summary' });
-    const content = section.createDiv({ cls: 'superpower-inside-answer-diagnostics-content' });
-    content.id = `answer-diagnostics-${++diagnosticsSequence}`;
-    content.hidden = true;
-    button.setAttribute('aria-controls', content.id);
-    button.addEventListener('click', () => {
-      const expanded = button.getAttribute('aria-expanded') !== 'true';
-      button.setAttribute('aria-expanded', String(expanded));
-      setIcon(icon, expanded ? 'chevron-down' : 'chevron-right');
-      content.hidden = !expanded;
-    });
-  }
-
-  const button = section.querySelector('.superpower-inside-answer-diagnostics-toggle');
-  const summary = section.querySelector('.superpower-inside-answer-diagnostics-summary');
-  const content = section.querySelector('.superpower-inside-answer-diagnostics-content');
-  if (
-    !isDomInstance(button, HTMLElement) ||
-    !isDomInstance(summary, HTMLElement) ||
-    !isDomInstance(content, HTMLElement)
-  )
-    return;
-  const title = button.querySelector('.superpower-inside-answer-diagnostics-title');
-  if (isDomInstance(title, HTMLElement)) title.setText(t('answerDiagnosticsTitle'));
+function createSummaryText(message: ChatMessageWithMeta): string {
   const usage = message.usageSnapshot;
   const totals: string[] = [];
   if (usage?.inputTokens !== undefined)
@@ -76,7 +33,41 @@ export function renderAnswerDiagnostics(
   } else if (usage?.partial) {
     summaryParts.push(t('answerDiagnosticsUsageFieldsPartial'));
   }
-  summary.setText(summaryParts.join(' · '));
+  return summaryParts.join(' · ');
+}
+
+/** 펼침 버튼은 유지하여 스트리밍 갱신으로 포커스나 사용자의 선택을 잃지 않습니다. */
+export function renderAnswerDiagnostics(
+  container: HTMLElement,
+  message: ChatMessageWithMeta,
+): void {
+  if (!hasAnswerDiagnostics(message)) return;
+  let section = container.querySelector('.superpower-inside-answer-diagnostics');
+  if (!isDomInstance(section, HTMLElement)) {
+    const disclosure = createDisclosure(container, {
+      id: `answer-diagnostics-${++diagnosticsSequence}`,
+      title: t('answerDiagnosticsTitle'),
+      summary: createSummaryText(message),
+      defaultOpen: false,
+      rootClassName: 'superpower-inside-answer-diagnostics',
+      buttonClassName: 'superpower-inside-answer-diagnostics-toggle',
+    });
+    section = disclosure.root;
+  }
+
+  const toggle = section.querySelector('.superpower-inside-answer-diagnostics-toggle');
+  const summary = section.querySelector('.superpower-inside-disclosure-summary');
+  const content = section.querySelector('.superpower-inside-disclosure-panel');
+  if (
+    !isDomInstance(toggle, HTMLElement) ||
+    !isDomInstance(summary, HTMLElement) ||
+    !isDomInstance(content, HTMLElement)
+  )
+    return;
+  const title = toggle.querySelector('.superpower-inside-disclosure-title');
+  if (isDomInstance(title, HTMLElement)) title.setText(t('answerDiagnosticsTitle'));
+  const usage = message.usageSnapshot;
+  summary.setText(createSummaryText(message));
 
   content.empty();
   if (message.indexedReviewNotice) {

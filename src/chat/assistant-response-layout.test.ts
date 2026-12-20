@@ -72,6 +72,13 @@ class TestHTMLElement {
     this.focusCount += 1;
   }
 
+  toggleClass(name: string, enabled?: boolean): void {
+    const classes = new Set(this.className.split(/\s+/).filter(Boolean));
+    if (enabled ?? !classes.has(name)) classes.add(name);
+    else classes.delete(name);
+    this.className = [...classes].join(' ');
+  }
+
   private dispatch(type: string, key: string): TestEvent {
     const event: TestEvent = {
       key,
@@ -207,10 +214,14 @@ describe('Assistant response layout DOM contract', () => {
 
     expect(layout.tabList.getAttribute('role')).toBe('tablist');
     expect(layout.tabList.getAttribute('aria-label')).toBe('AI 응답');
+    expect(layout.tabList.className).toContain('superpower-inside-tabs');
     expect(layout.tabs.answer.getAttribute('role')).toBe('tab');
+    expect(layout.tabs.answer.className).toContain('superpower-inside-tab');
     expect(layout.tabs.answer.getAttribute('aria-controls')).toBe('message-1-panel-answer');
     expect(layout.tabs.answer.getAttribute('aria-selected')).toBe('true');
+    expect(layout.tabs.answer.className).toContain('is-active');
     expect(layout.panels.answer.getAttribute('role')).toBe('tabpanel');
+    expect(layout.panels.answer.className).toContain('superpower-inside-tab-panel');
     expect(layout.panels.answer.getAttribute('aria-labelledby')).toBe('message-1-tab-answer');
     expect(layout.panels.answer.hidden).toBe(false);
     expect(layout.panels.work.hidden).toBe(true);

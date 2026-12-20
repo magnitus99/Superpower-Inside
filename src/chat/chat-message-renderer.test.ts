@@ -17,7 +17,7 @@ const baseMessage: ChatMessageWithMeta = {
 };
 
 describe('ChatMessageRenderer meta contract', () => {
-  it('AI 메시지는 역할/짧은 시각/상태만 표시하고 기술 정보는 별도로 보존한다', () => {
+  it('AI 메시지는 반복 역할 라벨 없이 시각과 진행 상태만 표시하고 기술 정보는 별도로 보존한다', () => {
     const referenceDate = new Date('2026-01-01T00:30:00.000Z');
     const items = createChatMessageMetaItems(
       {
@@ -42,7 +42,6 @@ describe('ChatMessageRenderer meta contract', () => {
     );
 
     expect(items.map((item) => [item.kind, item.className, item.text])).toEqual([
-      ['role', 'superpower-inside-chat-role', 'Superpower Inside'],
       [
         'timestamp',
         'superpower-inside-chat-timestamp',
@@ -91,20 +90,38 @@ describe('ChatMessageRenderer meta contract', () => {
     ]);
   });
 
-  it('AI 완료 상태는 텍스트와 semantic icon을 렌더링할 수 있도록 status kind를 유지한다', () => {
-    const statusItem = createChatMessageMetaItems(
+  it('AI 완료 상태는 역할·완료 라벨을 반복하지 않고 시각만 남긴다', () => {
+    const items = createChatMessageMetaItems(
       {
         ...baseMessage,
         status: 'complete',
         turnStage: 'complete',
       },
       new Date('2026-01-01T00:30:00.000Z'),
+    );
+
+    expect(items.map((item) => item.kind)).toEqual(['timestamp']);
+    expect(items.at(-1)).toEqual({
+      kind: 'timestamp',
+      className: 'superpower-inside-chat-timestamp',
+      text: formatChatMessageTimestamp(baseMessage.createdAt, new Date('2026-01-01T00:30:00.000Z')),
+    });
+  });
+
+  it('오류 상태는 완료 여부와 별도로 상태 항목을 유지한다', () => {
+    const statusItem = createChatMessageMetaItems(
+      {
+        ...baseMessage,
+        status: 'error',
+        turnStage: 'error',
+      },
+      new Date('2026-01-01T00:30:00.000Z'),
     ).find((item) => item.kind === 'status');
 
     expect(statusItem).toEqual({
       kind: 'status',
-      className: 'superpower-inside-chat-message-status complete',
-      text: '완료',
+      className: 'superpower-inside-chat-message-status error',
+      text: '오류',
       title: undefined,
     });
   });

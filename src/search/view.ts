@@ -1,8 +1,17 @@
-import { ItemView, Notice, TFile, setIcon, type WorkspaceLeaf } from 'obsidian';
-import { t } from '../i18n';
+import { ItemView, Notice, TFile, type WorkspaceLeaf } from 'obsidian';
+import { formatNumber, t } from '../i18n';
 import { renderSearchIndexingProgress } from '../core/indexing-progress-view';
 import { describeSearchStatus, type SearchStatusSnapshot } from '../core/search-status';
 import type { PluginLike } from '../settings';
+import {
+  createButton,
+  createDisclosure,
+  createIconButton,
+  createStatusBand,
+  type DisclosureElements,
+  type StatusBandElements,
+  type StatusTone,
+} from '../utils/ui-primitives';
 import {
   groupEvidenceByPath,
   type SearchEvidence,
@@ -22,8 +31,21 @@ export const SEARCH_VIEW_TYPE = 'superpower-inside-search';
 
 const HIDDEN_CLASS = 'superpower-inside-hidden';
 const ACTIVE_CLASS = 'is-active';
-const WARNING_CLASS = 'is-warning';
 const PASSAGE_CLASS = 'superpower-inside-search-passage';
+
+let nextSearchViewId = 0;
+
+interface SearchStatusPresentation {
+  tone: StatusTone;
+  headline: string;
+  meta?: string;
+}
+
+const coverageStatusKeys = {
+  supported: 'searchDiagnosticCoverageSupported',
+  incomplete: 'searchDiagnosticCoverageIncomplete',
+  'budget-exhausted': 'searchDiagnosticCoverageBudgetExhausted',
+} as const satisfies Record<SearchResponse['coverage']['status'], Parameters<typeof t>[0]>;
 
 export interface SearchViewHost {
   app: PluginLike['app'];
@@ -45,12 +67,13 @@ interface PendingSearch {
 }
 
 /** 준비 중 전환과 색인 세대 변화를 구분하기 위한 안정적인 상태 서명입니다. */
-function searchStatusSignature(snapshot: SearchStatusSnapshot): string {
+export function searchStatusSignature(snapshot: SearchStatusSnapshot): string {
   return [
     snapshot.readiness,
-    snapshot.indexing ? 'indexing' : 'idle',
+    snapshot.indexing?.activity ?? 'idle',
     snapshot.searchStatus?.indexedDocuments ?? -1,
     snapshot.searchStatus?.failedDocuments ?? -1,
+    snapshot.searchStatus?.unreadableDocuments ?? -1,
     snapshot.searchStatus?.totalCandidates ?? -1,
   ].join('|');
 }
@@ -67,17 +90,18 @@ export function createSearchResultList(
     const groupEl = container.createDiv({ cls: 'superpower-inside-search-group' });
     const header = groupEl.createDiv({ cls: 'superpower-inside-search-group-header' });
     const first = group.evidence[0];
-    const pathButton = header.createEl('button', {
-      cls: 'superpower-inside-search-path',
-      text: group.path,
-      attr: { type: 'button' },
+    const pathButton = createButton(header, {
+      label: group.path,
+      variant: 'ghost',
+      className: 'superpower-inside-search-path',
+      ariaLabel: t('searchOpenDocumentLabel', { path: group.path }),
     });
     pathButton.addEventListener('click', () => {
       if (first) handlers.openEvidence(first);
     });
     header.createSpan({
       cls: 'superpower-inside-search-group-count',
-      text: t('searchResultGroupCount', { count: group.evidence.length }),
+      text: t('searchResultGroupCount', { count: formatNumber(group.evidence.length) }),
     });
 
     for (const evidence of group.evidence) {
@@ -99,19 +123,6 @@ export function createSearchResultList(
           range: formatLineRange(evidence.startLine, evidence.endLine),
         }),
       });
-      const signals = [evidence.signal, ...evidence.exactSignals].filter((value) => value.length > 0);
-      if (signals.length > 0) {
-        meta.createSpan({
-          cls: 'superpower-inside-search-signals',
-          text: t('searchResultSignals', { signals: signals.join(', ') }),
-        });
-      }
-      if (evidence.duplicateOf !== null) {
-        meta.createSpan({
-          cls: 'superpower-inside-search-duplicate',
-          text: t('searchResultDuplicate'),
-        });
-      }
 
       item.addEventListener('keydown', (event) => {
         if (event.key !== 'Enter') return;
@@ -126,6 +137,7 @@ export function createSearchResultList(
 
 export class SearchView extends ItemView {
   private readonly host: SearchViewHost;
+  private readonly panelId = ++nextSearchViewId;
   private queryInput: HTMLInputElement | null = null;
   private runButton: HTMLButtonElement | null = null;
   private cancelButton: HTMLButtonElement | null = null;
@@ -136,7 +148,8 @@ export class SearchView extends ItemView {
   private tagInput: HTMLInputElement | null = null;
   private modifiedSelect: HTMLSelectElement | null = null;
   private indexEl: HTMLElement | null = null;
-  private statusEl: HTMLElement | null = null;
+  private statusBand: StatusBandElements | null = null;
+  private diagnostics: DisclosureElements | null = null;
   private diagnosticsEl: HTMLElement | null = null;
   private resultsEl: HTMLElement | null = null;
   private resultItems: HTMLElement[] = [];
@@ -146,6 +159,11 @@ export class SearchView extends ItemView {
   private statusSignature = '';
   private indexEpoch = 0;
   private unsubscribeRefresh: (() => void) | null = null;
+  private runAllowed = true;
+  private running = false;
+  private statusOverride: SearchStatusPresentation | null = null;
+  private readinessStatus: SearchStatusPresentation | null = null;
+  private hasIndexingProgress = false;
 
   constructor(leaf: WorkspaceLeaf, host: SearchViewHost) {
     super(leaf);
@@ -168,18 +186,17 @@ export class SearchView extends ItemView {
 
     this.buildSearchBar(root);
     this.buildFilterPanel(root);
-    this.indexEl = root.createDiv({
-      cls: 'superpower-inside-search-index',
-      attr: { 'aria-label': t('searchStatusReadinessLabel') },
-    });
-    this.statusEl = root.createDiv({
-      cls: 'superpower-inside-search-status',
-      attr: { role: 'status', 'aria-live': 'polite' },
-    });
-    this.diagnosticsEl = root.createDiv({ cls: 'superpower-inside-search-diagnostics' });
+    this.buildStatus(root);
+    this.indexEl = root.createDiv({ cls: 'superpower-inside-search-index' });
+    this.indexEl.addClass(HIDDEN_CLASS);
+    this.buildDiagnostics(root);
     this.resultsEl = root.createDiv({
       cls: 'superpower-inside-search-results',
-      attr: { role: 'list', 'aria-label': t('searchResultsListLabel') },
+      attr: {
+        role: 'list',
+        'aria-label': t('searchResultsListLabel'),
+        'aria-description': t('searchResultOpenHint'),
+      },
     });
 
     root.addEventListener('keydown', (event) => this.handleKeydown(event));
@@ -215,53 +232,66 @@ export class SearchView extends ItemView {
         spellcheck: 'false',
       },
     });
-    this.runButton = form.createEl('button', {
-      cls: 'superpower-inside-search-run',
-      text: t('searchRun'),
-      attr: { type: 'submit' },
+    this.runButton = createButton(form, {
+      label: t('searchRun'),
+      variant: 'primary',
+      type: 'submit',
+      className: 'superpower-inside-search-run',
     });
-    this.cancelButton = form.createEl('button', {
-      cls: 'superpower-inside-search-cancel',
-      attr: { type: 'button', 'aria-label': t('searchCancel') },
+    this.cancelButton = createIconButton(form, {
+      icon: 'x',
+      ariaLabel: t('searchCancel'),
+      title: t('searchCancel'),
+      variant: 'ghost',
+      className: 'superpower-inside-search-cancel',
     });
-    setIcon(this.cancelButton, 'x');
     this.cancelButton.addEventListener('click', () => this.cancelRun());
-    this.filterToggleButton = bar.createEl('button', {
-      cls: 'superpower-inside-search-filter-toggle',
-      text: t('searchFiltersToggle'),
-      attr: { type: 'button', 'aria-expanded': 'false' },
+    const filterPanelId = `superpower-inside-search-filters-${this.panelId}`;
+    this.filterToggleButton = createButton(bar, {
+      label: t('searchFiltersToggle'),
+      icon: 'filter',
+      variant: 'secondary',
+      className: 'superpower-inside-search-filter-toggle',
     });
+    this.filterToggleButton.setAttribute('aria-expanded', 'false');
+    this.filterToggleButton.setAttribute('aria-controls', filterPanelId);
     this.filterToggleButton.addEventListener('click', () => this.toggleFilters());
-    bar.createSpan({ cls: 'superpower-inside-search-hint', text: t('searchResultOpenHint') });
     this.setRunning(false);
   }
 
   private buildFilterPanel(root: HTMLElement): void {
-    this.filtersEl = root.createDiv({ cls: 'superpower-inside-search-filters' });
-    this.filtersEl.toggleClass(HIDDEN_CLASS, true);
+    this.filtersEl = root.createDiv({
+      cls: 'superpower-inside-search-filters',
+      attr: { id: `superpower-inside-search-filters-${this.panelId}` },
+    });
+    this.filtersEl.addClass(HIDDEN_CLASS);
+    this.filtersEl.inert = true;
     const filters = this.filtersEl;
-    this.folderInput = this.buildFilterRow(
+    this.folderInput = this.buildFilterField(
       filters,
       t('searchFilterFolder'),
       t('searchFilterFolderPlaceholder'),
     );
-    this.extensionInput = this.buildFilterRow(
+    this.extensionInput = this.buildFilterField(
       filters,
       t('searchFilterExtension'),
       t('searchFilterExtensionPlaceholder'),
     );
-    this.tagInput = this.buildFilterRow(
+    this.tagInput = this.buildFilterField(
       filters,
       t('searchFilterTag'),
       t('searchFilterTagPlaceholder'),
     );
 
-    const row = filters.createDiv({ cls: 'superpower-inside-search-filter-row' });
-    const field = row.createEl('label', { cls: 'superpower-inside-search-filter-field' });
-    field.createSpan({ cls: 'superpower-inside-search-filter-label', text: t('searchFilterModified') });
+    const field = filters.createEl('label', {
+      cls: 'superpower-inside-search-filter-field',
+    });
+    field.createSpan({
+      cls: 'superpower-inside-row-label superpower-inside-search-filter-label',
+      text: t('searchFilterModified'),
+    });
     this.modifiedSelect = field.createEl('select', {
       cls: 'dropdown superpower-inside-search-filter-input',
-      attr: { 'aria-label': t('searchFilterModified') },
     });
     const presets: Array<[string, string]> = [
       ['any', t('searchFilterModifiedAny')],
@@ -273,26 +303,55 @@ export class SearchView extends ItemView {
       this.modifiedSelect.createEl('option', { value, text: label });
     }
 
-    const reset = filters.createEl('button', {
-      cls: 'superpower-inside-search-filter-reset',
-      text: t('searchFilterReset'),
-      attr: { type: 'button' },
+    const actions = filters.createDiv({ cls: 'superpower-inside-search-filter-actions' });
+    const reset = createButton(actions, {
+      label: t('searchFilterReset'),
+      variant: 'ghost',
+      className: 'superpower-inside-search-filter-reset',
     });
     reset.addEventListener('click', () => this.resetFilters());
   }
 
-  private buildFilterRow(
+  private buildFilterField(
     parent: HTMLElement,
     label: string,
     placeholder: string,
   ): HTMLInputElement {
-    const row = parent.createDiv({ cls: 'superpower-inside-search-filter-row' });
-    const field = row.createEl('label', { cls: 'superpower-inside-search-filter-field' });
-    field.createSpan({ cls: 'superpower-inside-search-filter-label', text: label });
+    const field = parent.createEl('label', {
+      cls: 'superpower-inside-search-filter-field',
+    });
+    field.createSpan({
+      cls: 'superpower-inside-row-label superpower-inside-search-filter-label',
+      text: label,
+    });
     return field.createEl('input', {
       cls: 'superpower-inside-search-filter-input',
-      attr: { type: 'text', placeholder, spellcheck: 'false', 'aria-label': label },
+      attr: { type: 'text', placeholder, spellcheck: 'false' },
     });
+  }
+
+  private buildStatus(root: HTMLElement): void {
+    const band = createStatusBand(root, {
+      tone: 'neutral',
+      headline: t('searchStatusIdle'),
+      live: true,
+    });
+    band.root.addClass('superpower-inside-search-status', 'is-compact');
+    band.headlineEl.setAttribute('role', 'status');
+    band.headlineEl.setAttribute('aria-atomic', 'true');
+    this.statusBand = band;
+  }
+
+  private buildDiagnostics(root: HTMLElement): void {
+    this.diagnostics = createDisclosure(root, {
+      id: `superpower-inside-search-diagnostics-${this.panelId}`,
+      title: t('searchDiagnosticsTitle'),
+      defaultOpen: false,
+      rootClassName: 'superpower-inside-search-diagnostics',
+      buttonClassName: 'superpower-inside-search-diagnostics-toggle',
+    });
+    this.diagnosticsEl = this.diagnostics.root;
+    this.diagnosticsEl.addClass(HIDDEN_CLASS);
   }
 
   private toggleFilters(): void {
@@ -301,6 +360,7 @@ export class SearchView extends ItemView {
     if (!filters || !button) return;
     const expanded = filters.hasClass(HIDDEN_CLASS);
     filters.toggleClass(HIDDEN_CLASS, !expanded);
+    filters.inert = !expanded;
     button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
     button.toggleClass(ACTIVE_CLASS, expanded);
   }
@@ -332,101 +392,190 @@ export class SearchView extends ItemView {
     return Object.keys(filters).length > 0 ? filters : undefined;
   }
 
+  private applyStatus(presentation: SearchStatusPresentation): void {
+    const band = this.statusBand;
+    if (!band) return;
+    band.root.removeClass(HIDDEN_CLASS);
+    band.setTone(presentation.tone);
+    band.setHeadline(presentation.headline);
+    band.setMeta(presentation.meta ?? null);
+    band.setDetail(null);
+  }
+
+  private applyDefaultStatus(): void {
+    const band = this.statusBand;
+    if (!band) return;
+    if (this.hasIndexingProgress) {
+      // 진행 중에는 공용 compact 진행 표시 하나만 상태 행으로 보여 줍니다.
+      band.setTone('neutral');
+      band.setHeadline(t('searchStatusIdle'));
+      band.setMeta(null);
+      band.setDetail(null);
+      band.root.addClass(HIDDEN_CLASS);
+      return;
+    }
+    this.applyStatus(
+      this.readinessStatus ?? { tone: 'neutral', headline: t('searchStatusIdle') },
+    );
+  }
+
+  private setStatus(tone: StatusTone, headline: string, meta?: string): void {
+    this.statusOverride = { tone, headline, meta };
+    this.applyStatus(this.statusOverride);
+  }
+
   private renderIndexState(): void {
     const el = this.indexEl;
     if (!el) return;
-    el.removeClass(WARNING_CLASS);
-    let message = el.querySelector<HTMLElement>('.superpower-inside-search-index-message');
-    if (!message) message = el.createSpan({ cls: 'superpower-inside-search-index-message' });
     const snapshot = this.host.getSearchStatusSnapshot();
     this.noteStatusSnapshot(snapshot);
     const status = snapshot.searchStatus;
     const hasDocuments = (status?.indexedDocuments ?? 0) > 0;
     const indexing = snapshot.indexing;
-    message.toggleClass(HIDDEN_CLASS, !!indexing);
     if (indexing) {
+      el.removeClass(HIDDEN_CLASS);
       renderSearchIndexingProgress(el, indexing);
-      el.querySelector<HTMLElement>('.superpower-inside-indexing-progress')?.toggleClass(HIDDEN_CLASS, false);
+      el.querySelector<HTMLElement>('.superpower-inside-indexing-progress')?.removeClass(
+        HIDDEN_CLASS,
+      );
       // 안내 표시가 실제 readiness나 기존 검색 가능 범위를 바꾸지는 않습니다.
+      this.hasIndexingProgress = true;
+      this.readinessStatus = null;
       this.setRunEnabled(snapshot.readiness === 'preparing' || hasDocuments);
+      if (this.statusOverride === null) this.applyDefaultStatus();
       return;
     }
-    el.querySelector<HTMLElement>('.superpower-inside-indexing-progress')?.toggleClass(HIDDEN_CLASS, true);
+    this.hasIndexingProgress = false;
+    el.querySelector<HTMLElement>('.superpower-inside-indexing-progress')?.addClass(HIDDEN_CLASS);
+    el.addClass(HIDDEN_CLASS);
     if (snapshot.readiness !== 'ready') {
       // 준비 중에는 부분 색인을 결과 근거로 쓰지 않습니다. 확인된 제한(degraded)만
       // 이미 색인된 문서 범위에서 검색을 허용하고, preparing은 대기 등록을 받습니다.
       const description = describeSearchStatus(snapshot);
-      message.setText(
-        description.detail ? `${description.label} · ${description.detail}` : description.label,
-      );
-      el.addClass(WARNING_CLASS);
+      this.readinessStatus = {
+        tone: snapshot.readiness === 'degraded' ? 'warning' : 'neutral',
+        headline: description.label,
+        meta: description.detail || undefined,
+      };
       this.setRunEnabled(
         snapshot.readiness === 'preparing' ||
           (snapshot.readiness === 'degraded' && hasDocuments),
       );
+      if (this.statusOverride === null) this.applyDefaultStatus();
       return;
     }
     if (!status) {
-      message.setText(t('searchIndexMissing'));
-      el.addClass(WARNING_CLASS);
+      this.readinessStatus = { tone: 'warning', headline: t('searchIndexMissing') };
       this.setRunEnabled(false);
+      if (this.statusOverride === null) this.applyDefaultStatus();
       return;
     }
     if (!hasDocuments) {
-      message.setText(t('searchIndexEmpty'));
-      el.addClass(WARNING_CLASS);
+      this.readinessStatus = { tone: 'warning', headline: t('searchIndexEmpty') };
       this.setRunEnabled(false);
+      if (this.statusOverride === null) this.applyDefaultStatus();
       return;
     }
+    this.readinessStatus = null;
     this.setRunEnabled(true);
-    message.setText('');
+    if (this.statusOverride === null) this.applyDefaultStatus();
   }
 
   private renderIdle(): void {
     this.clearResults();
-    this.setStatusText(t('searchStatusIdle'), false);
+    this.statusOverride = null;
+    this.applyDefaultStatus();
   }
 
   private renderSearching(): void {
     this.clearResults();
-    this.setStatusText(t('searchStatusSearching'), false);
+    this.setStatus('neutral', t('searchStatusSearching'));
   }
 
   private renderUnavailable(): void {
     this.clearResults();
-    this.setStatusText(t('searchStatusUnavailable'), true);
+    this.setStatus('danger', t('searchStatusUnavailable'));
   }
 
   private renderFailed(error: unknown): void {
     this.clearResults();
     const message = error instanceof Error ? error.message : String(error);
-    this.setStatusText(t('searchStatusFailed', { message }), true);
+    this.setStatus('danger', t('searchStatusFailed', { message }));
+  }
+
+  private buildResponseNotices(
+    response: SearchResponse,
+    counts: { passages: number; documents: number },
+  ): string | undefined {
+    const parts: string[] = [];
+    const readinessNotice = this.currentReadinessNotice();
+    if (readinessNotice) parts.push(readinessNotice);
+    if (response.staleDocuments > 0 && counts.passages > 0) {
+      parts.push(t('searchStatusStale', { count: formatNumber(response.staleDocuments) }));
+    }
+    if (counts.passages === 0 && response.diagnostics.zeroHitReason !== null) {
+      parts.push(t('searchStatusEmptyReason', { reason: response.diagnostics.zeroHitReason }));
+    }
+    if (response.diagnostics.unmatchedTerms.length > 0) {
+      parts.push(
+        t('searchStatusUnmatched', { terms: response.diagnostics.unmatchedTerms.join(', ') }),
+      );
+    }
+    if (response.coverage.documentScope === 'candidates' || response.diagnostics.truncated) {
+      parts.push(
+        t('searchStatusTruncated', {
+          total: formatNumber(response.coverage.reviewedDocuments),
+          candidate: formatNumber(response.diagnostics.candidateDocuments),
+          selected: formatNumber(response.diagnostics.selectedDocuments),
+        }),
+      );
+    }
+    const alternatives = response.alternativeInterpretations ?? [];
+    if (response.confidence !== 'high' && alternatives.length > 0) {
+      parts.push(t('searchStatusOtherInterpretations', { paths: alternatives.join(', ') }));
+    }
+    return parts.length > 0 ? parts.join(' · ') : undefined;
+  }
+
+  private currentReadinessNotice(): string | undefined {
+    const snapshot = this.host.getSearchStatusSnapshot();
+    if (snapshot.indexing || snapshot.readiness !== 'degraded') return undefined;
+    const description = describeSearchStatus(snapshot);
+    return description.detail
+      ? `${description.label} · ${description.detail}`
+      : description.label;
   }
 
   private renderResponse(response: SearchResponse): void {
     const counts = countSearchResults(response);
+    const notices = this.buildResponseNotices(response, counts);
+    const warning = response.staleDocuments > 0 || this.currentReadinessNotice() !== undefined;
     if (counts.passages === 0) {
       this.clearResults();
-      this.setStatusText(
+      this.setStatus(
+        'warning',
         response.staleDocuments > 0
-          ? t('searchStatusStaleNoResults', { count: response.staleDocuments })
+          ? t('searchStatusStaleNoResults', { count: formatNumber(response.staleDocuments) })
           : t('searchStatusEmpty'),
-        true,
+        notices,
       );
-      this.renderEmptyDiagnostics(response);
+      this.renderDiagnostics(response);
       return;
     }
-    this.renderDiagnostics(response);
-    this.setStatusText(
-      t('searchStatusResults', { count: counts.passages, documents: counts.documents }),
-      response.staleDocuments > 0,
+    this.clearResults();
+    this.setStatus(
+      warning ? 'warning' : 'neutral',
+      t('searchStatusResults', {
+        count: formatNumber(counts.passages),
+        documents: formatNumber(counts.documents),
+      }),
+      notices,
     );
+    this.renderDiagnostics(response);
     if (!this.resultsEl) return;
     this.resultItems = createSearchResultList(this.resultsEl, response, {
       openEvidence: (evidence) => this.openEvidence(evidence),
     });
-    // 신뢰도 높은 결과를 먼저 보여 주고, 다른 해석 후보는 목록 뒤에 붙입니다.
-    this.appendInterpretationNotice(response, this.resultsEl);
     this.resultItems.forEach((item, index) => {
       item.addEventListener('focus', () => {
         this.activeResultIndex = index;
@@ -437,103 +586,123 @@ export class SearchView extends ItemView {
     this.markActiveResult();
   }
 
-  private renderEmptyDiagnostics(response: SearchResponse): void {
-    const el = this.diagnosticsEl;
-    if (!el) return;
-    const reason = response.diagnostics.zeroHitReason;
-    if (reason !== null) {
-      el.createDiv({
-        cls: 'superpower-inside-search-diagnostic',
-        text: t('searchStatusEmptyReason', { reason }),
-      });
-    }
-    if (response.diagnostics.unmatchedTerms.length > 0) {
-      el.createDiv({
-        cls: 'superpower-inside-search-diagnostic',
-        text: t('searchStatusUnmatched', { terms: response.diagnostics.unmatchedTerms.join(', ') }),
-      });
-    }
-    this.appendCoverageNotice(response, el);
-    this.appendInterpretationNotice(response, el);
-  }
-
-  /**
-   * 확신도가 높지 않을 때 다른 해석 후보를 덧붙입니다.
-   * 답변을 막고 되묻지 않고, 이미 보여 준 결과 뒤에 한 줄로 안내합니다.
-   */
-  private appendInterpretationNotice(response: SearchResponse, el: HTMLElement): void {
-    const alternatives = response.alternativeInterpretations ?? [];
-    if (response.confidence === 'high' || alternatives.length === 0) return;
-    el.createDiv({
-      cls: 'superpower-inside-search-diagnostic',
-      text: t('searchStatusOtherInterpretations', {
-        paths: alternatives.join(', '),
-      }),
-    });
-  }
-
+  /** 상세 진단은 접힘 disclosure에 모으고, 요약 문구는 상태 밴드 meta에 둡니다. */
   private renderDiagnostics(response: SearchResponse): void {
-    const el = this.diagnosticsEl;
-    if (!el) return;
-    el.empty();
-    const { diagnostics } = response;
-    if (response.staleDocuments > 0) {
-      el.createDiv({
-        cls: 'superpower-inside-search-diagnostic is-warning',
-        text: t('searchStatusStale', { count: response.staleDocuments }),
+    const disclosure = this.diagnostics;
+    if (!disclosure?.panel) return;
+    const panel = disclosure.panel;
+    panel.empty();
+    const list = panel.createEl('dl', { cls: 'superpower-inside-search-diagnostic-list' });
+    const addRow = (label: string, value: string): void => {
+      const row = list.createDiv({ cls: 'superpower-inside-search-diagnostic-row' });
+      row.createEl('dt', { cls: 'superpower-inside-search-diagnostic-label', text: label });
+      row.createEl('dd', { cls: 'superpower-inside-search-diagnostic-value', text: value });
+    };
+    const tokens = response.queryTokens
+      .map((token) => token.text)
+      .filter((text) => text.length > 0);
+    addRow(
+      t('searchDiagnosticTokens'),
+      tokens.length > 0 ? tokens.join(', ') : t('searchDiagnosticNone'),
+    );
+    const dropped = response.diagnostics.droppedDocuments;
+    addRow(
+      t('searchDiagnosticDropped'),
+      t('searchDiagnosticDroppedValue', {
+        budget: formatNumber(dropped.budget),
+        belowThreshold: formatNumber(dropped.belowThreshold),
+        filtered: formatNumber(dropped.filtered),
+      }),
+    );
+    addRow(
+      t('searchDiagnosticCandidates'),
+      t('searchDiagnosticCandidatesValue', {
+        candidate: formatNumber(response.diagnostics.candidateDocuments),
+        selected: formatNumber(response.diagnostics.selectedDocuments),
+      }),
+    );
+    const scope =
+      response.coverage.documentScope === 'candidates'
+        ? t('searchDiagnosticScopeCandidates')
+        : t('searchDiagnosticScopeAll');
+    addRow(
+      t('searchDiagnosticCoverage'),
+      t('searchDiagnosticCoverageValue', {
+        status: t(coverageStatusKeys[response.coverage.status]),
+        scope,
+        reviewed: formatNumber(response.coverage.reviewedDocuments),
+        unreviewed: formatNumber(response.coverage.unreviewedDocuments),
+        notIndexed: formatNumber(response.coverage.notIndexedDocuments),
+      }),
+    );
+    if (response.evidence.length > 0) {
+      const evidenceSection = panel.createDiv({
+        cls: 'superpower-inside-search-diagnostic-evidence',
       });
-    }
-    this.appendCoverageNotice(response, el);
-    if (diagnostics.unmatchedTerms.length > 0) {
-      el.createDiv({
-        cls: 'superpower-inside-search-diagnostic',
-        text: t('searchStatusUnmatched', { terms: diagnostics.unmatchedTerms.join(', ') }),
+      evidenceSection.createDiv({
+        cls: 'superpower-inside-search-diagnostic-heading',
+        text: t('searchDiagnosticEvidence'),
       });
+      for (const evidence of response.evidence) {
+        const row = evidenceSection.createDiv({
+          cls: 'superpower-inside-search-diagnostic-evidence-row',
+        });
+        row.createSpan({
+          cls: 'superpower-inside-search-diagnostic-path',
+          text: evidence.path,
+        });
+        const meta: string[] = [
+          t('searchDiagnosticRank', { rank: formatNumber(evidence.rank) }),
+          t('searchDiagnosticScore', { score: formatNumber(evidence.score) }),
+        ];
+        const signals = [evidence.signal, ...evidence.exactSignals].filter(
+          (value) => value.length > 0,
+        );
+        if (signals.length > 0) {
+          meta.push(t('searchResultSignals', { signals: signals.join(', ') }));
+        }
+        if (evidence.duplicateOf !== null) meta.push(t('searchResultDuplicate'));
+        row.createSpan({
+          cls: 'superpower-inside-search-diagnostic-meta',
+          text: meta.join(' · '),
+        });
+      }
     }
-    el.createDiv({
-      cls: 'superpower-inside-search-diagnostic is-note',
+    panel.createDiv({
+      cls: 'superpower-inside-search-diagnostic-note',
       text: t('searchScoreNotice'),
     });
-  }
-
-  /** 후보 범위 검색과 예산에 따른 일부 검토를 전체 색인 검토로 오인하지 않게 알린다. */
-  private appendCoverageNotice(response: SearchResponse, el: HTMLElement): void {
-    if (response.coverage.documentScope !== 'candidates' && !response.diagnostics.truncated) return;
-    el.createDiv({
-      cls:
-        response.coverage.documentScope === 'candidates'
-          ? 'superpower-inside-search-diagnostic is-warning'
-          : 'superpower-inside-search-diagnostic',
-      text: t('searchStatusTruncated', {
-        total: response.coverage.reviewedDocuments,
-        candidate: response.diagnostics.candidateDocuments,
-        selected: response.diagnostics.selectedDocuments,
-      }),
-    });
+    this.diagnosticsEl?.removeClass(HIDDEN_CLASS);
   }
 
   private clearResults(): void {
+    const doc = this.resultsEl?.ownerDocument ?? this.diagnosticsEl?.ownerDocument;
+    const active = doc?.activeElement ?? null;
+    const focusInResults = Boolean(active && this.resultsEl?.contains(active));
+    const focusInDiagnostics = Boolean(active && this.diagnosticsEl?.contains(active));
     this.resultsEl?.empty();
-    this.diagnosticsEl?.empty();
+    this.diagnostics?.panel.empty();
+    this.diagnosticsEl?.addClass(HIDDEN_CLASS);
     this.resultItems = [];
     this.activeResultIndex = 0;
+    if (focusInResults || focusInDiagnostics) this.queryInput?.focus();
   }
 
-  private setStatusText(text: string, warning: boolean): void {
-    const el = this.statusEl;
-    if (!el) return;
-    el.setText(text);
-    el.toggleClass(WARNING_CLASS, warning);
+  private updateRunDisabled(): void {
+    if (!this.runButton) return;
+    this.runButton.disabled = !this.runAllowed || this.running;
   }
 
   private setRunEnabled(enabled: boolean): void {
-    if (!this.runButton) return;
-    this.runButton.disabled = !enabled;
+    this.runAllowed = enabled;
+    this.updateRunDisabled();
   }
 
   private setRunning(running: boolean): void {
+    this.running = running;
     this.cancelButton?.toggleClass(HIDDEN_CLASS, !running);
     this.runButton?.toggleClass(ACTIVE_CLASS, running);
+    this.updateRunDisabled();
   }
 
   private markActiveResult(): void {
@@ -550,6 +719,14 @@ export class SearchView extends ItemView {
       return;
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const target = event.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA') &&
+      target !== this.queryInput
+    ) {
+      return;
+    }
     if (this.resultItems.length === 0) return;
     event.preventDefault();
     const delta = event.key === 'ArrowDown' ? 1 : -1;
@@ -581,7 +758,7 @@ export class SearchView extends ItemView {
     const readiness = this.host.getSearchStatusSnapshot().readiness;
     if (readiness === 'degraded') {
       this.pendingSearch = null;
-      this.setStatusText(t('searchStatusUnavailable'), true);
+      this.setStatus('danger', t('searchStatusUnavailable'));
       return;
     }
     if (!pending.autoResume) return;
@@ -614,7 +791,7 @@ export class SearchView extends ItemView {
       this.cancelRun();
       this.pendingSearch = { query, filters, autoResume: true };
       this.renderIndexState();
-      this.setStatusText(t('searchStatusWaitingForIndex'), false);
+      this.setStatus('neutral', t('searchStatusWaitingForIndex'));
       return;
     }
     this.pendingSearch = null;
@@ -665,9 +842,9 @@ export class SearchView extends ItemView {
           this.resumePendingSearch();
           return;
         }
-        this.setStatusText(
+        this.setStatus(
+          'neutral',
           t(options.allowAutoResume ? 'searchStatusWaitingForIndex' : 'searchStatusIndexChanged'),
-          false,
         );
         return;
       }

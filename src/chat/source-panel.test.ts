@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage, t } from '../i18n';
+
+vi.mock('obsidian', () => ({
+  setIcon: vi.fn((element: { setAttribute: (name: string, value: string) => void }, icon: string) => {
+    element.setAttribute('data-test-icon', icon);
+  }),
+}));
+
 import { planModelContextRust } from '../core/rust-core';
 import {
   SourcePanel,
@@ -59,6 +66,21 @@ class TestHTMLElement {
     for (const child of this.children) child.parentElement = null;
     this.children.length = 0;
     this.textContent = '';
+  }
+
+  addClass(...names: string[]): void {
+    const classes = new Set(this.className.split(/\s+/).filter(Boolean));
+    for (const name of names) {
+      for (const cls of name.split(/\s+/).filter(Boolean)) classes.add(cls);
+    }
+    this.className = [...classes].join(' ');
+  }
+
+  toggleClass(name: string, enabled?: boolean): void {
+    const classes = new Set(this.className.split(/\s+/).filter(Boolean));
+    if (enabled ?? !classes.has(name)) classes.add(name);
+    else classes.delete(name);
+    this.className = [...classes].join(' ');
   }
 
   querySelector(selector: string): TestHTMLElement | null {
@@ -724,11 +746,12 @@ describe('SourcePanel disclosure DOM contract', () => {
     const firstContent = container.querySelector<HTMLElement>(
       '.superpower-inside-chat-citations-content',
     );
-    const firstIcon = container.querySelector('.superpower-inside-chat-citations-toggle-icon');
+    const firstIcon = firstToggle?.querySelector('.superpower-inside-disclosure-icon');
     expect(firstToggle?.tagName).toBe('BUTTON');
     expect(firstToggle?.getAttribute('aria-expanded')).toBe('false');
     expect(firstToggle?.getAttribute('aria-controls')).toBe(firstContent?.id);
-    expect(firstContent?.hidden).toBe(true);
+    expect(firstContent?.className.split(/\s+/)).toContain('is-collapsed');
+    expect(firstContent?.inert).toBe(true);
     expect(firstIcon?.getAttribute('data-test-icon')).toBe('chevron-right');
 
     firstToggle?.click();
@@ -747,12 +770,11 @@ describe('SourcePanel disclosure DOM contract', () => {
     const rerenderedContent = container.querySelector<HTMLElement>(
       '.superpower-inside-chat-citations-content',
     );
-    const rerenderedIcon = container.querySelector('.superpower-inside-chat-citations-toggle-icon');
     expect(rerenderedToggle?.getAttribute('aria-expanded')).toBe('true');
     expect(rerenderedToggle?.getAttribute('aria-controls')).toBe(controlsId);
     expect(rerenderedContent?.id).toBe(controlsId);
-    expect(rerenderedContent?.hidden).toBe(false);
-    expect(rerenderedIcon?.getAttribute('data-test-icon')).toBe('chevron-down');
+    expect(rerenderedContent?.className.split(/\s+/)).not.toContain('is-collapsed');
+    expect(rerenderedContent?.inert).toBe(false);
 
     rerenderedToggle?.click();
     panel.renderCitationsSection(container, [firstCitation]);
@@ -762,9 +784,11 @@ describe('SourcePanel disclosure DOM contract', () => {
         .querySelector('.superpower-inside-chat-citations-label')
         ?.getAttribute('aria-expanded'),
     ).toBe('false');
-    expect(
-      container.querySelector<HTMLElement>('.superpower-inside-chat-citations-content')?.hidden,
-    ).toBe(true);
+    const collapsedContent = container.querySelector<HTMLElement>(
+      '.superpower-inside-chat-citations-content',
+    );
+    expect(collapsedContent?.className.split(/\s+/)).toContain('is-collapsed');
+    expect(collapsedContent?.inert).toBe(true);
   });
 
   it('sources tab 안에서는 중복 disclosure 없이 출처 목록을 바로 표시한다', () => {
@@ -790,9 +814,11 @@ describe('SourcePanel disclosure DOM contract', () => {
     );
 
     expect(container.querySelector('.superpower-inside-chat-citations-label') === null).toBe(true);
-    expect(
-      container.querySelector<HTMLElement>('.superpower-inside-chat-citations-content')?.hidden,
-    ).toBe(false);
+    const embeddedContent = container.querySelector<HTMLElement>(
+      '.superpower-inside-chat-citations-content',
+    );
+    expect(embeddedContent?.className.split(/\s+/)).not.toContain('is-collapsed');
+    expect(embeddedContent?.inert).toBeUndefined();
     expect(container.querySelector('.superpower-inside-chat-citation-card') !== null).toBe(true);
   });
 
@@ -824,11 +850,12 @@ describe('SourcePanel disclosure DOM contract', () => {
     const firstContent = container.querySelector<HTMLElement>(
       '.superpower-inside-chat-data-boundary-content',
     );
-    const firstIcon = container.querySelector('.superpower-inside-chat-data-boundary-toggle-icon');
+    const firstIcon = firstToggle?.querySelector('.superpower-inside-disclosure-icon');
     expect(firstToggle?.tagName).toBe('BUTTON');
     expect(firstToggle?.getAttribute('aria-expanded')).toBe('false');
     expect(firstToggle?.getAttribute('aria-controls')).toBe(firstContent?.id);
-    expect(firstContent?.hidden).toBe(true);
+    expect(firstContent?.className.split(/\s+/)).toContain('is-collapsed');
+    expect(firstContent?.inert).toBe(true);
     expect(firstIcon?.getAttribute('data-test-icon')).toBe('chevron-right');
 
     firstToggle?.click();
@@ -844,14 +871,11 @@ describe('SourcePanel disclosure DOM contract', () => {
     const rerenderedContent = container.querySelector<HTMLElement>(
       '.superpower-inside-chat-data-boundary-content',
     );
-    const rerenderedIcon = container.querySelector(
-      '.superpower-inside-chat-data-boundary-toggle-icon',
-    );
     expect(rerenderedToggle?.getAttribute('aria-expanded')).toBe('true');
     expect(rerenderedToggle?.getAttribute('aria-controls')).toBe(controlsId);
     expect(rerenderedContent?.id).toBe(controlsId);
-    expect(rerenderedContent?.hidden).toBe(false);
-    expect(rerenderedIcon?.getAttribute('data-test-icon')).toBe('chevron-down');
+    expect(rerenderedContent?.className.split(/\s+/)).not.toContain('is-collapsed');
+    expect(rerenderedContent?.inert).toBe(false);
 
     rerenderedToggle?.click();
     panel.renderDataBoundarySection(container, snapshot);
@@ -861,13 +885,10 @@ describe('SourcePanel disclosure DOM contract', () => {
         .querySelector('.superpower-inside-chat-data-boundary-title')
         ?.getAttribute('aria-expanded'),
     ).toBe('false');
-    expect(
-      container.querySelector<HTMLElement>('.superpower-inside-chat-data-boundary-content')?.hidden,
-    ).toBe(true);
-    expect(
-      container
-        .querySelector('.superpower-inside-chat-data-boundary-toggle-icon')
-        ?.getAttribute('data-test-icon'),
-    ).toBe('chevron-right');
+    const collapsedBoundary = container.querySelector<HTMLElement>(
+      '.superpower-inside-chat-data-boundary-content',
+    );
+    expect(collapsedBoundary?.className.split(/\s+/)).toContain('is-collapsed');
+    expect(collapsedBoundary?.inert).toBe(true);
   });
 });

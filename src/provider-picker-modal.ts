@@ -1,6 +1,7 @@
-import { App, Modal, setIcon } from 'obsidian';
+import { App, Modal } from 'obsidian';
 import { t } from './i18n';
 import type { ProviderStrategyKey } from './settings';
+import { createListRow } from './utils/ui-primitives';
 
 export interface ProviderPickerOption {
   strategy: ProviderStrategyKey;
@@ -15,7 +16,7 @@ export interface ProviderPickerOption {
 }
 
 /**
- * 새 연결을 만들기 전에 기본 제공 프로바이더를 한 열 목록으로 보여줍니다.
+ * 새 연결을 만들기 전에 기본 제공 프로바이더를 목록 행으로 보여줍니다.
  * 선택만 담당하고 저장·검증은 설정 화면의 기존 경로가 이어받습니다.
  */
 export class ProviderPickerModal extends Modal {
@@ -35,40 +36,20 @@ export class ProviderPickerModal extends Modal {
     const list = contentEl.createDiv({ cls: 'superpower-inside-provider-picker-list' });
     let firstButton: HTMLButtonElement | null = null;
     for (const option of this.options) {
-      const button = list.createEl('button', {
-        cls: 'superpower-inside-provider-picker-option',
-        attr: {
-          type: 'button',
-          'aria-label': option.description ? `${option.label}. ${option.description}` : option.label,
-          title: option.description || option.label,
+      const row = createListRow(list, {
+        icon: option.icon,
+        title: option.label,
+        badge: option.recommended ? t('providerPickerRecommended') : undefined,
+        onClick: () => {
+          this.close();
+          this.onChoose(option);
         },
       });
-      const icon = button.createSpan({ cls: 'superpower-inside-provider-picker-icon' });
-      setIcon(icon, option.icon);
-      const copy = button.createSpan({ cls: 'superpower-inside-provider-picker-copy' });
-      copy.createSpan({
-        cls: 'superpower-inside-provider-picker-name',
-        text: option.label,
-      });
-      if (option.recommended) {
-        copy.createSpan({
-          cls: 'superpower-inside-provider-picker-badge is-recommended',
-          text: t('providerPickerRecommended'),
-        });
-      }
-      const chevron = button.createSpan({
-        cls: 'superpower-inside-provider-picker-chevron',
-      });
-      setIcon(chevron, 'chevron-right');
-      chevron.setAttribute('aria-hidden', 'true');
-      button.addEventListener('click', () => {
-        this.close();
-        this.onChoose(option);
-      });
-      if (option.recommended) firstButton = button;
+      if (option.recommended) row.badgeEl?.addClass('is-recommended');
+      if (!firstButton) firstButton = row.main as HTMLButtonElement;
     }
     window.setTimeout(() => {
-      (firstButton ?? list.querySelector<HTMLButtonElement>('button'))?.focus();
+      if (modalEl.isConnected) firstButton?.focus();
     }, 0);
   }
 

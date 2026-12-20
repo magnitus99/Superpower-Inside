@@ -3,7 +3,8 @@ import { formatNumber, t } from '../i18n';
 import { isDomInstance } from '../utils/dom';
 import type { RefreshBus } from '../utils/refresh-bus';
 import { runActionWithFeedback } from '../utils/action-feedback';
-import { applyIconButtonContent, setIconButtonLabel } from '../utils/icon-button';
+import { createButton, createIconButton, createListRow } from '../utils/ui-primitives';
+import { setIconButtonLabel } from '../utils/icon-button';
 import { deleteChat, listChatMetasAsync, renameChat } from './persistence';
 import type { ChatSessionMeta } from './types';
 import { getPromptModalTabTarget } from './prompt-library-modal-state';
@@ -78,11 +79,13 @@ export function openSessionHistoryModal(
   });
 
   const titleActions = titleBar.createDiv({ cls: 'superpower-inside-session-title-actions' });
-  const closeBtn = titleActions.createEl('button', {
-    cls: 'superpower-inside-session-close-btn',
-    attr: { type: 'button', 'aria-label': t('closeLabel') },
+  const closeBtn = createIconButton(titleActions, {
+    icon: 'x',
+    ariaLabel: t('closeLabel'),
+    title: t('closeLabel'),
+    variant: 'ghost',
+    className: 'superpower-inside-session-close-btn',
   });
-  applyIconButtonContent(closeBtn, 'x');
 
   // 검색 입력
   const searchContainer = modal.createDiv({ cls: 'superpower-inside-session-search-container' });
@@ -94,10 +97,12 @@ export function openSessionHistoryModal(
       'aria-label': t('chatSearchPlaceholder'),
     },
   });
-  const searchClear = searchContainer.createEl('button', {
-    cls: 'superpower-inside-session-search-clear',
-    text: '×',
-    attr: { type: 'button', 'aria-label': t('cancel') },
+  const searchClear = createIconButton(searchContainer, {
+    icon: 'x',
+    ariaLabel: t('chatSearchClear'),
+    title: t('chatSearchClear'),
+    variant: 'ghost',
+    className: 'superpower-inside-session-search-clear',
   });
   searchClear.addClass(HIDDEN_CLASS);
 
@@ -124,7 +129,7 @@ export function openSessionHistoryModal(
 
   const renderLoading = (): void => {
     listEl.empty();
-    listEl.createDiv({ cls: 'superpower-inside-session-empty', text: t('mcpRefreshing') });
+    listEl.createDiv({ cls: 'superpower-inside-session-empty', text: t('chatHistoryLoading') });
     countEl.setText('');
   };
 
@@ -139,10 +144,14 @@ export function openSessionHistoryModal(
 
   const renderError = (): void => {
     listEl.empty();
-    listEl.createDiv({ cls: 'superpower-inside-session-empty', text: t('error') });
+    const empty = listEl.createDiv({ cls: 'superpower-inside-session-empty' });
+    empty.createDiv({ text: t('error') });
+    createButton(empty, {
+      label: t('retryLabel'),
+      variant: 'secondary',
+      onClick: () => void loadMetas(),
+    });
     countEl.setText('');
-    const retry = listEl.createEl('button', { text: t('retryLabel'), attr: { type: 'button' } });
-    retry.addEventListener('click', () => void loadMetas());
   };
 
   const formatRelativeTime = (dateStr: string): string => {
@@ -206,75 +215,55 @@ export function openSessionHistoryModal(
 
       for (const meta of groupMetas) {
         const isCurrentSession = meta.filePath === currentSessionPath;
-        const itemEl = listEl.createDiv({
-          cls: `superpower-inside-session-item${isCurrentSession ? ' is-active' : ''}`,
+        const metaParts: string[] = [];
+        if (meta.provider) metaParts.push(meta.provider);
+        if (meta.model) metaParts.push(meta.model);
+        metaParts.push(`${formatNumber(meta.messageCount)}${t('chatMessageUnit')}`);
+        metaParts.push(formatRelativeTime(meta.updated ?? meta.created));
+        const subtitleParts = [metaParts.join(' · ')];
+        if (meta.preview) subtitleParts.push(meta.preview);
+        const row = createListRow(listEl, {
+          title: meta.title,
+          badge: isCurrentSession ? t('chatCurrentSession') : undefined,
+          subtitle: subtitleParts.join('\n'),
+          onClick: () => {
+            close();
+            onLoadSession(meta.filePath);
+          },
         });
-        itemEl.dataset.sessionPath = meta.filePath;
+        row.root.addClass('superpower-inside-session-item');
+        if (isCurrentSession) row.root.addClass('is-active');
+        row.root.dataset.sessionPath = meta.filePath;
+        row.main.addClass('superpower-inside-session-open');
+        if (isCurrentSession) row.main.setAttribute('aria-current', 'true');
+        if (row.badgeEl) row.badgeEl.addClass('superpower-inside-session-current-badge');
 
-        const infoEl = itemEl.createDiv({ cls: 'superpower-inside-session-item-info' });
-        const openBtn = infoEl.createEl('button', {
-          cls: 'superpower-inside-session-open',
-          attr: { type: 'button', ...(isCurrentSession ? { 'aria-current': 'true' } : {}) },
+        const actionsEl = row.root.createDiv({ cls: 'superpower-inside-session-item-actions' });
+        const renameBtn = createIconButton(actionsEl, {
+          icon: 'pencil',
+          ariaLabel: t('chatRenameSession'),
+          title: t('chatRenameSession'),
+          variant: 'ghost',
         });
-        const titleRow = openBtn.createDiv({ cls: 'superpower-inside-session-item-title-row' });
-        titleRow.createSpan({ cls: 'superpower-inside-session-item-title', text: meta.title });
-
-        if (isCurrentSession) {
-          titleRow.createSpan({
-            cls: 'superpower-inside-session-current-badge',
-            text: t('chatCurrentSession'),
-          });
-        }
-
-        if (meta.provider || meta.model) {
-          const metaLine = openBtn.createDiv({ cls: 'superpower-inside-session-item-meta' });
-          const parts: string[] = [];
-          if (meta.provider) parts.push(meta.provider);
-          if (meta.model) parts.push(meta.model);
-          metaLine.createSpan({ text: parts.join(' · ') });
-          metaLine.createSpan({ text: ' · ' });
-          metaLine.createSpan({
-            text: `${formatNumber(meta.messageCount)}${t('chatMessageUnit')}`,
-          });
-          metaLine.createSpan({ text: ' · ' });
-          metaLine.createSpan({ text: formatRelativeTime(meta.updated ?? meta.created) });
-        } else {
-          const metaLine = openBtn.createDiv({ cls: 'superpower-inside-session-item-meta' });
-          metaLine.createSpan({
-            text: `${formatNumber(meta.messageCount)}${t('chatMessageUnit')}`,
-          });
-          metaLine.createSpan({ text: ' · ' });
-          metaLine.createSpan({ text: formatRelativeTime(meta.updated ?? meta.created) });
-        }
-
-        if (meta.preview) {
-          openBtn.createDiv({ cls: 'superpower-inside-session-item-preview', text: meta.preview });
-        }
-
-        const actionsEl = itemEl.createDiv({ cls: 'superpower-inside-session-item-actions' });
-        const renameBtn = actionsEl.createEl('button', {
-          attr: { type: 'button', 'aria-label': t('chatRenameSession') },
+        const deleteBtn = createIconButton(actionsEl, {
+          icon: 'trash-2',
+          ariaLabel: t('chatDeleteSession'),
+          title: t('chatDeleteSession'),
+          variant: 'ghost',
         });
-        const deleteBtn = actionsEl.createEl('button', {
-          attr: { type: 'button', 'aria-label': t('chatDeleteSession') },
-        });
-        applyIconButtonContent(renameBtn, 'pencil');
-        applyIconButtonContent(deleteBtn, 'trash-2');
 
-        openBtn.addEventListener('click', () => {
-          close();
-          onLoadSession(meta.filePath);
-        });
         renameBtn.addEventListener('click', (event) => {
           event.stopPropagation();
           deleteConfirmPath = null;
-          startRename(meta, itemEl);
+          startRename(meta, row.root);
         });
         deleteBtn.addEventListener('click', (event) => {
           event.stopPropagation();
           if (deleteConfirmPath !== meta.filePath) {
             deleteConfirmPath = meta.filePath;
             deleteBtn.addClass('is-confirming');
+            deleteBtn.setAttribute('aria-label', t('chatDeleteConfirm'));
+            deleteBtn.setAttribute('title', t('chatDeleteConfirm'));
             setIconButtonLabel(deleteBtn, t('chatDeleteConfirm'));
             return;
           }
@@ -302,7 +291,7 @@ export function openSessionHistoryModal(
             },
           });
         });
-        if (focusPath === meta.filePath) openBtn.focus();
+        if (focusPath === meta.filePath) row.main.focus();
       }
     }
     if (focusPath && !metas.some((meta) => meta.filePath === focusPath)) searchInput.focus();
@@ -310,20 +299,26 @@ export function openSessionHistoryModal(
   };
 
   const startRename = (meta: ChatSessionMeta, itemEl: HTMLElement): void => {
-    const infoEl = itemEl.querySelector<HTMLElement>('.superpower-inside-session-item-info');
-    if (!infoEl) return;
+    itemEl.querySelector<HTMLElement>('.superpower-inside-session-open')?.remove();
+    const infoEl = itemEl.createDiv({ cls: 'superpower-inside-session-item-info' });
 
-    infoEl.empty();
     const inputEl = infoEl.createEl('input', {
       cls: 'superpower-inside-session-title-input',
       value: meta.title,
       attr: { 'aria-label': t('chatSessionTitle') },
     });
     const editActions = infoEl.createDiv({ cls: 'superpower-inside-session-inline-actions' });
-    const saveBtn = editActions.createEl('button', { text: t('save'), attr: { type: 'button' } });
-    const cancelBtn = editActions.createEl('button', {
-      text: t('cancel'),
-      attr: { type: 'button' },
+    const saveBtn = createButton(editActions, {
+      label: t('save'),
+      variant: 'primary',
+    });
+    createButton(editActions, {
+      label: t('cancel'),
+      variant: 'secondary',
+      onClick: () => {
+        focusPath = meta.filePath;
+        void loadMetas();
+      },
     });
 
     const save = async (): Promise<void> => {
@@ -368,10 +363,6 @@ export function openSessionHistoryModal(
     };
 
     saveBtn.addEventListener('click', () => void save());
-    cancelBtn.addEventListener('click', () => {
-      focusPath = meta.filePath;
-      void loadMetas();
-    });
     inputEl.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') void save();
       if (event.key === 'Escape') {

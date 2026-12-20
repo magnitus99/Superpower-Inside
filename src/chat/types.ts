@@ -267,6 +267,8 @@ export interface SessionState {
   title: string;
   /** 마지막 저장 이후 변경 사항이 있으면 true */
   isDirty: boolean;
+  /** 프로바이더 대화 세션 헤더에 유지하는 런타임 ID */
+  providerSessionId: string;
 }
 
 /** 세션 목록용 경량 메타데이터 (전체 파일 파싱 없이 frontmatter만 읽음) */

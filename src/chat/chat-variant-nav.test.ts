@@ -95,6 +95,8 @@ describe('채팅 변형 내비게이션', () => {
     const [prev, position, next] = nav?.children ?? [];
 
     expect(prev?.getAttribute('aria-label')).toBe('이전 답변');
+    expect(prev?.className).toContain('superpower-inside-icon-button');
+    expect(prev?.className).toContain('is-ghost');
     expect(prev?.disabled).toBe(true);
     expect(position?.className).toBe('superpower-inside-chat-variant-nav-position');
     expect(position?.textContent).toBe('1 / 3');

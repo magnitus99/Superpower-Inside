@@ -62,6 +62,12 @@ class TestElement {
   setText(value: string): void {
     this.textContent = value;
   }
+  toggleClass(name: string, enabled?: boolean): void {
+    const classes = new Set(this.className.split(/\s+/).filter(Boolean));
+    if (enabled ?? !classes.has(name)) classes.add(name);
+    else classes.delete(name);
+    this.className = [...classes].join(' ');
+  }
   empty(): void {
     this.children.length = 0;
     this.textContent = '';

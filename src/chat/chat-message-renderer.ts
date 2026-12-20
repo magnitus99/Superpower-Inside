@@ -17,7 +17,7 @@ export function createChatMessageMetaItems(
 ): ChatMessageMetaItem[] {
   const items: ChatMessageMetaItem[] = [];
 
-  if (msg.role !== 'user') {
+  if (msg.role === 'system' || msg.role === 'tool') {
     items.push({
       kind: 'role',
       className: 'superpower-inside-chat-role',
@@ -35,7 +35,8 @@ export function createChatMessageMetaItems(
     ? getTurnStageLabel(msg.turnStage)
     : getMessageStatusLabel(msg.status);
   const isComplete = msg.turnStage ? msg.turnStage === 'complete' : msg.status === 'complete';
-  if (msg.role !== 'user' || !isComplete) {
+  // 완료된 답변·질문에 역할·완료 라벨을 반복하지 않고, 진행·오류처럼 확인이 필요한 상태만 남깁니다.
+  if (!isComplete || msg.status === 'error') {
     items.push({
       kind: 'status',
       className: `superpower-inside-chat-message-status ${msg.status}`,

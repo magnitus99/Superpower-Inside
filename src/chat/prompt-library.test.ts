@@ -48,27 +48,34 @@ describe('프롬프트 보관함', () => {
   );
 
   it.each(['ko', 'en'] as const)(
-    '%s 빠른 시작과 생성 방향은 같은 사용 사례와 공통 근거 계약을 제공한다',
+    '%s 빠른 시작은 연구된 사용자 페르소나에 맞는 소수 프리셋만 제공한다',
     (language) => {
       setLanguage(language);
       const presets = getChatPromptPresets();
       const directions = getPromptDirectionPresets();
       expect(presets.map((preset) => preset.id)).toEqual([
         'source-grounded',
-        'knowledge-connection',
-        'reading-notes',
         'research-notes',
-        'study-coach',
-        'meeting-notes',
-        'project-notes',
-        'daily-review',
         'writing-draft',
-        'creative-writing',
-        'vault-organization',
-        'technical-notes',
+        'study-coach',
+        'project-notes',
       ]);
+      expect(presets).toHaveLength(5);
       expect(directions.map((preset) => preset.id)).toEqual(presets.map((preset) => preset.id));
       expect(new Set(presets.map((preset) => preset.label)).size).toBe(presets.length);
+      expect(
+        presets.filter((preset) =>
+          [
+            'knowledge-connection',
+            'reading-notes',
+            'meeting-notes',
+            'daily-review',
+            'creative-writing',
+            'vault-organization',
+            'technical-notes',
+          ].includes(preset.id),
+        ),
+      ).toEqual([]);
       for (const [index, preset] of presets.entries()) {
         const direction = directions[index];
         expect(preset.label).toBe(direction?.label);
@@ -77,6 +84,27 @@ describe('프롬프트 보관함', () => {
         expect(preset.prompt).toContain(direction?.instruction);
         if (language === 'en')
           expect(/[가-힣]/u.test(preset.prompt + preset.label + preset.description)).toBe(false);
+      }
+    },
+  );
+
+  it.each(['ko', 'en'] as const)(
+    '%s 프리셋은 통합된 페르소나 경계를 유지한다',
+    (language) => {
+      setLanguage(language);
+      const presets = new Map(getChatPromptPresets().map((preset) => [preset.id, preset.prompt]));
+      if (language === 'ko') {
+        expect(presets.get('source-grounded')).toMatch(/코드.*명령.*설정 키/);
+        expect(presets.get('research-notes')).toMatch(/독서·자료 발췌/);
+        expect(presets.get('research-notes')).toMatch(/\[\[경로\]\]/);
+        expect(presets.get('project-notes')).toMatch(/회의·결정 기록/);
+        expect(presets.get('project-notes')).toMatch(/담당자·기한/);
+      } else {
+        expect(presets.get('source-grounded')).toMatch(/code, commands, configuration keys/i);
+        expect(presets.get('research-notes')).toMatch(/reading notes/i);
+        expect(presets.get('research-notes')).toMatch(/\[\[path\]\]/);
+        expect(presets.get('project-notes')).toMatch(/meeting or decision notes/i);
+        expect(presets.get('project-notes')).toMatch(/owners, due dates/i);
       }
     },
   );

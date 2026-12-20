@@ -1,5 +1,6 @@
 import { getLanguage, t } from './i18n';
 import { isDomInstance } from './utils/dom';
+import { createToneStatus } from './utils/ui-primitives';
 import type {
   ExcludeExtensionMetadata,
   ExcludeFilePathMetadata,
@@ -21,10 +22,8 @@ const POPOVER_ARROW_HALF = 5;
 /** 매칭 위치는 3곳까지만 보여주고 나머지는 개수로 요약합니다. */
 const POPOVER_MATCH_LIMIT = 3;
 
-/** 값이 없을 때와 상태 톤에 쓰는 표시입니다. */
+/** 값이 없을 때 쓰는 표시입니다. */
 const EMPTY_VALUE = '—';
-const NEUTRAL_TONE_MARK = '○';
-const WARNING_TONE_MARK = '◇';
 
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 
@@ -229,6 +228,7 @@ export class ExcludePathPopoverController<T = ExcludePathMetadata> {
     this.rows.push(row);
     input.valueEl.setAttribute('tabindex', '0');
     input.valueEl.setAttribute('aria-describedby', popoverId);
+    input.valueEl.addClass('superpower-inside-tooltip-trigger');
 
     const onRowPointerOver = (event: Event): void => {
       const target = event.target as Node | null;
@@ -354,27 +354,35 @@ export class ExcludePathPopoverController<T = ExcludePathMetadata> {
     const anchorRect = row.rowEl.getBoundingClientRect();
     const contentRect = this.options.boundsEl.getBoundingClientRect();
     const viewportHeight = this.options.doc.defaultView?.innerHeight ?? 0;
+    // 스크롤 제한을 잠시 풀고 기준 폭으로 자연 높이를 잰 뒤,
+    // CSS zoom 같은 배율을 좌표·경계·높이에 나눠 반영합니다.
+    row.popoverEl.removeClass('is-scrollable');
+    row.popoverEl.setCssProps({
+      '--superpower-inside-exclude-popover-width': POPOVER_WIDTH + 'px',
+    });
+    const scaleRect = row.popoverEl.getBoundingClientRect();
+    const scale = scaleRect.width > 0 ? scaleRect.width / POPOVER_WIDTH : 1;
     const bounds = {
-      left: contentRect.left + POPOVER_MARGIN,
-      right: contentRect.right - POPOVER_MARGIN,
+      left: contentRect.left / scale + POPOVER_MARGIN,
+      right: contentRect.right / scale - POPOVER_MARGIN,
     };
     const vertical = {
       top: POPOVER_MARGIN,
-      bottom: viewportHeight > 0 ? viewportHeight - POPOVER_MARGIN : Number.POSITIVE_INFINITY,
+      bottom:
+        viewportHeight > 0 ? viewportHeight / scale - POPOVER_MARGIN : Number.POSITIVE_INFINITY,
     };
     const width = Math.min(POPOVER_WIDTH, Math.max(0, bounds.right - bounds.left));
-    // 스크롤 제한을 잠시 풀고 자연 높이를 재서 배치 판단에 씁니다.
-    row.popoverEl.removeClass('is-scrollable');
     row.popoverEl.setCssProps({ '--superpower-inside-exclude-popover-width': width + 'px' });
     const popoverRect = row.popoverEl.getBoundingClientRect();
+    const popoverHeight = popoverRect.height / scale;
     const layout = planExcludePopoverLayout({
       anchor: {
-        left: anchorRect.left,
-        top: anchorRect.top,
-        bottom: anchorRect.bottom,
-        width: anchorRect.width,
+        left: anchorRect.left / scale,
+        top: anchorRect.top / scale,
+        bottom: anchorRect.bottom / scale,
+        width: anchorRect.width / scale,
       },
-      size: { width, height: popoverRect.height },
+      size: { width, height: popoverHeight },
       bounds,
       vertical,
       gap: POPOVER_GAP,
@@ -394,58 +402,74 @@ export class ExcludePathPopoverController<T = ExcludePathMetadata> {
     row.popoverEl.setCssProps({
       '--superpower-inside-exclude-popover-max-height': layout.maxHeight + 'px',
     });
-    row.popoverEl.toggleClass('is-scrollable', layout.maxHeight < popoverRect.height);
+    row.popoverEl.toggleClass('is-scrollable', layout.maxHeight < popoverHeight);
   }
+}
+
+function appendPopoverHeader(content: HTMLElement, title: string, kind: string): void {
+  const header = content.createDiv({ cls: 'superpower-inside-exclude-popover-header' });
+  header.createDiv({ cls: 'superpower-inside-exclude-popover-title', text: title });
+  header.createDiv({ cls: 'superpower-inside-exclude-popover-kind', text: kind });
+}
+
+function appendPopoverCrumbs(content: HTMLElement, displayPath: string): void {
+  const crumbs = content.createEl('ol', { cls: 'superpower-inside-exclude-popover-crumbs' });
+  crumbs.createEl('li', { text: t('excludePopoverRoot') });
+  for (const segment of splitExcludePathSegments(displayPath)) {
+    crumbs.createEl('li', { text: segment });
+  }
+}
+
+function appendPopoverStatus(content: HTMLElement, exists: boolean, text: string): void {
+  createToneStatus(content, {
+    tone: exists ? 'neutral' : 'warning',
+    text,
+    className: 'superpower-inside-exclude-popover-status',
+  });
+}
+
+function createPopoverStats(content: HTMLElement): HTMLElement {
+  return content.createEl('dl', { cls: 'superpower-inside-exclude-popover-stats' });
+}
+
+function appendExcludePopoverStat(parent: HTMLElement, label: string, value: string): void {
+  const item = parent.createDiv({ cls: 'superpower-inside-exclude-popover-stat' });
+  item.createEl('dt', { cls: 'superpower-inside-exclude-popover-stat-label', text: label });
+  item.createEl('dd', { cls: 'superpower-inside-exclude-popover-stat-value', text: value });
+}
+
+function appendPopoverNote(content: HTMLElement, text: string): void {
+  content.createDiv({ cls: 'superpower-inside-exclude-popover-note', text });
+}
+
+function appendPopoverArrow(root: HTMLElement): void {
+  root.createDiv({
+    cls: 'superpower-inside-exclude-popover-arrow',
+    attr: { 'aria-hidden': 'true' },
+  });
 }
 
 /** 승인된 V3 구성을 그대로 그립니다. 모든 문구는 팝오버를 열 때 t()로 읽습니다. */
 function renderExcludePopoverContent(root: HTMLElement, metadata: ExcludePathMetadata): void {
   root.empty();
   const content = root.createDiv({ cls: 'superpower-inside-exclude-popover-content' });
-  const header = content.createDiv({ cls: 'superpower-inside-exclude-popover-header' });
-  header.createDiv({
-    cls: 'superpower-inside-exclude-popover-title',
-    text: t('excludePopoverTitle'),
-  });
-  header.createDiv({
-    cls: 'superpower-inside-exclude-popover-kind',
-    text:
-      metadata.kind === 'pattern' ? t('excludePopoverKindPattern') : t('excludePopoverKindFolder'),
-  });
-
-  const crumbs = content.createEl('ol', { cls: 'superpower-inside-exclude-popover-crumbs' });
-  crumbs.createEl('li', { text: t('excludePopoverRoot') });
-  for (const segment of splitExcludePathSegments(metadata.displayPath)) {
-    crumbs.createEl('li', { text: segment });
-  }
-
-  const status = content.createDiv({ cls: 'superpower-inside-exclude-popover-status' });
-  status.createSpan({
-    cls: 'superpower-inside-exclude-popover-tone',
-    text: metadata.exists ? NEUTRAL_TONE_MARK : WARNING_TONE_MARK,
-    attr: { 'aria-hidden': 'true' },
-  });
-  status.createSpan({
-    cls: 'superpower-inside-exclude-popover-status-text',
-    text: getStatusText(metadata),
-  });
-  if (!metadata.exists) status.addClass('is-warning');
+  appendPopoverHeader(
+    content,
+    t('excludePopoverTitle'),
+    metadata.kind === 'pattern' ? t('excludePopoverKindPattern') : t('excludePopoverKindFolder'),
+  );
+  appendPopoverCrumbs(content, metadata.displayPath);
+  appendPopoverStatus(content, metadata.exists, getStatusText(metadata));
 
   if (metadata.kind === 'pattern') renderExcludePopoverMatches(content, metadata);
 
-  const stats = content.createDiv({ cls: 'superpower-inside-exclude-popover-stats' });
+  const stats = createPopoverStats(content);
   appendExcludePopoverStat(stats, t('excludePopoverStatDocuments'), getDocumentCountText(metadata));
   appendExcludePopoverStat(stats, t('excludePopoverStatSize'), getSizeText(metadata));
   appendExcludePopoverStat(stats, t('excludePopoverStatModified'), getModifiedText(metadata));
 
-  content.createDiv({
-    cls: 'superpower-inside-exclude-popover-note',
-    text: t('excludePopoverNote'),
-  });
-  root.createDiv({
-    cls: 'superpower-inside-exclude-popover-arrow',
-    attr: { 'aria-hidden': 'true' },
-  });
+  appendPopoverNote(content, t('excludePopoverNote'));
+  appendPopoverArrow(root);
 }
 
 function renderExcludePopoverMatches(root: HTMLElement, metadata: ExcludePathMetadata): void {
@@ -471,12 +495,6 @@ function renderExcludePopoverMatches(root: HTMLElement, metadata: ExcludePathMet
       text: t('excludePopoverMatchesMore', { count: remaining }),
     });
   }
-}
-
-function appendExcludePopoverStat(parent: HTMLElement, label: string, value: string): void {
-  const item = parent.createDiv({ cls: 'superpower-inside-exclude-popover-stat' });
-  item.createDiv({ cls: 'superpower-inside-exclude-popover-stat-label', text: label });
-  item.createDiv({ cls: 'superpower-inside-exclude-popover-stat-value', text: value });
 }
 
 function getStatusText(metadata: ExcludePathMetadata): string {
@@ -514,30 +532,20 @@ export function renderExcludeExtensionPopoverContent(
 ): void {
   root.empty();
   const content = root.createDiv({ cls: 'superpower-inside-exclude-popover-content' });
-  const header = content.createDiv({ cls: 'superpower-inside-exclude-popover-header' });
-  header.createDiv({
-    cls: 'superpower-inside-exclude-popover-title',
-    text: options.title ?? (metadata.displayExtension || metadata.extension || metadata.entry),
-  });
-  header.createDiv({
-    cls: 'superpower-inside-exclude-popover-kind',
-    text: t('excludePopoverKindExtension'),
-  });
+  appendPopoverHeader(
+    content,
+    options.title ?? (metadata.displayExtension || metadata.extension || metadata.entry),
+    t('excludePopoverKindExtension'),
+  );
 
   const exists = metadata.matchCount > 0;
-  const status = content.createDiv({ cls: 'superpower-inside-exclude-popover-status' });
-  status.createSpan({
-    cls: 'superpower-inside-exclude-popover-tone',
-    text: exists ? NEUTRAL_TONE_MARK : WARNING_TONE_MARK,
-    attr: { 'aria-hidden': 'true' },
-  });
-  status.createSpan({
-    cls: 'superpower-inside-exclude-popover-status-text',
-    text: exists
+  appendPopoverStatus(
+    content,
+    exists,
+    exists
       ? t('excludePopoverExtensionStatus', { count: metadata.matchCount })
       : t('excludePopoverNoMatches'),
-  });
-  if (!exists) status.addClass('is-warning');
+  );
 
   const matches = metadata.matches.slice(0, POPOVER_MATCH_LIMIT);
   if (matches.length > 0) {
@@ -563,7 +571,7 @@ export function renderExcludeExtensionPopoverContent(
     }
   }
 
-  const stats = content.createDiv({ cls: 'superpower-inside-exclude-popover-stats' });
+  const stats = createPopoverStats(content);
   appendExcludePopoverStat(
     stats,
     t('excludePopoverStatDocuments'),
@@ -581,10 +589,7 @@ export function renderExcludeExtensionPopoverContent(
       ? (formatExcludeDate(metadata.latestMtimeMs, getPopoverLocale()) ?? EMPTY_VALUE)
       : EMPTY_VALUE,
   );
-  content.createDiv({
-    cls: 'superpower-inside-exclude-popover-note',
-    text: options.note ?? t('excludePopoverExtensionNote'),
-  });
+  appendPopoverNote(content, options.note ?? t('excludePopoverExtensionNote'));
   appendPopoverArrow(root);
 }
 
@@ -594,35 +599,15 @@ export function renderExcludeFilePathPopoverContent(
 ): void {
   root.empty();
   const content = root.createDiv({ cls: 'superpower-inside-exclude-popover-content' });
-  const header = content.createDiv({ cls: 'superpower-inside-exclude-popover-header' });
-  header.createDiv({
-    cls: 'superpower-inside-exclude-popover-title',
-    text: t('excludePopoverFileTitle'),
-  });
-  header.createDiv({
-    cls: 'superpower-inside-exclude-popover-kind',
-    text: t('excludePopoverKindFile'),
-  });
+  appendPopoverHeader(content, t('excludePopoverFileTitle'), t('excludePopoverKindFile'));
+  appendPopoverCrumbs(content, metadata.displayPath);
+  appendPopoverStatus(
+    content,
+    metadata.exists,
+    metadata.exists ? t('excludePopoverFileStatus') : t('excludePopoverMissing'),
+  );
 
-  const crumbs = content.createEl('ol', { cls: 'superpower-inside-exclude-popover-crumbs' });
-  crumbs.createEl('li', { text: t('excludePopoverRoot') });
-  for (const segment of splitExcludePathSegments(metadata.displayPath)) {
-    crumbs.createEl('li', { text: segment });
-  }
-
-  const status = content.createDiv({ cls: 'superpower-inside-exclude-popover-status' });
-  status.createSpan({
-    cls: 'superpower-inside-exclude-popover-tone',
-    text: metadata.exists ? NEUTRAL_TONE_MARK : WARNING_TONE_MARK,
-    attr: { 'aria-hidden': 'true' },
-  });
-  status.createSpan({
-    cls: 'superpower-inside-exclude-popover-status-text',
-    text: metadata.exists ? t('excludePopoverFileStatus') : t('excludePopoverMissing'),
-  });
-  if (!metadata.exists) status.addClass('is-warning');
-
-  const stats = content.createDiv({ cls: 'superpower-inside-exclude-popover-stats' });
+  const stats = createPopoverStats(content);
   appendExcludePopoverStat(
     stats,
     t('excludePopoverStatSize'),
@@ -635,18 +620,8 @@ export function renderExcludeFilePathPopoverContent(
       ? (formatExcludeDate(metadata.mtimeMs, getPopoverLocale()) ?? EMPTY_VALUE)
       : EMPTY_VALUE,
   );
-  content.createDiv({
-    cls: 'superpower-inside-exclude-popover-note',
-    text: t('excludePopoverFileNote'),
-  });
+  appendPopoverNote(content, t('excludePopoverFileNote'));
   appendPopoverArrow(root);
-}
-
-function appendPopoverArrow(root: HTMLElement): void {
-  root.createDiv({
-    cls: 'superpower-inside-exclude-popover-arrow',
-    attr: { 'aria-hidden': 'true' },
-  });
 }
 
 function getPopoverLocale(): string {

@@ -247,7 +247,7 @@ describe('ToolCallPanel DOM contract', () => {
     expect(group?.children.map((child) => child.className)).toEqual([
       'superpower-inside-tool-call-header',
       'superpower-inside-tool-call-summary',
-      'superpower-inside-tool-call-approve',
+      'superpower-inside-button is-secondary superpower-inside-tool-call-approve',
       'superpower-inside-tool-call-details',
     ]);
 
@@ -266,14 +266,20 @@ describe('ToolCallPanel DOM contract', () => {
 
     const status = group?.querySelector('.superpower-inside-tool-call-status');
     expect(status?.textContent).toBe('');
-    expect(status?.querySelector('.superpower-inside-tool-call-status-text')?.textContent).toBe(
+    expect(status?.className.split(/\s+/)).toEqual(
+      expect.arrayContaining([
+        'superpower-inside-tone-status',
+        'is-neutral',
+        'superpower-inside-tool-call-status',
+        'running',
+      ]),
+    );
+    expect(status?.getAttribute('role')).toBe('status');
+    expect(status?.getAttribute('aria-live')).toBe('polite');
+    expect(status?.getAttribute('aria-label')).toBe('실행 중');
+    expect(status?.querySelector('.superpower-inside-tone-status-text')?.textContent).toBe(
       '실행 중',
     );
-    expect(
-      status
-        ?.querySelector('.superpower-inside-tool-call-status-icon')
-        ?.getAttribute('data-test-icon'),
-    ).toBe('loader-circle');
 
     const approve = group?.querySelector('.superpower-inside-tool-call-approve');
     expect(approve?.tagName).toBe('BUTTON');

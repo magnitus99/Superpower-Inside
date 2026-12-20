@@ -42,46 +42,10 @@ export function getChatPromptPresets(): ChatPromptPreset[] {
       instruction: t('promptPresetSourceGroundedInstruction'),
     },
     {
-      id: 'knowledge-connection',
-      label: t('promptPresetKnowledgeConnectionLabel'),
-      description: t('promptPresetKnowledgeConnectionDescription'),
-      instruction: t('promptPresetKnowledgeConnectionInstruction'),
-    },
-    {
-      id: 'reading-notes',
-      label: t('promptPresetReadingNotesLabel'),
-      description: t('promptPresetReadingNotesDescription'),
-      instruction: t('promptPresetReadingNotesInstruction'),
-    },
-    {
       id: 'research-notes',
       label: t('promptPresetResearchNotesLabel'),
       description: t('promptPresetResearchNotesDescription'),
       instruction: t('promptPresetResearchNotesInstruction'),
-    },
-    {
-      id: 'study-coach',
-      label: t('promptPresetStudyCoachLabel'),
-      description: t('promptPresetStudyCoachDescription'),
-      instruction: t('promptPresetStudyCoachInstruction'),
-    },
-    {
-      id: 'meeting-notes',
-      label: t('promptPresetMeetingNotesLabel'),
-      description: t('promptPresetMeetingNotesDescription'),
-      instruction: t('promptPresetMeetingNotesInstruction'),
-    },
-    {
-      id: 'project-notes',
-      label: t('promptPresetProjectNotesLabel'),
-      description: t('promptPresetProjectNotesDescription'),
-      instruction: t('promptPresetProjectNotesInstruction'),
-    },
-    {
-      id: 'daily-review',
-      label: t('promptPresetDailyReviewLabel'),
-      description: t('promptPresetDailyReviewDescription'),
-      instruction: t('promptPresetDailyReviewInstruction'),
     },
     {
       id: 'writing-draft',
@@ -90,22 +54,16 @@ export function getChatPromptPresets(): ChatPromptPreset[] {
       instruction: t('promptPresetWritingDraftInstruction'),
     },
     {
-      id: 'creative-writing',
-      label: t('promptPresetCreativeWritingLabel'),
-      description: t('promptPresetCreativeWritingDescription'),
-      instruction: t('promptPresetCreativeWritingInstruction'),
+      id: 'study-coach',
+      label: t('promptPresetStudyCoachLabel'),
+      description: t('promptPresetStudyCoachDescription'),
+      instruction: t('promptPresetStudyCoachInstruction'),
     },
     {
-      id: 'vault-organization',
-      label: t('promptPresetVaultOrganizationLabel'),
-      description: t('promptPresetVaultOrganizationDescription'),
-      instruction: t('promptPresetVaultOrganizationInstruction'),
-    },
-    {
-      id: 'technical-notes',
-      label: t('promptPresetTechnicalNotesLabel'),
-      description: t('promptPresetTechnicalNotesDescription'),
-      instruction: t('promptPresetTechnicalNotesInstruction'),
+      id: 'project-notes',
+      label: t('promptPresetProjectNotesLabel'),
+      description: t('promptPresetProjectNotesDescription'),
+      instruction: t('promptPresetProjectNotesInstruction'),
     },
   ];
   const sharedPrompt = getDefaultObsidianSystemPrompt();

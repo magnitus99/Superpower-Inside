@@ -1,6 +1,13 @@
 import { getLanguage, isLocalizedValue, t } from '../i18n';
 import type { IndexedMatchCount } from '../agent/indexed-vault-review';
 import { isDomInstance } from '../utils/dom';
+import {
+  createButton,
+  createDisclosure,
+  createListRow,
+  createToneStatus,
+  type StatusTone,
+} from '../utils/ui-primitives';
 import type {
   ContextAttachment,
   ContextBudgetSnapshot,
@@ -430,18 +437,21 @@ export class SourcePanel {
       mode === 'embedded'
         ? 'superpower-inside-chat-citations embedded'
         : 'superpower-inside-chat-citations';
-    const content =
-      mode === 'embedded'
-        ? section.createDiv({ cls: 'superpower-inside-chat-citations-content' })
-        : this.renderDisclosure(section, {
-            buttonClassName: 'superpower-inside-chat-citations-label',
-            iconClassName: 'superpower-inside-chat-citations-toggle-icon',
-            contentClassName: 'superpower-inside-chat-citations-content',
-            contentId:
-              disclosure.contentId ?? `superpower-inside-chat-citations-${++this.sectionSequence}`,
-            label: view.labelText,
-            expanded: disclosure.expanded,
-          });
+    let content: HTMLElement;
+    if (mode === 'embedded') {
+      content = section.createDiv({ cls: 'superpower-inside-chat-citations-content' });
+    } else {
+      const toggle = createDisclosure(section, {
+        id:
+          disclosure.contentId ?? `superpower-inside-chat-citations-${++this.sectionSequence}`,
+        title: view.labelText,
+        defaultOpen: disclosure.expanded,
+        rootClassName: 'superpower-inside-chat-citations-disclosure',
+        buttonClassName: 'superpower-inside-chat-citations-label',
+      });
+      content = toggle.panel;
+      content.addClass('superpower-inside-chat-citations-content');
+    }
 
     for (const [index, citation] of citations.entries()) {
       const cardView = view.cards[index];
@@ -458,7 +468,9 @@ export class SourcePanel {
       card.addEventListener('mouseleave', () =>
         this.setCitationHighlight(container, cardView.id, false),
       );
-      const title = card.createDiv({ cls: 'superpower-inside-chat-citation-title' });
+      const head = card.createDiv({ cls: 'superpower-inside-chat-citation-head' });
+      const copy = head.createDiv({ cls: 'superpower-inside-chat-citation-copy' });
+      const title = copy.createDiv({ cls: 'superpower-inside-chat-citation-title' });
       title.createSpan({ text: cardView.filePath });
       if (cardView.headingText) {
         title.createSpan({
@@ -466,38 +478,51 @@ export class SourcePanel {
           text: cardView.headingText,
         });
       }
-      title.createSpan({
-        cls: 'superpower-inside-chat-citation-status',
-        text: cardView.statusText,
-      });
       if (cardView.metaText) {
-        card.createDiv({
+        copy.createDiv({
           cls: 'superpower-inside-chat-citation-meta',
           text: cardView.metaText,
         });
       }
       if (cardView.detail) {
-        card.createDiv({ cls: 'superpower-inside-chat-citation-warning', text: cardView.detail });
+        copy.createDiv({ cls: 'superpower-inside-chat-citation-warning', text: cardView.detail });
       }
-      const previewState = previewStates.get(cardView.id);
-      const preview = this.renderDisclosure(card, {
-        buttonClassName: 'superpower-inside-chat-citation-preview-toggle',
-        iconClassName: 'superpower-inside-chat-citations-toggle-icon',
-        contentClassName: 'superpower-inside-chat-citation-preview',
-        contentId: previewState?.contentId ?? `superpower-inside-quote-${++this.sectionSequence}`,
-        label: t('sourcePreviewAction'),
-        expanded: previewState?.expanded ?? false,
+      createToneStatus(head, {
+        tone: getCitationStatusTone(cardView.status),
+        text: cardView.statusText,
+        className: 'superpower-inside-chat-citation-status',
       });
-      preview.createDiv({ text: cardView.preview });
+      const previewState = previewStates.get(cardView.id);
+      const preview = createDisclosure(card, {
+        id: previewState?.contentId ?? `superpower-inside-quote-${++this.sectionSequence}`,
+        title: t('sourcePreviewAction'),
+        defaultOpen: previewState?.expanded ?? false,
+        rootClassName: 'superpower-inside-chat-citation-preview-disclosure',
+        buttonClassName: 'superpower-inside-chat-citation-preview-toggle',
+      });
+      preview.panel.addClass('superpower-inside-chat-citation-preview');
+      preview.panel.createDiv({ text: cardView.preview });
       const actions = card.createDiv({ cls: 'superpower-inside-chat-citation-actions' });
-      const openBtn = actions.createEl('button', { text: t('sourceOpenAction') });
+      const openBtn = createButton(actions, {
+        label: t('sourceOpenAction'),
+        variant: 'ghost',
+        className: 'superpower-inside-chat-citation-action',
+      });
       openBtn.addEventListener('click', () => void this.handlers.openCitation(citation));
-      const copyBtn = actions.createEl('button', { text: t('sourceCopyLinkAction') });
+      const copyBtn = createButton(actions, {
+        label: t('sourceCopyLinkAction'),
+        variant: 'ghost',
+        className: 'superpower-inside-chat-citation-action',
+      });
       copyBtn.addEventListener(
         'click',
         () => void this.handlers.copyCitationLink(citation, copyBtn),
       );
-      const insertBtn = actions.createEl('button', { text: t('sourceInsertIntoNoteAction') });
+      const insertBtn = createButton(actions, {
+        label: t('sourceInsertIntoNoteAction'),
+        variant: 'ghost',
+        className: 'superpower-inside-chat-citation-action',
+      });
       insertBtn.addEventListener('click', () => void this.handlers.insertCitation(citation));
     }
   }
@@ -520,15 +545,16 @@ export class SourcePanel {
       ? existing
       : container.createDiv({ cls: 'superpower-inside-chat-discovery' });
     section.empty();
-    const content = this.renderDisclosure(section, {
+    const disclosure = createDisclosure(section, {
+      id: state.contentId ?? `superpower-inside-discovery-${++this.sectionSequence}`,
+      title: t('sourceDiscoveryTitle'),
+      defaultOpen: state.expanded,
+      rootClassName: 'superpower-inside-chat-discovery-disclosure',
       buttonClassName:
         'superpower-inside-chat-citations-label superpower-inside-chat-discovery-toggle',
-      iconClassName: 'superpower-inside-chat-citations-toggle-icon',
-      contentClassName: 'superpower-inside-chat-citations-content',
-      contentId: state.contentId ?? `superpower-inside-discovery-${++this.sectionSequence}`,
-      label: t('sourceDiscoveryTitle'),
-      expanded: state.expanded,
     });
+    const content = disclosure.panel;
+    content.addClass('superpower-inside-chat-citations-content');
     content.createDiv({
       cls: 'superpower-inside-chat-citation-meta superpower-inside-chat-discovery-limit',
       text: t('sourceDiscoveryLimit'),
@@ -557,13 +583,11 @@ export class SourcePanel {
         row.createSpan({ text: document.sourcePath });
         row.createSpan({ text: t('sourceDiscoveryOccurrences', { count: document.occurrences }) });
         if (this.handlers.openDiscoveredPath) {
-          const open = row.createEl('button', {
-            cls: 'superpower-inside-chat-discovery-open',
-            text: t('sourceOpenAction'),
-            attr: {
-              type: 'button',
-              'aria-label': t('sourceDiscoveryOpen', { path: document.sourcePath }),
-            },
+          const open = createButton(row, {
+            label: t('sourceOpenAction'),
+            variant: 'ghost',
+            ariaLabel: t('sourceDiscoveryOpen', { path: document.sourcePath }),
+            className: 'superpower-inside-chat-discovery-open',
           });
           open.addEventListener(
             'click',
@@ -579,7 +603,7 @@ export class SourcePanel {
     warnings: SourceValidationWarning[],
     messageId: string,
   ): void {
-    let section = container.querySelector('.superpower-inside-chat-source-warnings');
+    let section = container.querySelector<HTMLElement>('.superpower-inside-chat-source-warnings');
     if (warnings.length === 0) {
       section?.remove();
       return;
@@ -588,21 +612,19 @@ export class SourcePanel {
       section = container.createDiv({ cls: 'superpower-inside-chat-source-warnings' });
     }
     section.empty();
-    section.createDiv({
-      cls: 'superpower-inside-chat-source-warnings-label',
-      text: t('sourceUnverifiedCount', { count: warnings.length }),
-    });
     for (const warning of createSourceWarningViews(warnings)) {
-      const item = section.createDiv({ cls: warning.className });
-      item.createSpan({ cls: 'superpower-inside-chat-source-warning-label', text: warning.label });
-      item.createSpan({
-        cls: 'superpower-inside-chat-source-warning-detail',
-        text: warning.detail,
+      const row = createListRow(section, {
+        title: warning.label,
+        subtitle: warning.detail,
       });
+      for (const cls of warning.className.split(/\s+/).filter(Boolean)) {
+        row.root.addClass(cls);
+      }
       if (this.handlers.repairSourceWarning) {
-        const repair = item.createEl('button', {
-          cls: 'superpower-inside-chat-source-repair',
-          text: warning.repairActionText,
+        const repair = createButton(row.root, {
+          label: warning.repairActionText,
+          variant: 'ghost',
+          className: 'superpower-inside-chat-source-repair',
         });
         const original = warnings.find((candidate) => candidate.id === warning.id);
         if (original) {
@@ -643,7 +665,7 @@ export class SourcePanel {
     container: HTMLElement,
     snapshot: ContextBudgetSnapshot | undefined,
   ): void {
-    let section = container.querySelector('.superpower-inside-chat-context-budget');
+    let section = container.querySelector<HTMLElement>('.superpower-inside-chat-context-budget');
     if (!snapshot || !shouldRenderContextBudget(snapshot)) {
       section?.remove();
       return;
@@ -663,9 +685,10 @@ export class SourcePanel {
       text: view.detailText,
     });
     if (view.truncatedText) {
-      section.createSpan({
-        cls: 'superpower-inside-chat-context-budget-truncated',
+      createToneStatus(section, {
+        tone: 'warning',
         text: view.truncatedText,
+        className: 'superpower-inside-chat-context-budget-truncated',
       });
     }
   }
@@ -700,15 +723,16 @@ export class SourcePanel {
     }
     section.empty();
     const view = createDataBoundaryView(snapshot);
-    const content = this.renderDisclosure(section, {
-      buttonClassName: 'superpower-inside-chat-data-boundary-title',
-      iconClassName: 'superpower-inside-chat-data-boundary-toggle-icon',
-      contentClassName: 'superpower-inside-chat-data-boundary-content',
-      contentId:
+    const toggle = createDisclosure(section, {
+      id:
         disclosure.contentId ?? `superpower-inside-chat-data-boundary-${++this.sectionSequence}`,
-      label: view.title,
-      expanded: disclosure.expanded,
+      title: view.title,
+      defaultOpen: disclosure.expanded,
+      rootClassName: 'superpower-inside-chat-data-boundary-disclosure',
+      buttonClassName: 'superpower-inside-chat-data-boundary-title',
     });
+    const content = toggle.panel;
+    content.addClass('superpower-inside-chat-data-boundary-content');
     this.renderDataBoundaryGroup(content, view.providerLabel, view.providerItems);
     this.renderDataBoundaryGroup(content, view.localLabel, view.localItems);
     this.renderDataBoundaryGroup(content, view.mcpLabel, view.mcpItems);
@@ -720,40 +744,6 @@ export class SourcePanel {
         notes.createDiv({ cls: 'superpower-inside-chat-data-boundary-note', text: note });
       }
     }
-  }
-
-  private renderDisclosure(
-    container: HTMLElement,
-    options: {
-      buttonClassName: string;
-      iconClassName: string;
-      contentClassName: string;
-      contentId: string;
-      label: string;
-      expanded: boolean;
-    },
-  ): HTMLElement {
-    const toggle = container.createEl('button', {
-      cls: options.buttonClassName,
-      attr: {
-        type: 'button',
-        'aria-controls': options.contentId,
-      },
-    });
-    const toggleIcon = toggle.createSpan({ cls: options.iconClassName });
-    toggle.createSpan({ text: options.label });
-    const content = container.createDiv({ cls: options.contentClassName });
-    content.id = options.contentId;
-    const setExpanded = (expanded: boolean): void => {
-      toggle.setAttribute('aria-expanded', String(expanded));
-      content.hidden = !expanded;
-      this.handlers.setIcon(toggleIcon, expanded ? 'chevron-down' : 'chevron-right');
-    };
-    setExpanded(options.expanded);
-    toggle.addEventListener('click', () => {
-      setExpanded(toggle.getAttribute('aria-expanded') !== 'true');
-    });
-    return content;
   }
 
   linkAnswerCitationMarkers(container: HTMLElement, citations: readonly SourceCitation[]): void {
@@ -892,6 +882,19 @@ function readDisclosureSnapshot(
     expanded,
     contentId: controlledContentId || undefined,
   };
+}
+
+function getCitationStatusTone(status: NonNullable<SourceCitation['status']>): StatusTone {
+  switch (status) {
+    case 'verified':
+      return 'success';
+    case 'missing':
+      return 'danger';
+    case 'candidate':
+    case 'stale':
+    case 'low-relevance':
+      return 'warning';
+  }
 }
 
 function getCitationStatusText(status: NonNullable<SourceCitation['status']>): string {

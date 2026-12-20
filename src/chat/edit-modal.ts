@@ -1,5 +1,8 @@
 import { App, Modal } from 'obsidian';
 import { t } from '../i18n';
+import { createButton } from '../utils/ui-primitives';
+
+let editModalSequence = 0;
 
 export class EditMessageModal extends Modal {
   private originalContent: string;
@@ -12,19 +15,25 @@ export class EditMessageModal extends Modal {
   }
 
   onOpen(): void {
+    this.setTitle(t('editMessageTitle'));
     const { contentEl } = this;
     contentEl.addClass('superpower-inside-edit-modal');
-    contentEl.createDiv({
-      cls: 'superpower-inside-edit-modal-heading',
-      text: t('editMessageTitle'),
-    });
 
-    const textarea = contentEl.createEl('textarea', {
+    const field = contentEl.createDiv({ cls: 'superpower-inside-edit-modal-field' });
+    const inputId = `superpower-inside-edit-message-${++editModalSequence}`;
+    const label = field.createEl('label', {
+      cls: 'superpower-inside-edit-modal-label',
+      text: t('chatQuestionLabel'),
+    });
+    label.htmlFor = inputId;
+
+    const textarea = field.createEl('textarea', {
       cls: 'superpower-inside-edit-modal-textarea',
       attr: {
         rows: '6',
       },
     });
+    textarea.id = inputId;
     textarea.value = this.originalContent;
     textarea.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -37,17 +46,17 @@ export class EditMessageModal extends Modal {
       cls: 'superpower-inside-edit-modal-buttons',
     });
 
-    const cancelBtn = btnRow.createEl('button', {
-      text: t('cancel'),
-      cls: 'mod-cta',
+    createButton(btnRow, {
+      label: t('cancel'),
+      variant: 'secondary',
+      onClick: () => this.close(),
     });
-    cancelBtn.addEventListener('click', () => this.close());
 
-    const saveBtn = btnRow.createEl('button', {
-      text: t('sendButton'),
-      cls: 'mod-cta',
+    createButton(btnRow, {
+      label: t('sendButton'),
+      variant: 'primary',
+      onClick: () => this.submit(textarea),
     });
-    saveBtn.addEventListener('click', () => this.submit(textarea));
 
     textarea.focus();
     textarea.setSelectionRange(this.originalContent.length, this.originalContent.length);

@@ -1,4 +1,4 @@
-import { Notice, setIcon } from 'obsidian';
+import { Notice } from 'obsidian';
 import { t } from '../i18n';
 import { confirmWithModal } from '../utils/modal-prompts';
 import type { PluginLike } from '../settings';
@@ -8,6 +8,13 @@ import {
   setActivePromptEntry,
   type PromptLibraryEntry,
 } from './prompt-library';
+import {
+  createButton,
+  createIconButton,
+  createListRow,
+  createRow,
+  createSection,
+} from '../utils/ui-primitives';
 import {
   focusPromptModalTarget,
   getSharedPromptModalAction,
@@ -33,6 +40,9 @@ export function openPromptLibraryModal(options: OpenPromptLibraryModalOptions): 
   const previousFocus =
     activeHTMLElement && doc.activeElement instanceof activeHTMLElement ? doc.activeElement : null;
   const modalId = `superpower-inside-prompt-modal-${++promptModalSequence}`;
+  const feedbackId = `${modalId}-prompt-feedback`;
+  const protectedReasonId = `${modalId}-protected-reason`;
+  const draftReasonId = `${modalId}-draft-reason`;
   const overlay = options.containerEl.createDiv({ cls: 'superpower-inside-prompt-overlay' });
   const modal = overlay.createDiv({ cls: 'superpower-inside-prompt-modal' });
   modal.setAttribute('role', 'dialog');
@@ -40,26 +50,28 @@ export function openPromptLibraryModal(options: OpenPromptLibraryModalOptions): 
   modal.setAttribute('aria-labelledby', `${modalId}-title`);
   modal.tabIndex = -1;
   const titleBar = modal.createDiv({ cls: 'superpower-inside-prompt-titlebar' });
-  const heading = titleBar.createDiv({
+  titleBar.createDiv({
     cls: 'superpower-inside-prompt-heading',
     text: t('promptLibraryTitle'),
+    attr: { id: `${modalId}-title`, role: 'heading', 'aria-level': '2' },
   });
-  heading.id = `${modalId}-title`;
-  heading.setAttribute('role', 'heading');
-  heading.setAttribute('aria-level', '2');
-  const closeBtn = titleBar.createEl('button', {
-    cls: 'superpower-inside-prompt-close',
-    attr: {
-      type: 'button',
-      'aria-label': t('closeLabel'),
-      'data-prompt-focus': 'closeButton',
-    },
+  const closeBtn = createIconButton(titleBar, {
+    icon: 'x',
+    ariaLabel: t('closeLabel'),
+    title: t('closeLabel'),
+    variant: 'ghost',
+    className: 'superpower-inside-prompt-close',
   });
-  setIcon(closeBtn, 'x');
+  closeBtn.setAttribute('data-prompt-focus', 'closeButton');
 
-  const body = modal.createDiv({ cls: 'superpower-inside-prompt-body' });
+  const form = modal.createEl('form', {
+    cls: 'superpower-inside-prompt-form',
+    attr: { novalidate: 'true' },
+  });
+  const body = form.createDiv({ cls: 'superpower-inside-prompt-body' });
   const listPane = body.createDiv({ cls: 'superpower-inside-prompt-list-pane' });
   const detailPane = body.createDiv({ cls: 'superpower-inside-prompt-detail-pane' });
+  const footer = form.createDiv({ cls: 'superpower-inside-prompt-footer' });
 
   let selectedId =
     options.plugin.settings.chat.activePromptId ??
@@ -72,6 +84,8 @@ export function openPromptLibraryModal(options: OpenPromptLibraryModalOptions): 
   let unsubscribeMutation = (): void => undefined;
   let draft: { id: string; title: string; description: string; content: string } | null = null;
   let confirmingDiscard = false;
+  let feedbackEl: HTMLElement | null = null;
+  let submitForm = (): void => undefined;
   const confirmDiscardDraft = async (): Promise<boolean> => {
     if (!draft) return true;
     if (confirmingDiscard) return false;
@@ -130,6 +144,10 @@ export function openPromptLibraryModal(options: OpenPromptLibraryModalOptions): 
       nextTarget.focus();
     }
   });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    submitForm();
+  });
 
   const saveSettings = async (): Promise<boolean> => {
     try {
@@ -161,7 +179,7 @@ export function openPromptLibraryModal(options: OpenPromptLibraryModalOptions): 
   const setMutationBusy = (): void => {
     modal.setAttribute('aria-busy', 'true');
     const controls = Array.from(
-      body.querySelectorAll<HTMLElement>('button, input, select, textarea'),
+      form.querySelectorAll<HTMLElement>('button, input, select, textarea'),
     );
     for (const control of controls) {
       control.setAttribute('disabled', '');
@@ -249,9 +267,13 @@ export function openPromptLibraryModal(options: OpenPromptLibraryModalOptions): 
     descriptionInput: HTMLInputElement,
     contentInput: HTMLTextAreaElement,
   ): Promise<void> => {
+    feedbackEl?.setText('');
+    contentInput.removeAttribute('aria-invalid');
     const content = contentInput.value.trim();
     if (!content) {
-      new Notice(t('promptBodyRequired'));
+      feedbackEl?.setText(t('promptBodyRequired'));
+      contentInput.setAttribute('aria-invalid', 'true');
+      contentInput.focus();
       return;
     }
     const title = titleInput.value.trim() || t('systemPrompt');
@@ -314,82 +336,176 @@ export function openPromptLibraryModal(options: OpenPromptLibraryModalOptions): 
 
   const renderList = (): void => {
     listPane.empty();
-    const actions = listPane.createDiv({ cls: 'superpower-inside-prompt-list-actions' });
-    const newBtn = actions.createEl('button', {
-      cls: 'superpower-inside-prompt-secondary-btn',
-      text: t('newPromptButton'),
-      attr: { type: 'button', 'data-prompt-focus': 'newPromptButton' },
+    const section = createSection(listPane, {
+      icon: 'list',
+      title: t('promptListSectionTitle'),
     });
-    newBtn.addEventListener('click', () => void createNewPrompt());
-
-    const list = listPane.createDiv({ cls: 'superpower-inside-prompt-list' });
+    const actionHost = section.header.createDiv({ cls: 'superpower-inside-section-action' });
+    const newBtn = createIconButton(actionHost, {
+      icon: 'plus',
+      ariaLabel: t('newPromptButton'),
+      title: t('newPromptButton'),
+      onClick: () => void createNewPrompt(),
+    });
+    newBtn.setAttribute('data-prompt-focus', 'newPromptButton');
+    const list = section.body.createDiv({ cls: 'superpower-inside-prompt-list' });
     for (const entry of options.plugin.settings.chat.promptLibrary) {
       const isActive = entry.id === selectedId;
-      const item = list.createEl('button', {
-        cls: `superpower-inside-prompt-list-item${entry.id === selectedId ? ' is-active' : ''}`,
-        attr: {
-          type: 'button',
-          ...(isActive ? { 'aria-current': 'true' } : {}),
-          ...(isActive ? { 'data-prompt-focus': 'selectedPrompt' } : {}),
-        },
+      const isGlobalDefault = entry.id === options.plugin.settings.chat.activePromptId;
+      const row = createListRow(list, {
+        icon: 'message-square',
+        title: entry.title,
+        subtitle: formatPromptSource(entry),
+        badge: isGlobalDefault ? t('globalDefault') : undefined,
+        onClick: () => selectEntry(entry.id),
       });
-      item.addEventListener('click', () => selectEntry(entry.id));
-      item.createDiv({ cls: 'superpower-inside-prompt-list-title', text: entry.title });
-      item.createDiv({
-        cls: 'superpower-inside-prompt-list-meta',
-        text: formatPromptSource(entry),
-      });
-      if (entry.description) {
-        item.createDiv({ cls: 'superpower-inside-prompt-list-desc', text: entry.description });
+      row.root.toggleClass('is-active', isActive);
+      if (isActive) {
+        row.main.setAttribute('aria-current', 'true');
+        row.main.setAttribute('data-prompt-focus', 'selectedPrompt');
       }
     }
   };
 
   const renderDetail = (): void => {
     detailPane.empty();
+    footer.empty();
+    feedbackEl = null;
+    submitForm = (): void => undefined;
     const entry = getSelectedEntry();
     if (!entry) {
       detailPane.createDiv({ cls: 'superpower-inside-prompt-empty', text: t('promptEmptyState') });
       return;
     }
 
-    const form = detailPane.createDiv({ cls: 'superpower-inside-prompt-form' });
-    const titleInputId = `${modalId}-prompt-title`;
-    form.createEl('label', { text: t('titleLabel'), attr: { for: titleInputId } });
-    const titleInput = form.createEl('input', {
+    const section = createSection(detailPane, {
+      icon: 'message-square',
+      title: t('promptEditorSectionTitle'),
+    });
+    const titleId = `${modalId}-prompt-title`;
+    const titleRow = createRow(section.body);
+    titleRow.main.createEl('label', {
+      cls: 'superpower-inside-row-label',
+      text: t('titleLabel'),
+      attr: { for: titleId },
+    });
+    const titleInput = titleRow.control.createEl('input', {
       cls: 'superpower-inside-prompt-input',
       attr: {
-        id: titleInputId,
+        id: titleId,
         type: 'text',
-        'data-prompt-focus': 'titleInput',
+        autocomplete: 'off',
+        spellcheck: 'false',
       },
     });
+    titleInput.setAttribute('data-prompt-focus', 'titleInput');
     titleInput.value = entry.title;
 
-    const descriptionInputId = `${modalId}-prompt-description`;
-    form.createEl('label', {
+    const descriptionId = `${modalId}-prompt-description`;
+    const descriptionRow = createRow(section.body);
+    descriptionRow.main.createEl('label', {
+      cls: 'superpower-inside-row-label',
       text: t('descriptionLabel'),
-      attr: { for: descriptionInputId },
+      attr: { for: descriptionId },
     });
-    const descriptionInput = form.createEl('input', {
+    const descriptionInput = descriptionRow.control.createEl('input', {
       cls: 'superpower-inside-prompt-input',
-      attr: { id: descriptionInputId, type: 'text' },
+      attr: {
+        id: descriptionId,
+        type: 'text',
+        autocomplete: 'off',
+        spellcheck: 'false',
+      },
     });
     descriptionInput.value = entry.description ?? '';
 
-    const contentInputId = `${modalId}-prompt-content`;
-    form.createEl('label', { text: t('systemPrompt'), attr: { for: contentInputId } });
-    const contentInput = form.createEl('textarea', {
-      cls: 'superpower-inside-prompt-textarea',
-      text: entry.content,
-      attr: { id: contentInputId, rows: '12' },
+    const contentId = `${modalId}-prompt-content`;
+    const contentRow = createRow(section.body);
+    contentRow.main.createEl('label', {
+      cls: 'superpower-inside-row-label',
+      text: t('systemPrompt'),
+      attr: { for: contentId },
     });
+    const contentInput = contentRow.control.createEl('textarea', {
+      cls: 'superpower-inside-prompt-textarea',
+      attr: {
+        id: contentId,
+        rows: '12',
+        spellcheck: 'false',
+        'aria-describedby': feedbackId,
+      },
+    });
+    contentInput.spellcheck = false;
     contentInput.value = entry.content;
     if (draft?.id === entry.id) {
       titleInput.value = draft.title;
       descriptionInput.value = draft.description;
       contentInput.value = draft.content;
     }
+    const feedback = section.body.createDiv({
+      cls: 'superpower-inside-prompt-feedback',
+      attr: { id: feedbackId, role: 'alert', 'aria-live': 'assertive', 'aria-atomic': 'true' },
+    });
+    feedbackEl = feedback;
+
+    const actions = footer.createDiv({
+      cls: 'superpower-inside-modal-actions superpower-inside-prompt-actions',
+    });
+    const deleteBtn = createButton(actions, {
+      label: t('deleteLabel'),
+      variant: 'ghost',
+      className: 'superpower-inside-prompt-delete',
+      onClick: () => void deleteSelectedPrompt(),
+    });
+    deleteBtn.disabled = entry.id === DEFAULT_OBSIDIAN_PROMPT_ID;
+    if (deleteBtn.disabled) {
+      footer.createDiv({
+        cls: 'superpower-inside-prompt-action-help',
+        text: t('promptProtectedReason'),
+        attr: { id: protectedReasonId },
+      });
+      deleteBtn.setAttribute('aria-describedby', protectedReasonId);
+    }
+    let applyBtn: HTMLButtonElement | null = null;
+    if (options.onApplyToSession) {
+      applyBtn = createButton(actions, {
+        label: t('applyToCurrentSession'),
+        variant: 'secondary',
+        onClick: applySelectedToSession,
+      });
+    }
+    const defaultBtn = createButton(actions, {
+      label:
+        entry.id === options.plugin.settings.chat.activePromptId
+          ? t('globalDefault')
+          : t('setGlobalDefault'),
+      variant: 'secondary',
+      onClick: () => void setSelectedAsGlobalDefault(),
+    });
+    createButton(actions, {
+      label: t('save'),
+      variant: 'primary',
+      type: 'submit',
+      onClick: (event) => {
+        event.preventDefault();
+        submitForm();
+      },
+    });
+    const draftReason = footer.createDiv({
+      cls: 'superpower-inside-prompt-action-help',
+      text: t('promptSaveBeforeApply'),
+      attr: { id: draftReasonId, role: 'status' },
+    });
+    const updateActionAvailability = (): void => {
+      draftReason.hidden = !draft;
+      if (applyBtn) {
+        applyBtn.disabled = Boolean(draft);
+        applyBtn.setAttribute('aria-describedby', draftReasonId);
+      }
+      defaultBtn.disabled =
+        Boolean(draft) || entry.id === options.plugin.settings.chat.activePromptId;
+      defaultBtn.setAttribute('aria-describedby', draftReasonId);
+    };
     const keepDraft = (): void => {
       draft = {
         id: entry.id,
@@ -399,77 +515,20 @@ export function openPromptLibraryModal(options: OpenPromptLibraryModalOptions): 
       };
       updateActionAvailability();
     };
-    for (const input of [titleInput, descriptionInput, contentInput])
-      input.addEventListener('input', keepDraft);
-    form.createDiv({
-      cls: 'superpower-inside-prompt-list-meta',
-      text: t('settingsPromptDraftHelp'),
-    });
-
-    const actionRow = form.createDiv({ cls: 'superpower-inside-prompt-actions' });
-    const saveBtn = actionRow.createEl('button', {
-      cls: 'superpower-inside-prompt-primary-btn',
-      text: t('save'),
-      attr: { type: 'button' },
-    });
-    saveBtn.addEventListener(
-      'click',
-      () => void saveSelectedPrompt(titleInput, descriptionInput, contentInput),
-    );
-
-    let applyBtn: HTMLButtonElement | null = null;
-    if (options.onApplyToSession) {
-      applyBtn = actionRow.createEl('button', {
-        cls: 'superpower-inside-prompt-secondary-btn',
-        text: t('applyToCurrentSession'),
-        attr: { type: 'button' },
-      });
-      applyBtn.addEventListener('click', applySelectedToSession);
-    }
-
-    const defaultBtn = actionRow.createEl('button', {
-      cls: 'superpower-inside-prompt-secondary-btn',
-      text:
-        entry.id === options.plugin.settings.chat.activePromptId
-          ? t('globalDefault')
-          : t('setGlobalDefault'),
-      attr: { type: 'button' },
-    });
-    defaultBtn.disabled = entry.id === options.plugin.settings.chat.activePromptId;
-    defaultBtn.addEventListener('click', () => void setSelectedAsGlobalDefault());
-
-    const deleteBtn = actionRow.createEl('button', {
-      cls: 'superpower-inside-prompt-danger-btn',
-      text: t('deleteLabel'),
-      attr: { type: 'button' },
-    });
-    deleteBtn.disabled = entry.id === DEFAULT_OBSIDIAN_PROMPT_ID;
-    deleteBtn.addEventListener('click', () => void deleteSelectedPrompt());
-
-    if (deleteBtn.disabled) {
-      const protectedReason = form.createDiv({
-        cls: 'superpower-inside-prompt-action-help',
-        text: t('promptProtectedReason'),
-        attr: { id: `${modalId}-protected-reason` },
-      });
-      deleteBtn.setAttribute('aria-describedby', protectedReason.id);
-    }
-    const draftReason = form.createDiv({
-      cls: 'superpower-inside-prompt-action-help',
-      text: t('promptSaveBeforeApply'),
-      attr: { id: `${modalId}-draft-reason`, role: 'status' },
-    });
-    const updateActionAvailability = (): void => {
-      draftReason.hidden = !draft;
-      if (applyBtn) {
-        applyBtn.disabled = Boolean(draft);
-        applyBtn.setAttribute('aria-describedby', draftReason.id);
-      }
-      defaultBtn.disabled =
-        Boolean(draft) || entry.id === options.plugin.settings.chat.activePromptId;
-      defaultBtn.setAttribute('aria-describedby', draftReason.id);
+    const clearContentError = (): void => {
+      feedbackEl?.setText('');
+      contentInput.removeAttribute('aria-invalid');
     };
+    titleInput.addEventListener('input', keepDraft);
+    descriptionInput.addEventListener('input', keepDraft);
+    contentInput.addEventListener('input', () => {
+      clearContentError();
+      keepDraft();
+    });
     updateActionAvailability();
+    submitForm = (): void => {
+      void saveSelectedPrompt(titleInput, descriptionInput, contentInput);
+    };
   };
 
   function render(focusTarget?: PromptModalFocusTarget): void {

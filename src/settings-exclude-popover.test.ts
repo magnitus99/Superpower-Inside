@@ -551,6 +551,23 @@ describe('제외 경로 팝오버 동작', () => {
     expect(popover.getCssProp('--superpower-inside-exclude-popover-max-height')).toBeNull();
   });
 
+  it('CSS zoom 배율이 있으면 좌표·경계·높이를 배율로 나눠 배치한다', () => {
+    const { doc, bounds, rowEl, valueEl, getPopover } = createFixture();
+    doc.defaultView = new TestView(1200);
+    bounds.rect = { left: 200, top: 0, right: 1040, bottom: 1800, width: 840, height: 1800 };
+    rowEl.rect = { left: 300, top: 1200, right: 500, bottom: 1256, width: 200, height: 56 };
+    const popover = getPopover();
+    popover.rect = { left: 0, top: 0, right: 640, bottom: 360, width: 640, height: 360 };
+
+    valueEl.dispatchEvent('focus');
+
+    expect(popover.getCssProp('--superpower-inside-exclude-popover-width')).toBe('320px');
+    expect(popover.getCssProp('--superpower-inside-exclude-popover-x')).toBe('112px');
+    expect(popover.getCssProp('--superpower-inside-exclude-popover-y')).toBe('408px');
+    expect(popover.getCssProp('--superpower-inside-exclude-popover-arrow-x')).toBe('88px');
+    expect(popover.hasClass('is-scrollable')).toBe(false);
+  });
+
   it('정리하면 팝오버를 제거하고 더 이상 반응하지 않는다', () => {
     const { controller, rowEl, valueEl, getMetadata, getPopover } = createFixture();
     const popover = getPopover();
@@ -571,6 +588,7 @@ describe('제외 경로 팝오버 내용', () => {
 
     expect(valueEl.getAttribute('tabindex')).toBe('0');
     expect(valueEl.getAttribute('aria-describedby')).toBe(popover.getAttribute('id'));
+    expect(valueEl.hasClass('superpower-inside-tooltip-trigger')).toBe(true);
     expect(popover.getAttribute('id')).toMatch(/^superpower-inside-exclude-popover-/);
     expect(popover.getAttribute('role')).toBe('tooltip');
   });
@@ -615,12 +633,13 @@ describe('제외 경로 팝오버 내용', () => {
     valueEl.dispatchEvent('focus');
     const popover = getPopover();
     const status = popover.querySelector('.superpower-inside-exclude-popover-status');
-
+    expect(status?.hasClass('superpower-inside-tone-status')).toBe(true);
     expect(status?.hasClass('is-warning')).toBe(true);
-    expect(status?.querySelector('.superpower-inside-exclude-popover-tone')?.textContent).toBe('◇');
     expect(
-      status?.querySelector('.superpower-inside-exclude-popover-status-text')?.textContent,
+      status?.querySelector('.superpower-inside-tone-status-text')?.textContent,
     ).toBe(t('excludePopoverMissing'));
+    expect(popover.querySelector('.superpower-inside-exclude-popover-tone')).toBeNull();
+    expect(status?.textContent).toBe('');
   });
 });
 
@@ -649,9 +668,14 @@ describe('확장자·개별 문서 팝오버 내용', () => {
     expect(root.querySelector('.superpower-inside-exclude-popover-kind')?.textContent).toBe(
       t('excludePopoverKindExtension'),
     );
-    expect(root.querySelector('.superpower-inside-exclude-popover-status-text')?.textContent).toBe(
+    expect(root.querySelector('.superpower-inside-tone-status-text')?.textContent).toBe(
       t('excludePopoverExtensionStatus', { count: 5 }),
     );
+    expect(
+      root
+        .querySelector('.superpower-inside-exclude-popover-status')
+        ?.hasClass('is-neutral'),
+    ).toBe(true);
     expect(root.querySelectorAll('.superpower-inside-exclude-popover-match')).toHaveLength(3);
     expect(root.querySelector('.superpower-inside-exclude-popover-more')?.textContent).toBe(
       t('excludePopoverFilesMore', { count: 2 }),
@@ -675,7 +699,7 @@ describe('확장자·개별 문서 팝오버 내용', () => {
     expect(
       root.querySelector('.superpower-inside-exclude-popover-status')?.hasClass('is-warning'),
     ).toBe(true);
-    expect(root.querySelector('.superpower-inside-exclude-popover-status-text')?.textContent).toBe(
+    expect(root.querySelector('.superpower-inside-tone-status-text')?.textContent).toBe(
       t('excludePopoverNoMatches'),
     );
   });
@@ -700,12 +724,21 @@ describe('확장자·개별 문서 팝오버 내용', () => {
     expect(root.querySelector('.superpower-inside-exclude-popover-kind')?.textContent).toBe(
       t('excludePopoverKindFile'),
     );
-    expect(root.querySelector('.superpower-inside-exclude-popover-status-text')?.textContent).toBe(
+    expect(
+      root.querySelector('.superpower-inside-exclude-popover-status')?.hasClass('is-neutral'),
+    ).toBe(true);
+    expect(root.querySelector('.superpower-inside-tone-status-text')?.textContent).toBe(
       t('excludePopoverFileStatus'),
     );
     expect(root.querySelector('.superpower-inside-exclude-popover-note')?.textContent).toBe(
       t('excludePopoverFileNote'),
     );
+    expect(root.querySelectorAll('.superpower-inside-exclude-popover-stat')).toHaveLength(2);
+    expect(
+      root
+        .querySelectorAll('.superpower-inside-exclude-popover-stat-value')
+        .map((item) => item.textContent),
+    ).toContain('1.5 KB');
   });
 });
 

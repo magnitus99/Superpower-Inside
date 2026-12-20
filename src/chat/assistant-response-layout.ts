@@ -142,7 +142,7 @@ export function createAssistantResponseLayout(
     attr: { id: `${idPrefix}-content` },
   });
   const tabList = root.createDiv({
-    cls: 'superpower-inside-chat-assistant-response-tabs',
+    cls: 'superpower-inside-tabs superpower-inside-chat-assistant-response-tabs',
     attr: {
       role: 'tablist',
       'aria-label': options.ariaLabel,
@@ -195,6 +195,7 @@ export function createAssistantResponseLayout(
       tab.hidden = tabView.hidden;
       tab.disabled = tabView.disabled;
       tab.tabIndex = tabView.tabIndex;
+      tab.toggleClass('is-active', tabView.selected);
       tab.setAttribute('aria-selected', String(tabView.selected));
       tab.setAttribute('aria-disabled', String(tabView.disabled));
       panel.hidden = !tabView.selected;
@@ -269,7 +270,7 @@ function createTab(
   tab: AssistantResponseTab,
 ): HTMLButtonElement {
   return tabList.createEl('button', {
-    cls: `superpower-inside-chat-assistant-response-tab is-${tab}`,
+    cls: `superpower-inside-tab superpower-inside-chat-assistant-response-tab is-${tab}`,
     attr: {
       id: `${idPrefix}-tab-${tab}`,
       type: 'button',
@@ -285,7 +286,7 @@ function createPanel(
   tab: AssistantResponseTab,
 ): HTMLElement {
   return canvas.createDiv({
-    cls: `superpower-inside-chat-assistant-response-panel is-${tab}`,
+    cls: `superpower-inside-tab-panel superpower-inside-chat-assistant-response-panel is-${tab}`,
     attr: {
       id: `${idPrefix}-panel-${tab}`,
       role: 'tabpanel',
