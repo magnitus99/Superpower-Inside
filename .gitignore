@@ -23,8 +23,9 @@ simulations/
 # 임시 백업 파일
 *.bak
 
-# Command Code 로컬 상태(권한 승인·taste 학습)
-.commandcode/
+# Command Code 로컬 상태(권한 승인·taste 학습)는 제외하고 프로젝트 공유 정의만 추적
+/.commandcode/*
+!/.commandcode/agents/
 
 # 마케팅 자산·코드·도구 산출물은 로컬에 두고 지침 문서만 공유
 /marketing/**

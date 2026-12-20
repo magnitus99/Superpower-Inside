@@ -45,6 +45,14 @@ Obsidian 데스크톱 플러그인. 제품 목적·아키텍처는 [architecture
 - 별도 제품 철학 문서를 유지하지 않습니다. 제품 방향은 사용자의 최신 요청, 현재 구현·테스트, `architecture.md`, `design.md`를 기준으로 확인하고 새 가치 판단이 필요하면 사용자에게 확인합니다.
 - 디자인 도구에는 `design.md`·루트/해당 AGENTS·관련 문서의 역할과 읽을 수 있는 경로를 함께 전달합니다. 첨부·문서 참조를 우선하고 접근할 수 없으면 필요한 원문만 출처와 함께 제공합니다. 비밀·볼트 원문을 전달하지 않습니다. 생성된 화면이 기준을 충족하는지 구현 전에 확인하며 검수 절차는 `CONTRIBUTING.md`를 따릅니다.
 
+## UI 변경 강제 절차
+
+- UI·CSS·DOM·문구 배치·상태·모션·접근성 변경은 예외 없이 이 절차를 따른다.
+  1. `design-specialist` 서브에이전트(정의: `.commandcode/agents/design-specialist.md`)로 구현·검수를 위임한다. 위임에는 대상·범위·관련 경로(`design.md`, 루트/해당 AGENTS, `CONTRIBUTING.md`), 수용 기준, 검증 명령을 담는다.
+  2. Command Code 내장 `design` 스킬과 Impeccable `impeccable` 스킬을 활성화해 지침을 적용하고, 그 지침을 위임에 전달한다. `design.md`와 지침이 다르면 `design.md`가 우선이다.
+  3. 변경 후 디자인 스킬 확인 스크립트(`scripts/check.mjs`), Impeccable detector(`detect --json --changed`), `npm run preview:verify` 검수를 통과시킨다.
+- 디자인 스킬과 `design-specialist` 서브에이전트를 사용하지 않은 UI 변경은 완료로 보지 않는다. 세션에서 두 도구를 쓸 수 없으면 UI 작업을 진행하지 말고 누락 사실과 복구 방법을 보고한다.
+
 ## 생성물·다운로드 경로
 
 다운로드·worker/runtime·생성 코드·캐시·임시 출력 또는 `.gitignore` 항목을 추가·변경할 때는 먼저 [저장소 생성물 경계](CONTRIBUTING.md#생성물·캐시-경계)를 적용하고, 예외가 필요하면 근거를 확인·갱신합니다.
