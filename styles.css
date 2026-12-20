@@ -8545,3 +8545,20 @@ button.superpower-inside-indexing-toggle:focus-visible {
 .superpower-inside-chat-readiness-item.superpower-inside-hidden {
   display: none;
 }
+
+.superpower-inside-button-label:empty {
+  display: none;
+}
+
+.superpower-inside-rag-file-type-label[tabindex='0'],
+.superpower-inside-rag-recommendation-body[tabindex='0'],
+.superpower-inside-frontmatter-exclusion-path [tabindex='0'] {
+  border-radius: 4px;
+}
+
+.superpower-inside-rag-file-type-label[tabindex='0']:focus-visible,
+.superpower-inside-rag-recommendation-body[tabindex='0']:focus-visible,
+.superpower-inside-frontmatter-exclusion-path [tabindex='0']:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}

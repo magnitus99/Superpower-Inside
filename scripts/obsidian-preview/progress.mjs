@@ -12,6 +12,11 @@ export function createIndexingPreviewSummary(name) {
     searchAvailable: false,
     error: null,
     failureStage: null,
+    elapsedMs: 42_000,
+    etaRemainingMs: 126_000,
+    etaConfidence: 'initial',
+    etaReason: null,
+    filesPerSecond: 3.3,
   };
   if (name === 'preparing') {
     return {
@@ -21,10 +26,24 @@ export function createIndexingPreviewSummary(name) {
       totalFiles: 0,
       totalFilesKnown: false,
       failedFiles: 0,
+      elapsedMs: 1500,
+      etaRemainingMs: null,
+      etaConfidence: null,
+      etaReason: 'unknown-total',
+      filesPerSecond: null,
     };
   }
   if (name === 'indexing-existing') {
-    return { ...base, completedFiles: 3600, searchAvailable: true, failedFiles: 0 };
+    return {
+      ...base,
+      completedFiles: 3600,
+      searchAvailable: true,
+      failedFiles: 0,
+      elapsedMs: 58_000,
+      etaRemainingMs: 15_000,
+      etaConfidence: 'recent',
+      filesPerSecond: 1.2,
+    };
   }
   if (name === 'failed') {
     return {
@@ -35,6 +54,10 @@ export function createIndexingPreviewSummary(name) {
       error:
         'SyntheticError: PREVIEW_STORAGE_CHANNEL_CLOSED — The storage connection closed before this operation could finish.',
       failureStage: 'indexing',
+      etaRemainingMs: null,
+      etaConfidence: null,
+      etaReason: null,
+      filesPerSecond: null,
     };
   }
   if (name === 'failed-missing') {
@@ -45,6 +68,11 @@ export function createIndexingPreviewSummary(name) {
       totalFiles: 0,
       totalFilesKnown: false,
       failedFiles: 0,
+      elapsedMs: 1200,
+      etaRemainingMs: null,
+      etaConfidence: null,
+      etaReason: 'unknown-total',
+      filesPerSecond: null,
     };
   }
   return base;
@@ -100,8 +128,15 @@ export async function checkIndexingProgress({ container, summary, update, expand
   const panel = root.querySelector('.superpower-inside-indexing-details');
   const headline = root.querySelector('.superpower-inside-indexing-headline');
   const values = [...root.querySelectorAll('dd')];
-  check(values.length === 5, '실패 진단·문서·실패·남은 문서 5행');
-  check(root.querySelector('.superpower-inside-indexing-scope') === null, 'ETA 안내 행 없음');
+  check(values.length === 9, '실패 진단·문서·ETA와 상세 5행');
+  const eta = root.querySelector('.superpower-inside-indexing-value-eta');
+  check(
+    !!eta &&
+      !!root.querySelector('.superpower-inside-indexing-label-eta') &&
+      eta.textContent.trim().length > 0 &&
+      !eta.closest('.superpower-inside-indexing-details'),
+    '남은 시간 행 기본 표시',
+  );
   check(
     button.getAttribute('aria-expanded') === 'false' && getComputedStyle(panel).display === 'none',
     '기본 접힘',
@@ -118,12 +153,12 @@ export async function checkIndexingProgress({ container, summary, update, expand
   const visibleRows = root.querySelector('.superpower-inside-indexing-stage');
   const failed = summary.activity === 'failed';
   check(
-    visibleRows.querySelectorAll('dd').length === 3 &&
+    visibleRows.querySelectorAll('dd').length === 4 &&
       visibleRows.querySelectorAll(
         '.superpower-inside-indexing-row:not(.superpower-inside-hidden) dd',
-      ).length === (failed ? 3 : 1) &&
+      ).length === (failed ? 4 : 2) &&
       !visibleRows.closest('.superpower-inside-indexing-details'),
-    failed ? '접혀도 실패 진단·문서 표시' : '접혀도 문서 수 표시',
+    failed ? '접혀도 실패 진단·문서·ETA 표시' : '접혀도 문서 수·ETA 표시',
   );
   const reason = root.querySelector('.superpower-inside-indexing-value-failureReason');
   const failureStage = root.querySelector('.superpower-inside-indexing-value-failureStage');
@@ -163,6 +198,15 @@ export async function checkIndexingProgress({ container, summary, update, expand
     root.querySelector('.superpower-inside-indexing-value-failed')?.textContent ===
       numberFormat.format(summary.failedFiles),
     '실패 문서 수 표시',
+  );
+  check(
+    root.querySelector('.superpower-inside-indexing-value-elapsed')?.textContent.trim().length >
+      0 &&
+      root.querySelector('.superpower-inside-indexing-value-recentProgress')?.textContent.trim()
+        .length > 0 &&
+      root.querySelector('.superpower-inside-indexing-value-etaBasis')?.textContent.trim().length >
+        0,
+    '경과·최근 진척·추정 기준 상세 표시',
   );
   const before = headline.textContent;
   const mutations = [];

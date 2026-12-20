@@ -11,16 +11,21 @@ describe('합성 lexical 진행 fixture', () => {
       expect(Object.keys(summary).sort()).toEqual([
         'activity',
         'completedFiles',
+        'elapsedMs',
         'error',
+        'etaConfidence',
+        'etaReason',
+        'etaRemainingMs',
         'failedFiles',
         'failureStage',
+        'filesPerSecond',
         'searchAvailable',
         'totalFiles',
         'totalFilesKnown',
       ]);
       expect(summary.completedFiles).toBeLessThanOrEqual(summary.totalFiles);
       expect(summary).not.toHaveProperty('work');
-      expect(summary).not.toHaveProperty('etaRemainingMs');
+      expect(summary).not.toHaveProperty('currentFile');
     },
   );
   it('도달할 수 없는 레거시 상태 이름은 fixture를 만들지 않는다', () => {
@@ -88,11 +93,20 @@ describe('합성 lexical 진행 fixture', () => {
       completedFiles: 0,
       totalFiles: 0,
       searchAvailable: false,
+      etaReason: 'unknown-total',
+      etaRemainingMs: null,
+    });
+    expect(createIndexingPreviewSummary('indexing')).toMatchObject({
+      activity: 'indexing',
+      totalFilesKnown: true,
+      etaReason: null,
+      etaConfidence: 'initial',
     });
     expect(createIndexingPreviewSummary('indexing-existing')).toMatchObject({
       activity: 'indexing',
       totalFilesKnown: true,
       searchAvailable: true,
+      etaConfidence: 'recent',
     });
   });
 });

@@ -32,6 +32,7 @@ import {
 } from './reasoning';
 import {
   resolveProviderCapability,
+  type ProviderCapabilityOverrides,
   type ProviderCapabilitySnapshot,
 } from './provider-capabilities';
 
@@ -112,6 +113,42 @@ export interface ChatOptions {
 }
 
 export type StreamChatOptions = ChatOptions;
+
+export type ResponsesStreamErrorKind = 'incomplete' | 'failed' | 'invalid-event' | 'reconcile';
+
+/** Responses 스트림 실패 원인을 검증 단계가 구분할 수 있도록 보존합니다. */
+export class ResponsesStreamError extends Error {
+  constructor(
+    message: string,
+    readonly kind: ResponsesStreamErrorKind,
+    readonly providerMessage?: string,
+  ) {
+    super(message);
+    this.name = 'ResponsesStreamError';
+  }
+}
+
+export interface ResponsesStreamEvent extends StreamChunk {
+  error?: boolean;
+  errorKind?: string;
+  errorMessage?: string;
+  incomplete?: boolean;
+}
+
+/** Rust `stream-event`의 오류 필드를 제공자 메시지가 보존된 오류로 바꿉니다. */
+export function responsesStreamErrorFromEvent(event: ResponsesStreamEvent): ResponsesStreamError {
+  const kind: ResponsesStreamErrorKind =
+    event.incomplete === true || event.errorKind === 'incomplete' ? 'incomplete' : 'failed';
+  const detail =
+    typeof event.errorMessage === 'string' && event.errorMessage.trim().length > 0
+      ? event.errorMessage.trim()
+      : undefined;
+  return new ResponsesStreamError(
+    detail ?? (kind === 'incomplete' ? 'Responses stream incomplete' : 'Responses stream failed'),
+    kind,
+    detail,
+  );
+}
 
 export class LLMProviderHttpError extends Error {
   constructor(
@@ -480,16 +517,14 @@ class OpenAICompatibleProvider implements LLMProvider {
     };
     const content = normalized.content;
     const reasoning = normalized.reasoning;
-    const toolCalls = delta?.tool_calls?.map(
-      (tc): ToolCallDelta => ({
-        index: tc.index,
-        id: tc.id,
-        type: tc.type as 'function' | undefined,
-        function: tc.function
-          ? { name: tc.function.name, arguments: tc.function.arguments }
-          : undefined,
-      }),
-    );
+    const toolCalls = delta?.tool_calls?.map((tc): ToolCallDelta => ({
+      index: tc.index,
+      id: tc.id,
+      type: tc.type as 'function' | undefined,
+      function: tc.function
+        ? { name: tc.function.name, arguments: tc.function.arguments }
+        : undefined,
+    }));
     if (content || reasoning || usage || (toolCalls && toolCalls.length > 0)) {
       onChunk({
         content,
@@ -529,12 +564,13 @@ class OpenAIResponsesProvider implements LLMProvider {
       });
   }
 
-  private buildHeaders(): Record<string, string> {
+  private buildHeaders(streaming = false): Record<string, string> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       ...this.extraHeaders,
     };
     if (this.config.apiKey) headers.Authorization = `Bearer ${this.config.apiKey}`;
+    if (streaming) headers.Accept = 'text/event-stream';
     return headers;
   }
 
@@ -597,7 +633,7 @@ class OpenAIResponsesProvider implements LLMProvider {
     throwIfChatAborted(options?.signal);
     const res = await requestProviderStream(
       this.endpoint,
-      this.buildHeaders(),
+      this.buildHeaders(true),
       this.buildBody(messages, tools, options),
       options?.signal,
     );
@@ -609,11 +645,17 @@ class OpenAIResponsesProvider implements LLMProvider {
       'sse',
       (data) => {
         raw += `data: ${data}\n\n`;
-        const chunk = planChatGPTRust<StreamChunk & { error?: boolean }>({
+        const chunk = planChatGPTRust<ResponsesStreamEvent>({
           operation: 'stream-event',
           data,
         });
-        if (!chunk || chunk.error) throw new Error('Responses stream failed');
+        if (!chunk) {
+          throw new ResponsesStreamError(
+            'Responses stream returned an invalid event',
+            'invalid-event',
+          );
+        }
+        if (chunk.error) throw responsesStreamErrorFromEvent(chunk);
         if (chunk.content || chunk.reasoning) {
           content += chunk.content;
           reasoning += chunk.reasoning ?? '';
@@ -629,7 +671,17 @@ class OpenAIResponsesProvider implements LLMProvider {
       content,
       reasoning,
     });
-    if (!result) throw new Error('Responses stream could not be reconciled');
+    if (!result) {
+      throw new ResponsesStreamError('Responses stream could not be reconciled', 'reconcile');
+    }
+    const hasEmitted = content.length > 0 || reasoning.length > 0;
+    const hasResult =
+      (result.content?.length ?? 0) > 0 ||
+      (result.reasoning?.length ?? 0) > 0 ||
+      (result.toolCalls?.length ?? 0) > 0;
+    if (!hasEmitted && !hasResult) {
+      throw new ResponsesStreamError('Responses stream returned no output', 'reconcile');
+    }
     this.observedModel = result.model ?? this.observedModel;
     if (result.content || result.reasoning || (result.toolCalls?.length ?? 0) > 0) {
       onChunk({ ...result, done: false });
@@ -986,16 +1038,14 @@ function toOllamaStreamChunk(data: OllamaChatResponse): StreamChunk | null {
   };
   const content = normalized.content;
   const thinking = normalized.reasoning;
-  const toolCalls = data.message?.tool_calls?.map(
-    (tc, index): ToolCallDelta => ({
-      index: tc.index ?? index,
-      type: 'function' as const,
-      function: {
-        name: tc.function?.name,
-        arguments: stringifyToolArguments(tc.function?.arguments),
-      },
-    }),
-  );
+  const toolCalls = data.message?.tool_calls?.map((tc, index): ToolCallDelta => ({
+    index: tc.index ?? index,
+    type: 'function' as const,
+    function: {
+      name: tc.function?.name,
+      arguments: stringifyToolArguments(tc.function?.arguments),
+    },
+  }));
   if (!content && !thinking && (!toolCalls || toolCalls.length === 0)) {
     return null;
   }
@@ -1075,8 +1125,7 @@ function createOpenCodeProvider(
     return createGeminiCompatibleProvider({
       model,
       apiKey: config.apiKey,
-      endpointBuilder: (stream) =>
-        buildOpenCodeEndpoint(config.baseUrl, 'gemini', model, stream),
+      endpointBuilder: (stream) => buildOpenCodeEndpoint(config.baseUrl, 'gemini', model, stream),
       extraHeaders: sessionHeaders,
       capability,
     });
@@ -1203,7 +1252,7 @@ export function createProvider(
 
 /** Command Code Provider API는 모델별 지원 형식에 따라 세 프로토콜을 모두 사용합니다. */
 function createCommandCodeProvider(
-  config: ProviderConfig,
+  config: ProviderConfig & { capabilityOverrides?: ProviderCapabilityOverrides },
   modelOverride: string | undefined,
 ): LLMProvider {
   const model = modelOverride ?? config.models[0] ?? '';
@@ -1212,7 +1261,11 @@ function createCommandCodeProvider(
     inferProviderApiFormatFromBaseUrl(config.baseUrl) ??
     inferCommandCodeApiFormat(model);
   const baseUrl = config.baseUrl?.trim() || COMMAND_CODE_DEFAULT_BASE_URL;
-  const capability = resolveProviderCapability({ providerKey: 'commandCode', model });
+  const capability = resolveProviderCapability({
+    providerKey: 'commandCode',
+    model,
+    overrides: config.capabilityOverrides,
+  });
   if (format === 'messages') {
     return new AnthropicMessagesProvider(
       config,

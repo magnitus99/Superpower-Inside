@@ -1,6 +1,10 @@
 import { getLanguage, t } from './i18n';
 import { isDomInstance } from './utils/dom';
-import type { ExcludePathMetadata } from './utils/vault';
+import type {
+  ExcludeExtensionMetadata,
+  ExcludeFilePathMetadata,
+  ExcludePathMetadata,
+} from './utils/vault';
 
 /** 행 위에서 팝오버가 열리기까지 기다리는 시간입니다. */
 export const EXCLUDE_POPOVER_HOVER_DELAY_MS = 1000;
@@ -128,7 +132,7 @@ export function planExcludePopoverLayout(input: ExcludePopoverLayoutInput): Excl
 interface PopoverRow {
   rowEl: HTMLElement;
   valueEl: HTMLElement;
-  removeButtonEl: HTMLElement;
+  removeButtonEl?: HTMLElement;
   popoverEl: HTMLElement;
   value: string;
   rendered: boolean;
@@ -138,29 +142,33 @@ interface PopoverRow {
 export interface ExcludePathPopoverRow {
   rowEl: HTMLElement;
   valueEl: HTMLElement;
-  removeButtonEl: HTMLElement;
+  removeButtonEl?: HTMLElement;
   value: string;
 }
 
-export interface ExcludePathPopoverOptions {
+export type ExcludePopoverContentRenderer<T> = (root: HTMLElement, metadata: T) => void;
+
+export interface ExcludePathPopoverOptions<T = ExcludePathMetadata> {
   /** 팝오버 이벤트를 듣고 붙일 문서입니다. */
   doc: Document;
   /** 팝오버를 붙이는 컨테이너(설정 문서의 body)입니다. */
   container: HTMLElement;
   /** 좌우 클램프 기준이 되는 설정 콘텐츠 요소입니다. */
   boundsEl: HTMLElement;
-  getMetadata: (value: string) => ExcludePathMetadata;
+  getMetadata: (value: string) => T;
+  renderContent?: ExcludePopoverContentRenderer<T>;
   hoverDelayMs?: number;
 }
 
 /**
- * 제외 경로 목록의 행별 메타데이터 팝오버를 관리합니다.
+ * 목록 행의 지연 메타데이터 팝오버를 관리합니다.
  *
  * 메타데이터는 팝오버를 처음 열 때 한 번만 계산하고, 목록이 다시 렌더되면
  * settings.ts가 컨트롤러를 새로 만들어 캐시도 함께 새로 만듭니다.
  */
-export class ExcludePathPopoverController {
-  private readonly options: ExcludePathPopoverOptions;
+export class ExcludePathPopoverController<T = ExcludePathMetadata> {
+  private readonly options: ExcludePathPopoverOptions<T>;
+  private readonly renderContent: ExcludePopoverContentRenderer<T>;
   private readonly hoverDelayMs: number;
   private readonly rows: PopoverRow[] = [];
   private readonly disposers: Array<() => void> = [];
@@ -170,8 +178,11 @@ export class ExcludePathPopoverController {
   private closeTimer: number | null = null;
   private destroyed = false;
 
-  constructor(options: ExcludePathPopoverOptions) {
+  constructor(options: ExcludePathPopoverOptions<T>) {
     this.options = options;
+    this.renderContent =
+      options.renderContent ??
+      ((root, metadata) => renderExcludePopoverContent(root, metadata as ExcludePathMetadata));
     this.hoverDelayMs = options.hoverDelayMs ?? EXCLUDE_POPOVER_HOVER_DELAY_MS;
     const onKeydown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return;
@@ -222,7 +233,7 @@ export class ExcludePathPopoverController {
     const onRowPointerOver = (event: Event): void => {
       const target = event.target as Node | null;
       if (!isDomInstance(target, HTMLElement)) return;
-      if (row.removeButtonEl.contains(target)) {
+      if (row.removeButtonEl?.contains(target)) {
         this.cancelPendingOpen(row);
         if (this.activeRow === row) this.close();
         return;
@@ -298,7 +309,7 @@ export class ExcludePathPopoverController {
     this.cancelClose();
     if (this.activeRow && this.activeRow !== row) this.close();
     if (!row.rendered) {
-      renderExcludePopoverContent(row.popoverEl, this.options.getMetadata(row.value));
+      this.renderContent(row.popoverEl, this.options.getMetadata(row.value));
       row.rendered = true;
     }
     this.activeRow = row;
@@ -489,6 +500,153 @@ function getSizeText(metadata: ExcludePathMetadata): string {
 function getModifiedText(metadata: ExcludePathMetadata): string {
   if (!metadata.exists) return EMPTY_VALUE;
   return formatExcludeDate(metadata.latestMtimeMs, getPopoverLocale()) ?? EMPTY_VALUE;
+}
+
+export interface ExcludeExtensionPopoverOptions {
+  title?: string;
+  note?: string;
+}
+
+export function renderExcludeExtensionPopoverContent(
+  root: HTMLElement,
+  metadata: ExcludeExtensionMetadata,
+  options: ExcludeExtensionPopoverOptions = {},
+): void {
+  root.empty();
+  const content = root.createDiv({ cls: 'superpower-inside-exclude-popover-content' });
+  const header = content.createDiv({ cls: 'superpower-inside-exclude-popover-header' });
+  header.createDiv({
+    cls: 'superpower-inside-exclude-popover-title',
+    text: options.title ?? (metadata.displayExtension || metadata.extension || metadata.entry),
+  });
+  header.createDiv({
+    cls: 'superpower-inside-exclude-popover-kind',
+    text: t('excludePopoverKindExtension'),
+  });
+
+  const exists = metadata.matchCount > 0;
+  const status = content.createDiv({ cls: 'superpower-inside-exclude-popover-status' });
+  status.createSpan({
+    cls: 'superpower-inside-exclude-popover-tone',
+    text: exists ? NEUTRAL_TONE_MARK : WARNING_TONE_MARK,
+    attr: { 'aria-hidden': 'true' },
+  });
+  status.createSpan({
+    cls: 'superpower-inside-exclude-popover-status-text',
+    text: exists
+      ? t('excludePopoverExtensionStatus', { count: metadata.matchCount })
+      : t('excludePopoverNoMatches'),
+  });
+  if (!exists) status.addClass('is-warning');
+
+  const matches = metadata.matches.slice(0, POPOVER_MATCH_LIMIT);
+  if (matches.length > 0) {
+    content.createDiv({
+      cls: 'superpower-inside-exclude-popover-matches-label',
+      text: t('excludePopoverFileMatchesLabel'),
+    });
+    const list = content.createEl('ul', { cls: 'superpower-inside-exclude-popover-matches' });
+    for (const match of matches) {
+      const item = list.createEl('li', { cls: 'superpower-inside-exclude-popover-match' });
+      item.createSpan({ cls: 'superpower-inside-exclude-popover-match-path', text: match.path });
+      item.createSpan({
+        cls: 'superpower-inside-exclude-popover-match-count',
+        text: formatExcludeByteSize(match.sizeBytes),
+      });
+    }
+    const remaining = metadata.matchCount - matches.length;
+    if (remaining > 0) {
+      content.createDiv({
+        cls: 'superpower-inside-exclude-popover-more',
+        text: t('excludePopoverFilesMore', { count: remaining }),
+      });
+    }
+  }
+
+  const stats = content.createDiv({ cls: 'superpower-inside-exclude-popover-stats' });
+  appendExcludePopoverStat(
+    stats,
+    t('excludePopoverStatDocuments'),
+    exists ? t('excludePopoverCountValue', { count: metadata.matchCount }) : EMPTY_VALUE,
+  );
+  appendExcludePopoverStat(
+    stats,
+    t('excludePopoverStatSize'),
+    exists ? formatExcludeByteSize(metadata.totalSizeBytes) : EMPTY_VALUE,
+  );
+  appendExcludePopoverStat(
+    stats,
+    t('excludePopoverStatModified'),
+    exists
+      ? (formatExcludeDate(metadata.latestMtimeMs, getPopoverLocale()) ?? EMPTY_VALUE)
+      : EMPTY_VALUE,
+  );
+  content.createDiv({
+    cls: 'superpower-inside-exclude-popover-note',
+    text: options.note ?? t('excludePopoverExtensionNote'),
+  });
+  appendPopoverArrow(root);
+}
+
+export function renderExcludeFilePathPopoverContent(
+  root: HTMLElement,
+  metadata: ExcludeFilePathMetadata,
+): void {
+  root.empty();
+  const content = root.createDiv({ cls: 'superpower-inside-exclude-popover-content' });
+  const header = content.createDiv({ cls: 'superpower-inside-exclude-popover-header' });
+  header.createDiv({
+    cls: 'superpower-inside-exclude-popover-title',
+    text: t('excludePopoverFileTitle'),
+  });
+  header.createDiv({
+    cls: 'superpower-inside-exclude-popover-kind',
+    text: t('excludePopoverKindFile'),
+  });
+
+  const crumbs = content.createEl('ol', { cls: 'superpower-inside-exclude-popover-crumbs' });
+  crumbs.createEl('li', { text: t('excludePopoverRoot') });
+  for (const segment of splitExcludePathSegments(metadata.displayPath)) {
+    crumbs.createEl('li', { text: segment });
+  }
+
+  const status = content.createDiv({ cls: 'superpower-inside-exclude-popover-status' });
+  status.createSpan({
+    cls: 'superpower-inside-exclude-popover-tone',
+    text: metadata.exists ? NEUTRAL_TONE_MARK : WARNING_TONE_MARK,
+    attr: { 'aria-hidden': 'true' },
+  });
+  status.createSpan({
+    cls: 'superpower-inside-exclude-popover-status-text',
+    text: metadata.exists ? t('excludePopoverFileStatus') : t('excludePopoverMissing'),
+  });
+  if (!metadata.exists) status.addClass('is-warning');
+
+  const stats = content.createDiv({ cls: 'superpower-inside-exclude-popover-stats' });
+  appendExcludePopoverStat(
+    stats,
+    t('excludePopoverStatSize'),
+    metadata.exists ? formatExcludeByteSize(metadata.sizeBytes) : EMPTY_VALUE,
+  );
+  appendExcludePopoverStat(
+    stats,
+    t('excludePopoverStatModified'),
+    metadata.exists
+      ? (formatExcludeDate(metadata.mtimeMs, getPopoverLocale()) ?? EMPTY_VALUE)
+      : EMPTY_VALUE,
+  );
+  content.createDiv({
+    cls: 'superpower-inside-exclude-popover-note',
+    text: t('excludePopoverFileNote'),
+  });
+  appendPopoverArrow(root);
+}
+
+function appendPopoverArrow(root: HTMLElement): void {
+  root.createDiv({
+    cls: 'superpower-inside-exclude-popover-arrow',
+    attr: { 'aria-hidden': 'true' },
+  });
 }
 
 function getPopoverLocale(): string {

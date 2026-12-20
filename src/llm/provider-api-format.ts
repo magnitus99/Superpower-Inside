@@ -1,8 +1,4 @@
-import type {
-  ProviderApiFormat,
-  ProviderModelConfig,
-  ProviderStrategyKey,
-} from '../settings';
+import type { ProviderApiFormat, ProviderModelConfig, ProviderStrategyKey } from '../settings';
 
 export const OPENCODE_DEFAULT_BASE_URL = 'https://opencode.ai/inference';
 export const OPENCODE_GO_BASE_URL = 'https://opencode.ai/inference/go';
@@ -14,6 +10,14 @@ const API_FORMAT_PRIORITY: Record<ProviderApiFormat, number> = {
   messages: 2,
   gemini: 3,
 };
+
+/** Command Code는 Responses보다 Chat Completions를 먼저 시도합니다. */
+const COMMAND_CODE_API_FORMAT_PRIORITY: readonly ProviderApiFormat[] = [
+  'chat',
+  'responses',
+  'messages',
+  'gemini',
+];
 
 export function normalizeProviderApiFormat(value: unknown): ProviderApiFormat | undefined {
   return value === 'responses' || value === 'chat' || value === 'messages' || value === 'gemini'
@@ -34,9 +38,7 @@ export function showsProviderModelApiFormat(strategy: ProviderStrategyKey): bool
 }
 
 /** 붙여 넣은 전체 endpoint의 경로에서 wire 형식을 추론합니다. */
-export function inferProviderApiFormatFromBaseUrl(
-  baseUrl?: string,
-): ProviderApiFormat | undefined {
+export function inferProviderApiFormatFromBaseUrl(baseUrl?: string): ProviderApiFormat | undefined {
   const url = baseUrl?.trim().toLowerCase() ?? '';
   if (!url) return undefined;
   if (url.includes('/anthropic/') || url.endsWith('/messages')) return 'messages';
@@ -74,6 +76,15 @@ export function resolveAutomaticProviderApiFormat(
     (format): format is ProviderApiFormat => normalizeProviderApiFormat(format) !== undefined,
   );
   if (supported && supported.length > 0) {
+    if (strategy === 'commandCode' && supported.length > 1) {
+      if (inferCommandCodeApiFormat(model?.id) === 'messages' && supported.includes('messages')) {
+        return 'messages';
+      }
+      return (
+        COMMAND_CODE_API_FORMAT_PRIORITY.find((format) => supported.includes(format)) ??
+        supported[0]
+      );
+    }
     return [...supported].sort((a, b) => API_FORMAT_PRIORITY[a] - API_FORMAT_PRIORITY[b])[0];
   }
   if (model?.apiFormat) return model.apiFormat;

@@ -278,17 +278,28 @@ export interface I18nKeys {
   excludePopoverTitle: string;
   excludePopoverKindFolder: string;
   excludePopoverKindPattern: string;
+  excludePopoverKindExtension: string;
+  excludePopoverKindFile: string;
+  excludePopoverFileTitle: string;
   excludePopoverRoot: string;
   excludePopoverFolderStatus: string;
   excludePopoverPatternStatus: string;
+  excludePopoverExtensionStatus: string;
+  excludePopoverFileStatus: string;
   excludePopoverMissing: string;
+  excludePopoverNoMatches: string;
   excludePopoverMatchesLabel: string;
+  excludePopoverFileMatchesLabel: string;
   excludePopoverCountValue: string;
   excludePopoverMatchesMore: string;
+  excludePopoverFilesMore: string;
   excludePopoverStatDocuments: string;
   excludePopoverStatSize: string;
   excludePopoverStatModified: string;
   excludePopoverNote: string;
+  excludePopoverExtensionNote: string;
+  excludePopoverFileNote: string;
+  excludePopoverReasonLabel: string;
   excludePathPlaceholder: string;
   excludeExtPlaceholder: string;
   excludeInputEmpty: string;
@@ -801,11 +812,13 @@ export interface I18nKeys {
   providerStatusReady: string;
   providerStatusConfigured: string;
   providerStatusNeedsKey: string;
+  providerStatusNeedsLogin: string;
   providerStatusNeedsBaseUrl: string;
   providerStatusNeedsModels: string;
   providerStatusValidationFailed: string;
   providerStatusOff: string;
   providerSummaryNeedsKey: string;
+  providerSummaryNeedsLogin: string;
   providerSummaryNeedsBaseUrl: string;
   providerSummaryNeedsModels: string;
   providerSummaryValidationFailed: string;
@@ -941,6 +954,27 @@ export interface I18nKeys {
   searchSharedStageIndexing: string;
   searchSharedFailedLabel: string;
   searchSharedUnknown: string;
+  searchSharedEtaLabel: string;
+  searchSharedElapsedLabel: string;
+  searchSharedRecentProgressLabel: string;
+  searchSharedEtaBasisLabel: string;
+  searchSharedEtaCollecting: string;
+  searchSharedEtaUnavailable: string;
+  searchSharedEtaValue: string;
+  searchSharedEtaInitialValue: string;
+  searchSharedEtaBasisInitial: string;
+  searchSharedEtaBasisRecent: string;
+  searchSharedEtaBasisComplete: string;
+  searchSharedEtaReasonUnknownTotal: string;
+  searchSharedEtaReasonCollecting: string;
+  searchSharedEtaReasonNoProgress: string;
+  searchSharedNoRecentProgress: string;
+  searchSharedRateValue: string;
+  searchSharedDurationSeconds: string;
+  searchSharedDurationMinutes: string;
+  searchSharedDurationMinutesSeconds: string;
+  searchSharedDurationHours: string;
+  searchSharedDurationHoursMinutes: string;
   searchAutoUpdateAlreadyRunning: string;
   unsetLabel: string;
   chatFolderExcludeCurrentDesc: string;
@@ -1530,17 +1564,28 @@ const ko: I18nKeys = {
   excludePopoverTitle: '볼트 안의 위치',
   excludePopoverKindFolder: '폴더',
   excludePopoverKindPattern: '경로 패턴',
+  excludePopoverKindExtension: '확장자',
+  excludePopoverKindFile: '문서',
+  excludePopoverFileTitle: '제외된 문서',
   excludePopoverRoot: '볼트 루트',
   excludePopoverFolderStatus: '폴더 있음 · 문서 {count}개',
   excludePopoverPatternStatus: '{count}개 위치 매칭',
+  excludePopoverExtensionStatus: '파일 {count}개',
+  excludePopoverFileStatus: '파일 있음',
   excludePopoverMissing: '일치하는 위치가 없습니다',
+  excludePopoverNoMatches: '일치하는 파일이 없습니다',
   excludePopoverMatchesLabel: '일치하는 위치',
+  excludePopoverFileMatchesLabel: '일치하는 파일',
   excludePopoverCountValue: '{count}개',
   excludePopoverMatchesMore: '+{count}곳 더',
+  excludePopoverFilesMore: '+{count}개 더',
   excludePopoverStatDocuments: '제외 문서',
   excludePopoverStatSize: '전체 용량',
   excludePopoverStatModified: '최근 수정',
   excludePopoverNote: '검색 색인 기준 집계이며, 이 경로를 검색에서 제외합니다.',
+  excludePopoverExtensionNote: '검색 색인 기준 집계이며, 이 확장자를 검색에서 제외합니다.',
+  excludePopoverFileNote: 'YAML로 검색에서 제외된 문서입니다.',
+  excludePopoverReasonLabel: '제외 추천 이유',
   excludePathPlaceholder: '예: Code, ./Code/ 또는 **/drafts/**',
   excludeExtPlaceholder: '예: log 또는 .csv',
   excludeInputEmpty: '값을 입력하세요.',
@@ -2093,17 +2138,19 @@ const ko: I18nKeys = {
   providerRemoveWarning: '{provider} 연결과 모델 목록이 설정에서 제거됩니다.',
   providerRemoveConfirm: '“{provider}” 연결을 제거할까요?',
   providerRemoved: '“{provider}” 연결을 제거했습니다.',
-  providerModelCountLine: '{provider} · 채팅 {general}',
+  providerModelCountLine: '채팅 모델 {general}개',
   providerApiKeyShow: 'API 키 보기',
   providerApiKeyHide: 'API 키 숨기기',
   providerStatusReady: '준비됨',
   providerStatusConfigured: '사용 가능',
   providerStatusNeedsKey: '키 필요',
+  providerStatusNeedsLogin: '로그인 필요',
   providerStatusNeedsBaseUrl: '주소 필요',
   providerStatusNeedsModels: '모델 필요',
   providerStatusValidationFailed: '확인 실패',
   providerStatusOff: '꺼짐',
   providerSummaryNeedsKey: 'API Key를 입력하면 사용 가능',
+  providerSummaryNeedsLogin: '로그인하면 사용할 수 있습니다',
   providerSummaryNeedsBaseUrl: '연결할 Endpoint URL을 입력하세요',
   providerSummaryNeedsModels: '모델을 하나 이상 선택하세요',
   providerSummaryValidationFailed: '마지막 모델 연결 확인에 실패했습니다. 세부 오류를 확인하세요',
@@ -2113,52 +2160,42 @@ const ko: I18nKeys = {
   providerTestChatModel: '이 모델 채팅 생성 테스트',
   providerCustomDockTitle: '사용자 지정 OpenAI 호환',
   providerStrategyLabel: '연결 방식',
-  providerOpenAIApiLegacy: 'OpenAI API (레거시)',
-  providerOllamaCloudLegacy: 'Ollama Cloud (레거시)',
+  providerOpenAIApiLegacy: 'OpenAI API',
+  providerOllamaCloudLegacy: 'Ollama Cloud',
   providerCustomEndpointLabel: '사용자 지정 엔드포인트',
-  providerStrategyChatGPTDesc:
-    '브라우저에서 ChatGPT 계정으로 로그인해 구독으로 GPT 모델을 사용합니다. 별도 API 키가 필요 없으며 기본 연결입니다.',
-  providerStrategyOpenCodeDesc:
-    'OpenCode Console의 OpenAI·Anthropic 호환 게이트웨이입니다. API 형식과 세션 헤더를 자동으로 맞춰 연결합니다.',
+  providerStrategyChatGPTDesc: 'ChatGPT 계정으로 연결합니다.',
+  providerStrategyOpenCodeDesc: 'OpenCode 게이트웨이로 연결합니다.',
   providerStrategyOpenCodeGoLabel: 'OpenCode Go / Go Plus',
-  providerStrategyOpenCodeGoDesc:
-    'Go·Go Plus 구독 전용 게이트웨이입니다. Console 크레딧과 분리된 Go 사용량으로 모델을 테스트합니다.',
-  providerStrategyCommandCodeDesc:
-    'Command Code Provider API를 연결합니다. 모델별로 지원하는 Chat Completions·Responses·Messages 형식을 자동 선택하고 API 키로 인증합니다.',
-  providerStrategyClaudeDesc: 'Anthropic Claude API를 Messages 형식으로 연결합니다.',
-  providerStrategyOllamaDesc:
-    'Ollama의 네이티브 API를 사용합니다. base URL을 바꿔 로컬 서버와 Ollama Cloud를 함께 사용할 수 있습니다.',
-  providerStrategyOpenRouterDesc: 'OpenRouter의 OpenAI 호환 Chat Completions API를 사용합니다.',
-  providerStrategyOpenAIDesc:
-    'OpenAI API 키로 Chat Completions를 호출하는 레거시 방식입니다. 새 연결에는 ChatGPT 브라우저 로그인을 권장합니다.',
-  providerStrategyCustomDesc:
-    'OpenAI·Anthropic 호환이나 Responses API를 제공하는 서버를 직접 연결합니다. 모델 목록이나 endpoint에 맞춰 API 형식을 자동 선택합니다.',
-  providerStrategyOllamaCloudDesc: '이전 Ollama Cloud 연결입니다. Ollama로 통합되었습니다.',
+  providerStrategyOpenCodeGoDesc: 'Go·Go Plus 구독 게이트웨이로 연결합니다.',
+  providerStrategyCommandCodeDesc: 'Command Code 모델을 API 키로 연결합니다.',
+  providerStrategyClaudeDesc: 'Anthropic Claude API를 연결합니다.',
+  providerStrategyOllamaDesc: '로컬 또는 원격 Ollama 서버를 연결합니다.',
+  providerStrategyOpenRouterDesc: 'OpenRouter로 연결합니다.',
+  providerStrategyOpenAIDesc: 'OpenAI API 키로 연결합니다.',
+  providerStrategyCustomDesc: '사용자 지정 엔드포인트를 연결합니다.',
+  providerStrategyOllamaCloudDesc: 'Ollama Cloud로 연결합니다.',
   providerApiFormatResponses: 'Responses API',
   providerApiFormatChat: 'Chat Completions',
   providerApiFormatMessages: 'Anthropic Messages',
   providerApiFormatGemini: 'Gemini API',
-  providerGeminiLabel: 'Google Gemini',
-  providerStrategyGeminiDesc:
-    'Gemini 네이티브 API를 사용합니다. Google 계정으로 로그인하거나 Google AI Studio API 키를 사용할 수 있습니다.',
-  providerGeminiSetup: 'Google 계정으로 로그인하거나 API 키를 입력합니다.',
-  providerGeminiEndpointFixed:
-    'Google AI Studio 또는 Google 계정 로그인 전용 endpoint로 연결합니다. endpoint를 직접 바꾸지 않습니다.',
+  providerGeminiLabel: 'Gemini',
+  providerStrategyGeminiDesc: 'Google 계정 또는 Google AI Studio API 키로 연결합니다.',
+  providerGeminiSetup: 'Google 계정 또는 API 키로 연결합니다.',
+  providerGeminiEndpointFixed: '고정된 Gemini 연결을 사용합니다.',
   geminiAuthModeLabel: 'Gemini 인증',
-  geminiAuthModeDesc:
-    'Google 계정 로그인은 Cloud Code Assist를 사용하고, API 키는 Google AI Studio를 사용합니다.',
-  geminiAuthModeApiKey: 'Google AI Studio API 키',
-  geminiAuthModeOAuth: 'Google 계정 로그인',
+  geminiAuthModeDesc: 'Google 계정 또는 Google AI Studio API 키를 사용합니다.',
+  geminiAuthModeApiKey: 'API 키',
+  geminiAuthModeOAuth: 'Google 계정',
   geminiOAuthSignIn: 'Google로 로그인',
   geminiOAuthDisconnect: '연결 해제',
-  geminiOAuthDisconnected: '브라우저에서 Google 계정으로 로그인하면 자동으로 연결됩니다.',
+  geminiOAuthDisconnected: '로그인하면 자동으로 연결됩니다.',
   geminiOAuthConnected:
     'Google 계정이 연결되었습니다. 모델을 가져오거나 추가한 뒤 채팅에서 선택하세요.',
-  geminiOAuthPending: '브라우저에서 Google 로그인을 완료하세요. 완료되면 자동으로 연결됩니다.',
+  geminiOAuthPending: '로그인을 완료하면 자동으로 연결됩니다.',
   geminiOAuthOpenBrowser: '로그인 주소 열기',
   geminiOAuthCancel: '로그인 취소',
   geminiOAuthCancelled: '로그인을 취소했습니다.',
-  geminiOAuthRequired: '먼저 Google 계정으로 로그인하세요.',
+  geminiOAuthRequired: 'Google 로그인이 필요합니다.',
   geminiOAuthUnavailable:
     'Google 로그인 콜백을 열 수 없습니다. 플러그인을 다시 로드하고 재시도하세요.',
   geminiOAuthTimeout: 'Google 로그인 대기 시간이 지났습니다. 다시 로그인하세요.',
@@ -2198,20 +2235,19 @@ const ko: I18nKeys = {
     '로컬 서버에서는 비워 둘 수 있고, Ollama Cloud나 원격 서버에서는 필요합니다.',
   providerCustomBaseUrlDesc:
     'API 루트를 입력하세요. /chat/completions, /responses, /messages 같은 경로가 붙어 있으면 자동으로 정리합니다.',
-  providerChatGPTEndpointFixed:
-    'ChatGPT 브라우저 로그인 전용 백엔드로 연결합니다. endpoint를 직접 바꾸지 않습니다.',
-  providerChatGPTLabel: 'ChatGPT — 브라우저 OAuth',
-  providerChatGPTSetup: 'ChatGPT 계정으로 로그인합니다. 구독 한도가 적용됩니다.',
+  providerChatGPTEndpointFixed: '고정된 ChatGPT 연결을 사용합니다.',
+  providerChatGPTLabel: 'ChatGPT',
+  providerChatGPTSetup: 'ChatGPT 계정으로 로그인합니다.',
   chatGPTOAuthSignIn: 'ChatGPT로 로그인',
   chatGPTOAuthDisconnect: '연결 해제',
-  chatGPTOAuthDisconnected: '브라우저에서 로그인하면 자동으로 연결됩니다.',
+  chatGPTOAuthDisconnected: '로그인하면 자동으로 연결됩니다.',
   chatGPTOAuthConnected:
     'ChatGPT 계정이 연결되었습니다. 모델을 가져오거나 추가한 뒤 채팅에서 선택하세요.',
-  chatGPTOAuthPending: '브라우저에서 로그인을 완료하세요. 완료되면 자동으로 연결됩니다.',
+  chatGPTOAuthPending: '로그인을 완료하면 자동으로 연결됩니다.',
   chatGPTOAuthOpenBrowser: '로그인 주소 열기',
   chatGPTOAuthCancel: '로그인 취소',
   chatGPTOAuthCancelled: '로그인을 취소했습니다.',
-  chatGPTOAuthRequired: '먼저 ChatGPT 계정으로 로그인하세요.',
+  chatGPTOAuthRequired: 'ChatGPT 로그인이 필요합니다.',
   chatGPTOAuthUnavailable: '로그인 콜백을 열 수 없습니다. 플러그인을 다시 로드하고 재시도하세요.',
   chatGPTOAuthTimeout: '로그인 대기 시간이 지났습니다. 다시 로그인하세요.',
   chatGPTOAuthFailed: 'ChatGPT 로그인에 실패했습니다. 다시 로그인하세요.',
@@ -2268,6 +2304,27 @@ const ko: I18nKeys = {
   searchSharedStageIndexing: '색인 구축',
   searchSharedFailedLabel: '실패',
   searchSharedUnknown: '확인 중',
+  searchSharedEtaLabel: '남은 시간',
+  searchSharedElapsedLabel: '경과 시간',
+  searchSharedRecentProgressLabel: '최근 진척',
+  searchSharedEtaBasisLabel: '추정 기준',
+  searchSharedEtaCollecting: '계산 중',
+  searchSharedEtaUnavailable: '계산 불가',
+  searchSharedEtaValue: '약 {duration}',
+  searchSharedEtaInitialValue: '약 {duration} · 초기 추정',
+  searchSharedEtaBasisInitial: '최근 관측 기준 · 초기 추정',
+  searchSharedEtaBasisRecent: '최근 관측 기준',
+  searchSharedEtaBasisComplete: '남은 작업 없음',
+  searchSharedEtaReasonUnknownTotal: '전체 문서 수를 확인하는 중',
+  searchSharedEtaReasonCollecting: '진행 속도를 관측하는 중',
+  searchSharedEtaReasonNoProgress: '최근 관측 창에서 진행이 없습니다',
+  searchSharedNoRecentProgress: '최근 진행 없음',
+  searchSharedRateValue: '초당 {rate}개',
+  searchSharedDurationSeconds: '{seconds}초',
+  searchSharedDurationMinutes: '{minutes}분',
+  searchSharedDurationMinutesSeconds: '{minutes}분 {seconds}초',
+  searchSharedDurationHours: '{hours}시간',
+  searchSharedDurationHoursMinutes: '{hours}시간 {minutes}분',
   searchAutoUpdateAlreadyRunning: '인덱싱이 이미 실행 중입니다.',
   unsetLabel: '미설정',
   chatFolderExcludeCurrentDesc:
@@ -2971,17 +3028,28 @@ const en: I18nKeys = {
   excludePopoverTitle: 'Location in vault',
   excludePopoverKindFolder: 'Folder',
   excludePopoverKindPattern: 'Path pattern',
+  excludePopoverKindExtension: 'Extension',
+  excludePopoverKindFile: 'Document',
+  excludePopoverFileTitle: 'Excluded document',
   excludePopoverRoot: 'Vault root',
   excludePopoverFolderStatus: 'Folder found · {count} documents',
   excludePopoverPatternStatus: 'Matched in {count} locations',
+  excludePopoverExtensionStatus: '{count} files',
+  excludePopoverFileStatus: 'File exists',
   excludePopoverMissing: 'No matching location yet',
+  excludePopoverNoMatches: 'No matching files',
   excludePopoverMatchesLabel: 'Matching locations',
+  excludePopoverFileMatchesLabel: 'Matching files',
   excludePopoverCountValue: '{count}',
   excludePopoverMatchesMore: '+{count} more',
+  excludePopoverFilesMore: '+{count} more',
   excludePopoverStatDocuments: 'Excluded documents',
   excludePopoverStatSize: 'Total size',
   excludePopoverStatModified: 'Last modified',
   excludePopoverNote: 'Counted for the search index; this path is excluded from search.',
+  excludePopoverExtensionNote: 'Counted for the search index; this extension is excluded from search.',
+  excludePopoverFileNote: 'Excluded from search by document YAML.',
+  excludePopoverReasonLabel: 'Exclusion reason',
   excludePathPlaceholder: 'e.g. Archive or **/drafts',
   excludeExtPlaceholder: 'e.g. log or .csv',
   excludeInputEmpty: 'Enter a value.',
@@ -3537,17 +3605,19 @@ const en: I18nKeys = {
   providerRemoveWarning: '{provider} and its model list will be removed from settings.',
   providerRemoveConfirm: 'Remove “{provider}”?',
   providerRemoved: 'Removed “{provider}”.',
-  providerModelCountLine: '{provider} · {general} chat',
+  providerModelCountLine: '{general} chat models',
   providerApiKeyShow: 'Show API key',
   providerApiKeyHide: 'Hide API key',
   providerStatusReady: 'Ready',
   providerStatusConfigured: 'Usable',
   providerStatusNeedsKey: 'Key needed',
+  providerStatusNeedsLogin: 'Sign in needed',
   providerStatusNeedsBaseUrl: 'Endpoint needed',
   providerStatusNeedsModels: 'Models needed',
   providerStatusValidationFailed: 'Verification failed',
   providerStatusOff: 'Off',
   providerSummaryNeedsKey: 'Enter an API Key to use this provider',
+  providerSummaryNeedsLogin: 'Sign in to use this provider',
   providerSummaryNeedsBaseUrl: 'Enter the endpoint URL for this provider',
   providerSummaryNeedsModels: 'Select at least one model',
   providerSummaryValidationFailed:
@@ -3558,53 +3628,41 @@ const en: I18nKeys = {
   providerTestChatModel: 'Test chat generation for this model',
   providerCustomDockTitle: 'Custom OpenAI-compatible',
   providerStrategyLabel: 'Connection type',
-  providerOpenAIApiLegacy: 'OpenAI API (legacy)',
-  providerOllamaCloudLegacy: 'Ollama Cloud (legacy)',
+  providerOpenAIApiLegacy: 'OpenAI API',
+  providerOllamaCloudLegacy: 'Ollama Cloud',
   providerCustomEndpointLabel: 'Custom endpoint',
-  providerStrategyChatGPTDesc:
-    'Sign in with a ChatGPT account in the browser and use GPT models through the subscription. No API key is required; this is the default connection.',
-  providerStrategyOpenCodeDesc:
-    'OpenCode Console OpenAI and Anthropic-compatible gateway. API formats and session headers are handled automatically.',
+  providerStrategyChatGPTDesc: 'Connect with a ChatGPT account.',
+  providerStrategyOpenCodeDesc: 'Connect through the OpenCode gateway.',
   providerStrategyOpenCodeGoLabel: 'OpenCode Go / Go Plus',
-  providerStrategyOpenCodeGoDesc:
-    'Gateway for Go and Go Plus subscriptions. Model tests use Go usage separate from Console credits.',
-  providerStrategyCommandCodeDesc:
-    'Connect the Command Code Provider API. Each model automatically uses its supported Chat Completions, Responses, or Messages format with API key authentication.',
-  providerStrategyClaudeDesc: 'Connect the Anthropic Claude API over Messages.',
-  providerStrategyOllamaDesc:
-    'Use the native Ollama API. Change the base URL to use a local server or Ollama Cloud in one profile.',
-  providerStrategyOpenRouterDesc: 'Use the OpenRouter OpenAI-compatible Chat Completions API.',
-  providerStrategyOpenAIDesc:
-    'Legacy OpenAI API key access over Chat Completions. Prefer ChatGPT browser sign-in for new connections.',
-  providerStrategyCustomDesc:
-    'Connect a server that speaks OpenAI, Anthropic, or the Responses API. The API format is chosen automatically from the model list or endpoint.',
-  providerStrategyOllamaCloudDesc:
-    'Legacy Ollama Cloud connection. It has been merged into Ollama.',
+  providerStrategyOpenCodeGoDesc: 'Connect through the Go or Go Plus subscription gateway.',
+  providerStrategyCommandCodeDesc: 'Connect Command Code models with an API key.',
+  providerStrategyClaudeDesc: 'Connect to the Anthropic Claude API.',
+  providerStrategyOllamaDesc: 'Connect to a local or remote Ollama server.',
+  providerStrategyOpenRouterDesc: 'Connect through OpenRouter.',
+  providerStrategyOpenAIDesc: 'Connect with an OpenAI API key.',
+  providerStrategyCustomDesc: 'Connect a custom endpoint.',
+  providerStrategyOllamaCloudDesc: 'Connect to Ollama Cloud.',
   providerApiFormatResponses: 'Responses API',
   providerApiFormatChat: 'Chat Completions',
   providerApiFormatMessages: 'Anthropic Messages',
   providerApiFormatGemini: 'Gemini API',
-  providerGeminiLabel: 'Google Gemini',
-  providerStrategyGeminiDesc:
-    'Use the native Gemini API with a Google account sign-in or a Google AI Studio API key.',
-  providerGeminiSetup: 'Sign in with Google or enter an API key.',
-  providerGeminiEndpointFixed:
-    'Connects to the Google AI Studio or Google account sign-in endpoint. The endpoint is not edited directly.',
+  providerGeminiLabel: 'Gemini',
+  providerStrategyGeminiDesc: 'Connect with a Google account or a Google AI Studio API key.',
+  providerGeminiSetup: 'Connect with a Google account or an API key.',
+  providerGeminiEndpointFixed: 'Uses a fixed Gemini connection.',
   geminiAuthModeLabel: 'Gemini authentication',
-  geminiAuthModeDesc:
-    'Google account sign-in uses Cloud Code Assist; an API key uses Google AI Studio.',
-  geminiAuthModeApiKey: 'Google AI Studio API key',
-  geminiAuthModeOAuth: 'Google account sign-in',
+  geminiAuthModeDesc: 'Use a Google account or a Google AI Studio API key.',
+  geminiAuthModeApiKey: 'API key',
+  geminiAuthModeOAuth: 'Google account',
   geminiOAuthSignIn: 'Sign in with Google',
   geminiOAuthDisconnect: 'Disconnect',
-  geminiOAuthDisconnected: 'Sign in with a Google account in the browser to connect automatically.',
+  geminiOAuthDisconnected: 'Sign in to connect automatically.',
   geminiOAuthConnected: 'Google account connected. Fetch or add a model, then select it in chat.',
-  geminiOAuthPending:
-    'Complete Google sign-in in your browser. The connection will finish automatically.',
+  geminiOAuthPending: 'Complete sign-in to connect automatically.',
   geminiOAuthOpenBrowser: 'Open sign-in link',
   geminiOAuthCancel: 'Cancel sign-in',
   geminiOAuthCancelled: 'Sign-in cancelled.',
-  geminiOAuthRequired: 'Sign in with Google first.',
+  geminiOAuthRequired: 'Google sign-in is required.',
   geminiOAuthUnavailable:
     'Could not start the Google sign-in callback. Reload the plugin and retry.',
   geminiOAuthTimeout: 'Google sign-in timed out. Please try again.',
@@ -3644,20 +3702,18 @@ const en: I18nKeys = {
     'Leave empty for a local server; required for Ollama Cloud or a remote server.',
   providerCustomBaseUrlDesc:
     'Enter the API root. A pasted /chat/completions, /responses, or /messages suffix is trimmed automatically.',
-  providerChatGPTEndpointFixed:
-    'Connects to the ChatGPT browser sign-in backend. The endpoint is not edited directly.',
-  providerChatGPTLabel: 'ChatGPT — browser OAuth',
-  providerChatGPTSetup: 'Sign in with ChatGPT. Subscription limits apply.',
+  providerChatGPTEndpointFixed: 'Uses a fixed ChatGPT connection.',
+  providerChatGPTLabel: 'ChatGPT',
+  providerChatGPTSetup: 'Sign in with ChatGPT.',
   chatGPTOAuthSignIn: 'Sign in with ChatGPT',
   chatGPTOAuthDisconnect: 'Disconnect',
-  chatGPTOAuthDisconnected: 'Sign in in your browser to connect automatically.',
+  chatGPTOAuthDisconnected: 'Sign in to connect automatically.',
   chatGPTOAuthConnected: 'ChatGPT is connected. Fetch or add a model, then select it in chat.',
-  chatGPTOAuthPending:
-    'Complete sign-in in your browser. The connection will finish automatically.',
+  chatGPTOAuthPending: 'Complete sign-in to connect automatically.',
   chatGPTOAuthOpenBrowser: 'Open sign-in link',
   chatGPTOAuthCancel: 'Cancel sign-in',
   chatGPTOAuthCancelled: 'Sign-in cancelled.',
-  chatGPTOAuthRequired: 'Sign in with ChatGPT first.',
+  chatGPTOAuthRequired: 'ChatGPT sign-in is required.',
   chatGPTOAuthUnavailable: 'Could not start the sign-in callback. Reload the plugin and retry.',
   chatGPTOAuthTimeout: 'Sign-in timed out. Please try again.',
   chatGPTOAuthFailed: 'ChatGPT sign-in failed. Please try again.',
@@ -3716,6 +3772,27 @@ const en: I18nKeys = {
   searchSharedStageIndexing: 'Building the index',
   searchSharedFailedLabel: 'Failed',
   searchSharedUnknown: 'Checking',
+  searchSharedEtaLabel: 'Time left',
+  searchSharedElapsedLabel: 'Elapsed',
+  searchSharedRecentProgressLabel: 'Recent progress',
+  searchSharedEtaBasisLabel: 'Estimate basis',
+  searchSharedEtaCollecting: 'Measuring',
+  searchSharedEtaUnavailable: 'Unavailable',
+  searchSharedEtaValue: '~{duration}',
+  searchSharedEtaInitialValue: '~{duration} · early estimate',
+  searchSharedEtaBasisInitial: 'Recent observations · early estimate',
+  searchSharedEtaBasisRecent: 'Recent observations',
+  searchSharedEtaBasisComplete: 'No work left',
+  searchSharedEtaReasonUnknownTotal: 'Checking the total document count',
+  searchSharedEtaReasonCollecting: 'Observing progress rate',
+  searchSharedEtaReasonNoProgress: 'No recent progress in the observation window',
+  searchSharedNoRecentProgress: 'No recent progress',
+  searchSharedRateValue: '{rate}/s',
+  searchSharedDurationSeconds: '{seconds}s',
+  searchSharedDurationMinutes: '{minutes}m',
+  searchSharedDurationMinutesSeconds: '{minutes}m {seconds}s',
+  searchSharedDurationHours: '{hours}h',
+  searchSharedDurationHoursMinutes: '{hours}h {minutes}m',
   searchAutoUpdateAlreadyRunning: 'Indexing is already running.',
   unsetLabel: 'Not set',
   chatFolderExcludeCurrentDesc:
@@ -4155,6 +4232,13 @@ const numberFormatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 
 export function formatNumber(value: number): string {
   return numberFormatter.format(value);
 }
+
+export const LEGACY_PROVIDER_DEFAULT_NAMES: Readonly<Record<string, readonly string[]>> = {
+  openAIChatGPT: ['ChatGPT — 브라우저 OAuth', 'ChatGPT — browser OAuth'],
+  gemini: ['Google Gemini'],
+  openai: ['OpenAI API (레거시)', 'OpenAI API (legacy)'],
+  ollamaCloud: ['Ollama Cloud (레거시)', 'Ollama Cloud (legacy)'],
+};
 
 /** 현재 언어로 번역하며 숫자 변수에는 천 단위 쉼표를 적용합니다. */
 export function t<K extends keyof I18nKeys>(

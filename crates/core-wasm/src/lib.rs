@@ -29,9 +29,11 @@ pub use source_metadata::{
     plan_native_vault_source_citation_indices_json, plan_source_metadata_json,
 };
 
-/// 제외 경로 항목의 팝오버 메타데이터 planner.
+/// 제외 경로·확장자 항목의 팝오버 메타데이터 planner.
 mod exclude_path_metadata;
-pub use exclude_path_metadata::plan_exclude_path_metadata_json;
+pub use exclude_path_metadata::{
+    plan_exclude_extension_metadata_json, plan_exclude_path_metadata_json,
+};
 
 mod settings_ui;
 pub use settings_ui::{find_reusable_prompt, is_valid_settings_folder, parse_settings_number};

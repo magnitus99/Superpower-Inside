@@ -17,6 +17,14 @@ import {
   type LexicalIndexEngine,
 } from './lexical-index-engine';
 import type { SearchIndexingFailureStage } from './indexing-progress';
+import {
+  appendIndexingEtaSample,
+  estimateIndexingEta,
+  type IndexingEtaConfidence,
+  type IndexingEtaReason,
+  type IndexingEtaResult,
+  type IndexingEtaSample,
+} from './indexing-eta';
 
 const INDEX_SCHEMA_VERSION = 1;
 const DEFAULT_MAX_PASSAGE_CHARS = 2048;
@@ -35,18 +43,19 @@ export interface LexicalIndexCandidate {
   tags: readonly string[];
   aliases: readonly string[];
   deferred?: boolean;
+  metadataKnown?: boolean;
 }
 
 export interface LexicalIndexReadResult {
   text: string;
   contentHash: string;
-  status?: 'partial';
+  status?: 'partial' | 'excluded';
   reason?: string;
 }
 
 export interface LexicalIndexHost {
   dbName: string;
-  listCandidates(): Promise<readonly LexicalIndexCandidate[]>;
+  listCandidates(paths?: ReadonlySet<string>): Promise<readonly LexicalIndexCandidate[]>;
   readText(path: string): Promise<LexicalIndexReadResult>;
 }
 
@@ -55,7 +64,7 @@ export interface LexicalFileRecord {
   mtime: number;
   size: number;
   contentHash: string | null;
-  status: 'ok' | 'empty' | 'partial' | 'failed';
+  status: 'ok' | 'empty' | 'partial' | 'failed' | 'excluded';
   reason?: string;
   title: string;
   headings: string[];
@@ -80,6 +89,11 @@ export interface LexicalIndexStatus {
   restoreDecision: 'none' | 'snapshot' | 'snapshot-rejected' | 'deltas';
   snapshotBytes: number | null;
   deferredDocuments: number;
+  elapsedMs: number | null;
+  etaRemainingMs: number | null;
+  etaConfidence: IndexingEtaConfidence | null;
+  etaReason: IndexingEtaReason | null;
+  filesPerSecond: number | null;
 }
 
 export interface LexicalIndexServiceOptions {
@@ -156,10 +170,13 @@ export class LexicalIndexService {
   private deltaCount = 0;
   private initializePromise: Promise<void> | null = null;
   private syncPromise: Promise<void> | null = null;
-  private syncRequested = false;
+  private pendingFullSync = false;
+  private queuedPaths = new Set<string>();
   private pendingPaths = new Set<string>();
   private pendingTimer: number | null = null;
   private totalCandidates = 0;
+  private candidatePaths = new Set<string>();
+  private enginePaths = new Set<string>();
   private compactedSinceBuild = true;
   private disposed = false;
   private deferredQueue: LexicalIndexCandidate[] = [];
@@ -167,6 +184,10 @@ export class LexicalIndexService {
   private deferredPromise: Promise<void> | null = null;
   private deferredPrepareEngine: LexicalIndexEngine | null = null;
   private readonly tokenizerVersion: number;
+  private progressActive = false;
+  private progressStartedAt: number | null = null;
+  private progressSamples: IndexingEtaSample[] = [];
+  private progressTimer: number | null = null;
 
   constructor(
     private readonly host: LexicalIndexHost,
@@ -182,12 +203,19 @@ export class LexicalIndexService {
   getStatus(): LexicalIndexStatus {
     const records = [...this.records.values()];
     const stats = this.engine?.stats();
+    const indexedDocuments = stats?.documents ?? 0;
+    const failedDocuments = records.filter((record) => record.status === 'failed').length;
+    const excludedDocuments = records.filter(
+      (record) => record.status === 'excluded' && this.candidatePaths.has(record.path),
+    ).length;
+    const totalCandidates = Math.max(0, this.totalCandidates - excludedDocuments);
+    const eta = this.currentEta(totalCandidates, indexedDocuments + failedDocuments);
     return {
       state: this.state,
-      indexedDocuments: stats?.documents ?? 0,
+      indexedDocuments,
       indexedPassages: stats?.passages ?? 0,
-      failedDocuments: records.filter((record) => record.status === 'failed').length,
-      totalCandidates: this.totalCandidates,
+      failedDocuments,
+      totalCandidates,
       lastError: this.lastError,
       lastErrorStage: this.lastErrorStage,
       lastInitializeMs: this.lastInitializeMs,
@@ -195,6 +223,7 @@ export class LexicalIndexService {
       restoreDecision: this.restoreDecision,
       snapshotBytes: this.snapshotBytes,
       deferredDocuments: this.deferredPending.size,
+      ...eta,
     };
   }
 
@@ -246,9 +275,13 @@ export class LexicalIndexService {
       await this.db?.table('deltas').clear();
     });
     this.records.clear();
+    this.candidatePaths.clear();
+    this.enginePaths.clear();
+    this.totalCandidates = 0;
     this.sequence = 0;
     this.deltaCount = 0;
     this.compactedSinceBuild = false;
+    this.finishProgressSession();
     const engine = this.engine;
     if (!engine) {
       this.fail('lexical-index-unavailable', 'preparing');
@@ -260,7 +293,7 @@ export class LexicalIndexService {
     await this.requestSync();
   }
 
-  /** Obsidian vault 이벤트를 debounce해 증분 동기화합니다. */
+  /** Obsidian vault 이벤트를 debounce해 변경 경로만 증분 동기화합니다. */
   queuePathChange(path?: string): void {
     if (this.disposed || !path) return;
     this.pendingPaths.add(path);
@@ -268,8 +301,10 @@ export class LexicalIndexService {
     const timerHost = globalThis.window ?? globalThis;
     this.pendingTimer = timerHost.setTimeout(() => {
       this.pendingTimer = null;
+      if (this.pendingPaths.size === 0) return;
+      const paths = new Set(this.pendingPaths);
       this.pendingPaths.clear();
-      void this.requestSync().catch(() => undefined);
+      void this.requestSync(paths).catch(() => undefined);
     }, 50);
   }
 
@@ -281,7 +316,7 @@ export class LexicalIndexService {
 
   getIndexedPaths(): string[] {
     return [...this.records.values()]
-      .filter((record) => record.status !== 'failed')
+      .filter((record) => record.status !== 'failed' && record.status !== 'excluded')
       .map((record) => record.path)
       .sort();
   }
@@ -302,8 +337,10 @@ export class LexicalIndexService {
       timerHost.clearTimeout(this.pendingTimer);
       this.pendingTimer = null;
     }
+    this.finishProgressSession();
     this.engine?.dispose();
     this.engine = null;
+    this.enginePaths.clear();
     this.deferredPrepareEngine?.dispose();
     this.deferredPrepareEngine = null;
     this.db?.close();
@@ -327,8 +364,8 @@ export class LexicalIndexService {
       const db = new LexicalMetaDatabase(this.host.dbName, this.ownership);
       this.db = db;
       const snapshot = await db.table<SnapshotRow, string>('meta').get('snapshot');
-      let storedRecords = await db.table<LexicalFileRecord, string>('files').toArray();
-      let deltas = await db.table<DeltaRow, string>('deltas').orderBy('seq').toArray();
+      const storedRecords = await db.table<LexicalFileRecord, string>('files').toArray();
+      const deltas = await db.table<DeltaRow, string>('deltas').orderBy('seq').toArray();
       let restoredSnapshot = false;
       this.snapshotBytes = snapshot?.bytes instanceof Uint8Array ? snapshot.bytes.length : null;
       if (snapshot) {
@@ -339,18 +376,20 @@ export class LexicalIndexService {
         restoredSnapshot = validHeader && (await engine.importSnapshot(snapshot.bytes));
         this.restoreDecision = restoredSnapshot ? 'snapshot' : 'snapshot-rejected';
         if (!restoredSnapshot) {
-          // 손상·구버전 snapshot은 신뢰하지 않고 전체 재구축 대상으로 되돌립니다.
           await engine.reset(this.tokenizerVersion);
-          storedRecords = [];
-          deltas = [];
-          await this.writeDatabase('rw', async () => {
-            await this.db?.table('meta').clear();
-            await this.db?.table('files').clear();
-            await this.db?.table('deltas').clear();
-          });
         }
       }
-      for (const record of storedRecords) this.records.set(record.path, record);
+      this.records.clear();
+      this.enginePaths.clear();
+      this.candidatePaths.clear();
+      for (const record of storedRecords) {
+        this.records.set(record.path, record);
+        if (restoredSnapshot) {
+          this.candidatePaths.add(record.path);
+          if (isEngineRecordStatus(record.status)) this.enginePaths.add(record.path);
+        }
+      }
+      if (restoredSnapshot) this.totalCandidates = this.candidatePaths.size;
       this.sequence = deltas.reduce((max, row) => Math.max(max, row.seq), 0);
       this.deltaCount = deltas.length;
       for (const delta of deltas) await this.applyDelta(engine, delta);
@@ -359,7 +398,6 @@ export class LexicalIndexService {
       this.state = restoredSnapshot ? 'ready' : 'building';
       this.lastInitializeMs = Math.round(performance.now() - startedAt);
       this.emitStatus();
-      // 기동 직후 변경분만 확인하고, 유효한 snapshot이 없으면 전체를 구축합니다.
       void this.requestSync().catch((error: unknown) => {
         this.reportError(error);
       });
@@ -368,25 +406,45 @@ export class LexicalIndexService {
     }
   }
 
-  private async applyDelta(engine: LexicalIndexEngine, delta: DeltaRow): Promise<void> {
+  private async applyDelta(engine: LexicalIndexEngine, delta: DeltaRow): Promise<boolean> {
     if (delta.removed) {
       await engine.remove(delta.path);
-    } else if (delta.bytes instanceof Uint8Array) {
-      await engine.addPrepared(delta.bytes);
+      this.enginePaths.delete(delta.path);
+      return true;
     }
+    if (delta.bytes instanceof Uint8Array) {
+      const restored = await engine.addPrepared(delta.bytes);
+      if (restored) this.enginePaths.add(delta.path);
+      else this.enginePaths.delete(delta.path);
+      return restored;
+    }
+    return false;
   }
 
-  private requestSync(): Promise<void> {
+  private requestSync(paths?: ReadonlySet<string>): Promise<void> {
     if (this.disposed) return Promise.resolve();
     if (this.syncPromise) {
-      this.syncRequested = true;
+      if (paths && paths.size > 0) {
+        if (!this.pendingFullSync) {
+          for (const path of paths) this.queuedPaths.add(path);
+        }
+      } else {
+        this.pendingFullSync = true;
+        this.queuedPaths.clear();
+      }
       return this.syncPromise;
     }
-    const run = this.runSync().finally(() => {
+    const run = this.runSync(paths).finally(() => {
       this.syncPromise = null;
-      if (this.syncRequested && !this.disposed) {
-        this.syncRequested = false;
+      if (this.disposed) return;
+      if (this.pendingFullSync) {
+        this.pendingFullSync = false;
+        this.queuedPaths.clear();
         void this.requestSync().catch(() => undefined);
+      } else if (this.queuedPaths.size > 0) {
+        const next = new Set(this.queuedPaths);
+        this.queuedPaths.clear();
+        void this.requestSync(next).catch(() => undefined);
       }
     });
     this.syncPromise = run;
@@ -398,21 +456,30 @@ export class LexicalIndexService {
     void this.requestSync().catch(() => undefined);
   }
 
-  private async runSync(): Promise<void> {
+  private async runSync(paths?: ReadonlySet<string>): Promise<void> {
     if (this.disposed || !this.engine || !this.db) return;
     const startedAt = performance.now();
     if (this.deferredPromise) await this.deferredPromise.catch(() => undefined);
     if (this.disposed || !this.engine || !this.db) return;
-    const wasBuilding = this.state === 'building' || !this.compactedSinceBuild;
+    const scopedPaths = paths && paths.size > 0 ? new Set(paths) : null;
+    const wasBuilding = this.state === 'building';
     if (wasBuilding) {
       this.state = 'building';
       this.emitStatus();
     }
     try {
-      const candidates = await this.host.listCandidates();
+      const rawCandidates = await this.host.listCandidates(scopedPaths ?? undefined);
       if (this.disposed) return;
-      this.totalCandidates = candidates.length;
-      const candidatePaths = new Set(candidates.map((candidate) => candidate.path));
+      const candidates = scopedPaths
+        ? rawCandidates.filter((candidate) => scopedPaths.has(candidate.path))
+        : rawCandidates;
+      if (scopedPaths) {
+        for (const path of scopedPaths) this.candidatePaths.delete(path);
+        for (const candidate of candidates) this.candidatePaths.add(candidate.path);
+      } else {
+        this.candidatePaths = new Set(candidates.map((candidate) => candidate.path));
+      }
+      this.totalCandidates = this.candidatePaths.size;
       const pendingWrites: { record: LexicalFileRecord; delta: DeltaRow | null }[] = [];
       let processed = 0;
       const flushWrites = async (): Promise<void> => {
@@ -431,23 +498,44 @@ export class LexicalIndexService {
       const deferred: LexicalIndexCandidate[] = [];
       for (const candidate of candidates) {
         const existing = this.records.get(candidate.path);
+        const unchanged =
+          existing !== undefined &&
+          existing.mtime === candidate.mtime &&
+          existing.size === candidate.size;
+        const missingFromEngine =
+          existing !== undefined &&
+          isEngineRecordStatus(existing.status) &&
+          !this.enginePaths.has(candidate.path);
         if (
           existing &&
-          existing.mtime === candidate.mtime &&
-          existing.size === candidate.size &&
-          (existing.status === 'failed' || sameMetadata(existing, candidate))
+          unchanged &&
+          !missingFromEngine &&
+          (existing.status === 'failed' ||
+            existing.status === 'excluded' ||
+            sameMetadata(existing, candidate))
         ) {
           continue;
         }
         if (candidate.deferred) deferred.push(candidate);
         else outdated.push(candidate);
       }
+      if (
+        (wasBuilding || deferred.length > 0 || this.progressActive) &&
+        (outdated.length + deferred.length > 0 || this.progressActive)
+      ) {
+        if (!this.progressActive) this.beginProgressSession();
+      }
       const commitResult = async (
         candidate: LexicalIndexCandidate,
         result: RecordResult,
       ): Promise<void> => {
-        if (result.removeExisting) await engine.remove(candidate.path);
+        if (result.removeExisting) {
+          await engine.remove(candidate.path);
+          this.enginePaths.delete(candidate.path);
+        }
         this.records.set(candidate.path, result.record);
+        if (isEngineRecordStatus(result.record.status)) this.enginePaths.add(candidate.path);
+        else this.enginePaths.delete(candidate.path);
         if (result.delta) {
           this.sequence++;
           this.deltaCount++;
@@ -503,7 +591,13 @@ export class LexicalIndexService {
                 if (!merged) {
                   await commitResult(
                     item.candidate,
-                    this.recordResult(item.candidate, item.read, 'index-merge-failed', null, previous),
+                    this.recordResult(
+                      item.candidate,
+                      item.read,
+                      'index-merge-failed',
+                      null,
+                      previous,
+                    ),
                   );
                   return;
                 }
@@ -539,7 +633,7 @@ export class LexicalIndexService {
                 error = errorMessage(caught, 'read-failed');
               }
               let bytes: Uint8Array | null = null;
-              if (read && !this.disposed && prepareEngine) {
+              if (read && read.status !== 'excluded' && !this.disposed && prepareEngine) {
                 try {
                   bytes = await prepareEngine.prepareFile(
                     candidate.path,
@@ -551,6 +645,9 @@ export class LexicalIndexService {
                 } catch (caught) {
                   error = errorMessage(caught, 'index-failed');
                 }
+              } else if (read && read.status === 'excluded') {
+                bytes = null;
+                error = null;
               } else if (read && !prepareEngine) {
                 error = 'prepare-worker-unavailable';
               }
@@ -579,10 +676,16 @@ export class LexicalIndexService {
         }
       }
       // 삭제·이름변경으로 후보에서 사라진 파일을 정리합니다.
-      for (const path of [...this.records.keys()]) {
-        if (candidatePaths.has(path)) continue;
+      const removedPaths = scopedPaths
+        ? [...scopedPaths].filter((path) => !this.candidatePaths.has(path))
+        : [...this.records.keys()].filter((path) => !this.candidatePaths.has(path));
+      for (const path of removedPaths) {
+        if (!this.records.has(path) && !this.enginePaths.has(path)) continue;
         await engine.remove(path);
+        this.enginePaths.delete(path);
         this.records.delete(path);
+        this.deferredPending.delete(path);
+        this.deferredQueue = this.deferredQueue.filter((candidate) => candidate.path !== path);
         this.sequence++;
         this.deltaCount++;
         const delta: DeltaRow = {
@@ -597,21 +700,30 @@ export class LexicalIndexService {
         });
       }
       await flushWrites();
-      this.totalCandidates = candidates.length;
+      this.totalCandidates = this.candidatePaths.size;
       this.lastError = null;
       this.lastErrorStage = null;
-      if (this.deltaCount >= this.compactThreshold || wasBuilding) {
+      if (this.deltaCount >= this.compactThreshold || wasBuilding || !this.compactedSinceBuild) {
         await this.compact();
       }
       this.lastSyncMs = Math.round(performance.now() - startedAt);
       this.state = 'ready';
+      if (deferred.length > 0) {
+        this.startDeferred(deferred);
+      } else if (
+        this.progressActive &&
+        this.deferredPending.size === 0 &&
+        this.deferredQueue.length === 0
+      ) {
+        this.finishProgressSession();
+      }
       this.emitStatus();
-      if (deferred.length > 0) this.startDeferred(deferred);
     } catch (error) {
       this.lastError = error instanceof Error ? error.message : String(error);
-      if (!this.compactedSinceBuild) {
+      if (wasBuilding || this.state === 'building') {
         this.lastErrorStage = 'indexing';
         this.state = 'failed';
+        this.finishProgressSession();
       }
       this.emitStatus();
     }
@@ -624,6 +736,7 @@ export class LexicalIndexService {
       this.deferredPending.add(candidate.path);
       this.deferredQueue.push(candidate);
     }
+    if (this.deferredPending.size > 0 && !this.progressActive) this.beginProgressSession();
     this.emitStatus();
     if (this.deferredPromise) return;
     const drain: Promise<void> = this.drainDeferred()
@@ -639,6 +752,13 @@ export class LexicalIndexService {
         if (this.deferredPromise === drain) this.deferredPromise = null;
         this.deferredPrepareEngine?.dispose();
         this.deferredPrepareEngine = null;
+        if (
+          this.progressActive &&
+          this.deferredPending.size === 0 &&
+          this.deferredQueue.length === 0
+        ) {
+          this.finishProgressSession();
+        }
         this.emitStatus();
       });
     this.deferredPromise = drain;
@@ -674,7 +794,7 @@ export class LexicalIndexService {
       error = errorMessage(caught, 'read-failed');
     }
     let bytes: Uint8Array | null = null;
-    if (read && !this.disposed) {
+    if (read && read.status !== 'excluded' && !this.disposed) {
       try {
         bytes = await this.deferredPrepareEngine.prepareFile(
           candidate.path,
@@ -710,8 +830,13 @@ export class LexicalIndexService {
   ): Promise<void> {
     const engine = this.engine;
     if (!engine) return;
-    if (result.removeExisting) await engine.remove(candidate.path);
+    if (result.removeExisting) {
+      await engine.remove(candidate.path);
+      this.enginePaths.delete(candidate.path);
+    }
     this.records.set(candidate.path, result.record);
+    if (isEngineRecordStatus(result.record.status)) this.enginePaths.add(candidate.path);
+    else this.enginePaths.delete(candidate.path);
     let delta: DeltaRow | null = null;
     if (result.delta) {
       this.sequence++;
@@ -738,7 +863,7 @@ export class LexicalIndexService {
     } catch (caught) {
       error = errorMessage(caught, 'read-failed');
     }
-    if (!read || this.disposed || !this.engine) {
+    if (!read || this.disposed || !this.engine || read.status === 'excluded') {
       return this.recordResult(candidate, read, error, null, previous);
     }
     const bytes = await this.engine.addFile(
@@ -772,12 +897,24 @@ export class LexicalIndexService {
       updatedAt: now,
       ...(scripts ? { scripts } : {}),
     };
+    if (read?.status === 'excluded') {
+      const previousIndexable = previous !== undefined && isEngineRecordStatus(previous.status);
+      return {
+        record: {
+          ...base,
+          status: 'excluded',
+          reason: read.reason ?? 'policy-excluded',
+        },
+        delta: previousIndexable
+          ? { path: candidate.path, seq: 0, updatedAt: now, removed: true }
+          : null,
+        removeExisting: previousIndexable,
+      };
+    }
     if (!read) {
       return {
         record: { ...base, status: 'failed', reason: error ?? 'read-failed' },
-        delta: previous
-          ? { path: candidate.path, seq: 0, updatedAt: now, removed: true }
-          : null,
+        delta: previous ? { path: candidate.path, seq: 0, updatedAt: now, removed: true } : null,
         removeExisting: Boolean(previous),
       };
     }
@@ -789,9 +926,7 @@ export class LexicalIndexService {
           status: 'failed',
           reason: error ?? 'index-failed',
         },
-        delta: previous
-          ? { path: candidate.path, seq: 0, updatedAt: now, removed: true }
-          : null,
+        delta: previous ? { path: candidate.path, seq: 0, updatedAt: now, removed: true } : null,
         removeExisting: Boolean(previous),
       };
     }
@@ -834,10 +969,7 @@ export class LexicalIndexService {
     this.compactedSinceBuild = true;
   }
 
-  private async writeDatabase(
-    mode: 'r' | 'rw',
-    operation: () => Promise<void>,
-  ): Promise<void> {
+  private async writeDatabase(mode: 'r' | 'rw', operation: () => Promise<void>): Promise<void> {
     const db = this.db;
     if (!db) return;
     if (!db.isOpen()) await db.open();
@@ -852,12 +984,75 @@ export class LexicalIndexService {
     this.lastError = message;
     this.lastErrorStage = stage;
     this.state = 'failed';
+    this.finishProgressSession();
     this.emitStatus();
   }
 
   private reportError(error: unknown): void {
     this.lastError = error instanceof Error ? error.message : String(error);
     this.emitStatus();
+  }
+
+  private beginProgressSession(): void {
+    if (this.disposed) return;
+    this.progressActive = true;
+    this.progressStartedAt = performance.now();
+    this.progressSamples = [
+      {
+        atMs: this.progressStartedAt,
+        completed: this.completedFileCount(),
+      },
+    ];
+    if (this.progressTimer !== null) return;
+    const timerHost = globalThis.window ?? globalThis;
+    const timer = timerHost.setInterval(() => {
+      if (!this.disposed && this.progressActive) this.emitStatus();
+    }, 1000);
+    const unref = (timer as unknown as { unref?: () => void }).unref;
+    unref?.call(timer);
+    this.progressTimer = timer;
+  }
+
+  private finishProgressSession(): void {
+    this.progressActive = false;
+    this.progressStartedAt = null;
+    this.progressSamples = [];
+    if (this.progressTimer !== null) {
+      const timerHost = globalThis.window ?? globalThis;
+      timerHost.clearInterval(this.progressTimer);
+      this.progressTimer = null;
+    }
+  }
+
+  private completedFileCount(): number {
+    const stats = this.engine?.stats();
+    const failed = [...this.records.values()].filter((record) => record.status === 'failed').length;
+    return (stats?.documents ?? 0) + failed;
+  }
+
+  private currentEta(totalCandidates: number, completedFiles: number): IndexingEtaResult {
+    if (!this.progressActive || this.progressStartedAt === null) {
+      return {
+        elapsedMs: null,
+        filesPerSecond: null,
+        etaRemainingMs: null,
+        etaConfidence: null,
+        etaReason: null,
+      };
+    }
+    const now = performance.now();
+    this.progressSamples = appendIndexingEtaSample(this.progressSamples, {
+      atMs: now,
+      completed: completedFiles,
+    });
+    return estimateIndexingEta({
+      startedAtMs: this.progressStartedAt,
+      nowMs: now,
+      totalFilesKnown: true,
+      totalFiles: totalCandidates,
+      completedFiles,
+      samples: this.progressSamples,
+    });
   }
 
   private emitStatus(): void {
@@ -878,24 +1073,32 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
+function isEngineRecordStatus(status: LexicalFileRecord['status']): boolean {
+  return status === 'ok' || status === 'empty' || status === 'partial';
+}
+
+function sameStringSet(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  const sortedLeft = [...left].sort();
+  const sortedRight = [...right].sort();
+  for (let index = 0; index < sortedLeft.length; index++) {
+    if (sortedLeft[index] !== sortedRight[index]) return false;
+  }
+  return true;
+}
+
 function sameMetadata(record: LexicalFileRecord, candidate: LexicalIndexCandidate): boolean {
+  if (candidate.metadataKnown === false) return true;
   if (
-    record.scripts === undefined ||
     record.title !== candidate.title ||
     record.headings.length !== candidate.headings.length ||
-    record.tags.length !== candidate.tags.length ||
-    record.aliases.length !== candidate.aliases.length
+    !sameStringSet(record.tags, candidate.tags) ||
+    !sameStringSet(record.aliases, candidate.aliases)
   ) {
     return false;
   }
   for (let index = 0; index < record.headings.length; index++) {
     if (record.headings[index] !== candidate.headings[index]) return false;
-  }
-  for (let index = 0; index < record.tags.length; index++) {
-    if (record.tags[index] !== candidate.tags[index]) return false;
-  }
-  for (let index = 0; index < record.aliases.length; index++) {
-    if (record.aliases[index] !== candidate.aliases[index]) return false;
   }
   return true;
 }

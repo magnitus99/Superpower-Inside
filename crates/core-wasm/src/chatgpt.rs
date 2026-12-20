@@ -65,7 +65,11 @@ fn plan(input: &Value) -> Option<Value> {
         "request" => request(input),
         "response" => response(text(input, "text")?),
         "stream-event" => {
-            let event: Value = serde_json::from_str(text(input, "data")?).ok()?;
+            let data = text(input, "data")?.trim();
+            if is_done_marker(data) {
+                return Some(json!({"content": "", "done": true}));
+            }
+            let event: Value = serde_json::from_str(data).ok()?;
             let kind = text(&event, "type")?;
             match kind {
                 "response.output_text.delta" | "response.refusal.delta" => {
@@ -74,22 +78,15 @@ fn plan(input: &Value) -> Option<Value> {
                 "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => Some(
                     json!({"content": "", "reasoning": event.get("delta")?.as_str()?, "done": false}),
                 ),
-                "response.failed" | "response.incomplete" | "error" => Some(json!({"error": true})),
+                "response.failed" | "error" => Some(error_event(&event, false)),
+                "response.incomplete" => Some(error_event(&event, true)),
                 "response.completed" | "response.done" => {
                     Some(json!({"content": "", "done": true}))
                 }
                 _ => Some(json!({"content": "", "done": false})),
             }
         }
-        "stream-tail" => {
-            let mut result = response(text(input, "text")?)?;
-            for key in ["content", "reasoning"] {
-                let emitted = input.get(key)?.as_str()?;
-                let remaining = result.get(key)?.as_str()?.strip_prefix(emitted)?.to_owned();
-                *result.get_mut(key)? = json!(remaining);
-            }
-            Some(result)
-        }
+        "stream-tail" => stream_tail(input),
         "models" => {
             let models = input.get("value")?.get("models")?.as_array()?;
             let mut ids = models
@@ -178,23 +175,168 @@ fn request(value: &Value) -> Option<Value> {
     if !matches!(choice, "auto" | "required" | "none") {
         return None;
     }
-    let mut body = json!({ "model": text(value, "model")?, "instructions": instructions.join("\n\n"),
-        "input": items, "tools": tools, "tool_choice": choice, "store": false, "stream": true,
-        "parallel_tool_calls": true,
+    let instructions = instructions.join("\n\n");
+    let omit_tools = tools.is_empty() && choice == "none";
+    let mut body = json!({ "model": text(value, "model")?,
+        "input": items, "store": false, "stream": true,
     });
-    if api == "chatgpt" {
-        body.as_object_mut()?
-            .insert("include".to_owned(), json!(["reasoning.encrypted_content"]));
-    }
-    if let Some(max_output) = value
-        .get("maxOutputTokens")
-        .and_then(Value::as_u64)
-        .filter(|tokens| *tokens > 0)
     {
-        body.as_object_mut()?
-            .insert("max_output_tokens".to_owned(), json!(max_output));
+        let object = body.as_object_mut()?;
+        if !instructions.is_empty() {
+            object.insert("instructions".to_owned(), json!(instructions));
+        }
+        if !omit_tools {
+            object.insert("tools".to_owned(), json!(tools));
+            object.insert("tool_choice".to_owned(), json!(choice));
+            object.insert("parallel_tool_calls".to_owned(), json!(true));
+        }
+        if api == "chatgpt" {
+            object.insert("include".to_owned(), json!(["reasoning.encrypted_content"]));
+        }
+        if let Some(max_output) = value
+            .get("maxOutputTokens")
+            .and_then(Value::as_u64)
+            .filter(|tokens| *tokens > 0)
+        {
+            object.insert("max_output_tokens".to_owned(), json!(max_output));
+        }
     }
     Some(body)
+}
+
+/// SSE `data:` 값이 종료 표식인지 확인한다.
+fn is_done_marker(data: &str) -> bool {
+    data.trim() == "[DONE]"
+}
+
+/// 오류 이벤트에서 표시할 제공자 메시지만 골라낸다.
+fn error_message(event: &Value) -> Option<&str> {
+    [
+        event.pointer("/error/message"),
+        event.pointer("/response/error/message"),
+        event.get("message"),
+        event.get("error"),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(Value::as_str)
+    .map(str::trim)
+    .find(|message| !message.is_empty())
+}
+
+/// 미완료 이벤트의 중단 사유를 메시지보다 우선해 읽는다.
+fn incomplete_message(event: &Value) -> Option<&str> {
+    event
+        .pointer("/response/incomplete_details/reason")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|reason| !reason.is_empty())
+        .or_else(|| error_message(event))
+        .or_else(|| {
+            event
+                .pointer("/response/message")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|message| !message.is_empty())
+        })
+}
+
+/// 오류·미완료 이벤트를 원인과 메시지가 있는 구조로 바꾼다.
+fn error_event(event: &Value, incomplete: bool) -> Value {
+    let message = if incomplete {
+        incomplete_message(event)
+    } else {
+        error_message(event)
+    };
+    let mut result = if incomplete {
+        json!({"error": true, "incomplete": true, "errorKind": "incomplete"})
+    } else {
+        json!({"error": true, "errorKind": "failed"})
+    };
+    if let Some(message) = message
+        && let Some(object) = result.as_object_mut()
+    {
+        object.insert("errorMessage".to_owned(), json!(message));
+    }
+    result
+}
+
+/// 본문에 SSE `[DONE]` 종료 표식이 있는지 확인한다.
+fn has_done_marker(body: &str) -> bool {
+    body.replace("\r\n", "\n").split("\n\n").any(|block| {
+        block
+            .lines()
+            .filter_map(|line| line.strip_prefix("data:"))
+            .map(str::trim)
+            .any(is_done_marker)
+    })
+}
+
+/// 본문에 명시적인 오류·미완료 이벤트가 있는지 확인한다.
+fn has_failure_event(body: &str) -> bool {
+    body.replace("\r\n", "\n")
+        .split("\n\n")
+        .filter_map(|block| {
+            let data = block
+                .lines()
+                .filter_map(|line| line.strip_prefix("data:"))
+                .map(str::trim)
+                .collect::<Vec<_>>()
+                .join("\n");
+            serde_json::from_str::<Value>(&data).ok()
+        })
+        .any(|event| {
+            matches!(
+                event.get("type").and_then(Value::as_str),
+                Some("response.failed" | "response.incomplete" | "error")
+            )
+        })
+}
+
+/// 본문에 완료 터미널 이벤트가 있는지 확인한다.
+fn has_completed_terminal(body: &str) -> bool {
+    body.replace("\r\n", "\n")
+        .split("\n\n")
+        .filter_map(|block| {
+            let data = block
+                .lines()
+                .filter_map(|line| line.strip_prefix("data:"))
+                .map(str::trim)
+                .collect::<Vec<_>>()
+                .join("\n");
+            serde_json::from_str::<Value>(&data).ok()
+        })
+        .any(|event| {
+            matches!(
+                event.get("type").and_then(Value::as_str),
+                Some("response.completed" | "response.done")
+            )
+        })
+}
+
+/// 완료 이벤트면 남은 델타만 반환하고, `[DONE]`만 있는 스트림은 이미 보낸 출력을 인정한다.
+fn stream_tail(input: &Value) -> Option<Value> {
+    let body = text(input, "text")?;
+    let emitted_content = input.get("content")?.as_str()?;
+    let emitted_reasoning = input.get("reasoning")?.as_str()?;
+    if let Some(mut result) = response(body) {
+        for (key, emitted) in [
+            ("content", emitted_content),
+            ("reasoning", emitted_reasoning),
+        ] {
+            let remaining = result.get(key)?.as_str()?.strip_prefix(emitted)?.to_owned();
+            *result.get_mut(key)? = json!(remaining);
+        }
+        return Some(result);
+    }
+    if (emitted_content.is_empty() && emitted_reasoning.is_empty())
+        || !has_done_marker(body)
+        || has_failure_event(body)
+        || has_completed_terminal(body)
+    {
+        return None;
+    }
+    Some(json!({"content": "", "reasoning": "", "toolCalls": []}))
 }
 
 /// 완료된 이벤트만 텍스트·추론 요약·도구 호출 결과로 인정한다.
@@ -414,6 +556,191 @@ mod tests {
         .unwrap_or_default();
         assert_eq!(chunk.get("reasoning"), Some(&json!("thought")));
         assert_eq!(chunk.get("content"), Some(&json!("")));
+    }
+
+    #[test]
+    fn empty_tools_and_instructions_are_omitted_when_tools_are_unused() {
+        let result = plan(&json!({
+            "operation": "request", "api": "responses", "model": "deepseek/deepseek-v4-flash",
+            "messages": [{"role":"user","content":"ping"}],
+            "tools": [], "toolChoice": "none"
+        }))
+        .unwrap_or_default();
+        assert_eq!(
+            result.get("model"),
+            Some(&json!("deepseek/deepseek-v4-flash"))
+        );
+        assert!(result.get("instructions").is_none());
+        assert!(result.get("tools").is_none());
+        assert!(result.get("tool_choice").is_none());
+        assert!(result.get("parallel_tool_calls").is_none());
+        assert_eq!(
+            result.pointer("/input/0/content/0/text"),
+            Some(&json!("ping"))
+        );
+
+        let with_tools = plan(&json!({
+            "operation": "request", "api": "chatgpt", "model": "synthetic",
+            "messages": [
+                {"role":"system","content":"instruction"},
+                {"role":"user","content":"ping"}
+            ],
+            "tools": [{"type":"function","function":{
+                "name":"search","description":"Search","parameters":{"type":"object"}
+            }}],
+            "toolChoice": "auto"
+        }))
+        .unwrap_or_default();
+        assert_eq!(with_tools.get("instructions"), Some(&json!("instruction")));
+        assert!(with_tools.get("tools").is_some());
+        assert_eq!(with_tools.get("tool_choice"), Some(&json!("auto")));
+        assert_eq!(with_tools.get("parallel_tool_calls"), Some(&json!(true)));
+        assert!(with_tools.get("include").is_some());
+
+        let chatgpt_without_tools = plan(&json!({
+            "operation": "request", "api": "chatgpt", "model": "synthetic",
+            "messages": [{"role":"user","content":"ping"}],
+            "tools": [], "toolChoice": "none"
+        }))
+        .unwrap_or_default();
+        assert!(chatgpt_without_tools.get("tools").is_none());
+        assert!(chatgpt_without_tools.get("tool_choice").is_none());
+        assert!(chatgpt_without_tools.get("parallel_tool_calls").is_none());
+        assert!(chatgpt_without_tools.get("include").is_some());
+    }
+
+    #[test]
+    fn error_events_expose_only_provider_message_and_kind() {
+        let cases = [
+            (
+                json!({"type":"response.failed","response":{
+                    "id":"resp_secret",
+                    "error":{"message":"quota exhausted","code":"quota"}
+                }}),
+                "quota exhausted",
+            ),
+            (
+                json!({"type":"response.failed","error":{"message":"nested failure"}}),
+                "nested failure",
+            ),
+            (
+                json!({"type":"error","error":{"message":"invalid key"}}),
+                "invalid key",
+            ),
+            (
+                json!({"type":"error","message":"direct failure"}),
+                "direct failure",
+            ),
+        ];
+        for (event, message) in cases {
+            let chunk = plan(&json!({"operation":"stream-event","data":event.to_string()}))
+                .unwrap_or_default();
+            assert_eq!(
+                chunk,
+                json!({"error": true, "errorKind": "failed", "errorMessage": message})
+            );
+        }
+        let missing = plan(
+            &json!({"operation":"stream-event","data":json!({"type":"response.failed"}).to_string()}),
+        )
+        .unwrap_or_default();
+        assert_eq!(missing, json!({"error": true, "errorKind": "failed"}));
+    }
+
+    #[test]
+    fn incomplete_events_keep_reason_and_failure_kind() {
+        let with_reason = json!({"type":"response.incomplete","response":{
+            "status":"incomplete",
+            "incomplete_details":{"reason":"max_output_tokens"},
+            "error":{"message":"fallback"}
+        }});
+        let chunk = plan(&json!({"operation":"stream-event","data":with_reason.to_string()}))
+            .unwrap_or_default();
+        assert_eq!(
+            chunk,
+            json!({
+                "error": true, "incomplete": true, "errorKind": "incomplete",
+                "errorMessage": "max_output_tokens"
+            })
+        );
+        let with_message = json!({"type":"response.incomplete","message":"stopped early"});
+        let chunk = plan(&json!({"operation":"stream-event","data":with_message.to_string()}))
+            .unwrap_or_default();
+        assert_eq!(
+            chunk,
+            json!({
+                "error": true, "incomplete": true, "errorKind": "incomplete",
+                "errorMessage": "stopped early"
+            })
+        );
+        let without_message = json!({"type":"response.incomplete"});
+        let chunk = plan(&json!({"operation":"stream-event","data":without_message.to_string()}))
+            .unwrap_or_default();
+        assert_eq!(
+            chunk,
+            json!({"error": true, "incomplete": true, "errorKind": "incomplete"})
+        );
+    }
+
+    #[test]
+    fn done_marker_reconciles_emitted_output_without_reemitting() {
+        let done = plan(&json!({"operation":"stream-event","data":"[DONE]"})).unwrap_or_default();
+        assert_eq!(done, json!({"content": "", "done": true}));
+
+        let body = format!(
+            "data: {}\n\ndata: [DONE]\n\n",
+            json!({"type":"response.output_text.delta","delta":"streamed"})
+        );
+        let tail = plan(
+            &json!({"operation":"stream-tail","text":body,"content":"streamed","reasoning":""}),
+        )
+        .unwrap_or_default();
+        assert_eq!(
+            tail,
+            json!({"content": "", "reasoning": "", "toolCalls": []})
+        );
+        assert!(
+            plan(&json!({"operation":"stream-tail","text":body,"content":"","reasoning":""}))
+                .is_none()
+        );
+        assert!(
+            plan(&json!({
+                "operation":"stream-tail","text":"data: [DONE]\n\n",
+                "content":"","reasoning":""
+            }))
+            .is_none()
+        );
+        let failed = format!(
+            "data: {}\n\ndata: [DONE]\n\n",
+            json!({"type":"response.failed","response":{"error":{"message":"failed"}}})
+        );
+        assert!(
+            plan(&json!({"operation":"stream-tail","text":failed,"content":"streamed","reasoning":""}))
+                .is_none()
+        );
+        let incomplete_terminal = format!(
+            "data: {}\n\ndata: [DONE]\n\n",
+            json!({"type":"response.completed","response":{"status":"failed","output":[]}})
+        );
+        assert!(
+            plan(&json!({
+                "operation":"stream-tail","text":incomplete_terminal,
+                "content":"streamed","reasoning":""
+            }))
+            .is_none()
+        );
+        let reasoning_body = format!(
+            "data: {}\n\ndata: [DONE]\n\n",
+            json!({"type":"response.reasoning_summary_text.delta","delta":"thought"})
+        );
+        let tail = plan(
+            &json!({"operation":"stream-tail","text":reasoning_body,"content":"","reasoning":"thought"}),
+        )
+        .unwrap_or_default();
+        assert_eq!(
+            tail,
+            json!({"content": "", "reasoning": "", "toolCalls": []})
+        );
     }
 
     #[test]

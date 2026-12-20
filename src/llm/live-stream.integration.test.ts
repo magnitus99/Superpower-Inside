@@ -3,7 +3,8 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectTestChatGPT, completedChatGPTResponse } from '../test/chatgpt';
 import type { ProviderApiFormat, ProviderStrategyKey } from '../settings';
-import { createProviderForStrategy, type StreamChunk } from './providers';
+import { resolveAutomaticProviderApiFormat } from './provider-api-format';
+import { createProviderForStrategy, ResponsesStreamError, type StreamChunk } from './providers';
 
 const route = vi.hoisted(() => ({ url: '' }));
 vi.mock('obsidian', () => ({ requestUrl: vi.fn() }));
@@ -18,6 +19,7 @@ vi.mock('../utils/desktop-stream', async (importOriginal) => {
 });
 
 const servers: Server[] = [];
+const requestedPaths: string[] = [];
 afterEach(async () => {
   await Promise.all(
     servers.splice(0).map(
@@ -74,8 +76,10 @@ const cases: StreamCase[] = [
 ];
 
 async function serve(handler: (response: ServerResponse) => void): Promise<void> {
+  requestedPaths.length = 0;
   const server = createServer((request, response) => {
     request.resume();
+    requestedPaths.push(request.url ?? '/');
     handler(response);
   });
   servers.push(server);
@@ -143,7 +147,10 @@ function errorBody(format: WireFormat): string {
   if (format === 'ollama') return '{"error":"synthetic failure"}\n';
   const event =
     format === 'responses'
-      ? { type: 'response.failed' }
+      ? {
+          type: 'response.failed',
+          response: { error: { message: 'synthetic failure', code: 'synthetic' } },
+        }
       : format === 'messages'
         ? { type: 'error', error: { message: 'synthetic failure' } }
         : format === 'gemini'
@@ -289,4 +296,106 @@ describe('모든 채팅 provider의 실제 스트림 경로', () => {
       });
     },
   );
+
+  it.each(
+    cases
+      .filter((testCase) => testCase.format !== 'gemini')
+      .map((testCase) => [testCase.name, testCase] as const),
+  )('%s 스트림 안의 오류 메시지를 제공자 메시지 그대로 전달한다', async (_name, testCase) => {
+    await serve((response) => response.end(errorBody(testCase.format)));
+    await expect(provider(testCase).streamChat([], () => {})).rejects.toThrow('synthetic failure');
+  });
+
+  it('Command Code Responses는 [DONE] 종료에서도 스트리밍된 출력을 한 번만 완료한다', async () => {
+    const responses = streamCase('commandCode', 'responses', 'responses');
+    await serve((response) => response.end(`${frames('responses')[0]}data: [DONE]\n\n`));
+    const chunks: StreamChunk[] = [];
+    await provider(responses).streamChat([{ role: 'user', content: 'synthetic query' }], (chunk) =>
+      chunks.push(chunk),
+    );
+    expect(chunks.map((chunk) => chunk.content).join('')).toBe('한글 😀');
+    expect(chunks.filter((chunk) => chunk.content).length).toBe(1);
+    expect(chunks.filter((chunk) => chunk.done)).toHaveLength(1);
+
+    await serve((response) =>
+      response.end(
+        'data: {"type":"response.reasoning_summary_text.delta","delta":"thought"}\n\n' +
+          'data: [DONE]\n\n',
+      ),
+    );
+    const reasoningChunks: StreamChunk[] = [];
+    await provider(responses).streamChat([], (chunk) => reasoningChunks.push(chunk));
+    expect(reasoningChunks.map((chunk) => chunk.reasoning ?? '').join('')).toBe('thought');
+    expect(reasoningChunks.filter((chunk) => chunk.done)).toHaveLength(1);
+  });
+
+  it('Command Code Responses는 response.failed와 error 이벤트의 제공자 메시지를 보존한다', async () => {
+    const responses = streamCase('commandCode', 'responses', 'responses');
+    await serve((response) =>
+      response.end(
+        'data: {"type":"response.failed","response":{"error":{"message":"provider quota exhausted","code":"quota"}}}\n\n',
+      ),
+    );
+    const failed: unknown = await provider(responses)
+      .streamChat([], () => {})
+      .catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(ResponsesStreamError);
+    expect(failed).toMatchObject({ kind: 'failed', message: 'provider quota exhausted' });
+
+    await serve((response) =>
+      response.end('data: {"type":"error","message":"in-band failure"}\n\n'),
+    );
+    const inBand: unknown = await provider(responses)
+      .streamChat([], () => {})
+      .catch((error: unknown) => error);
+    expect(inBand).toBeInstanceOf(ResponsesStreamError);
+    expect(inBand).toMatchObject({ kind: 'failed', message: 'in-band failure' });
+  });
+
+  it('Command Code Responses는 출력 뒤 response.incomplete를 incomplete 오류로 보존한다', async () => {
+    const responses = streamCase('commandCode', 'responses', 'responses');
+    await serve((response) =>
+      response.end(
+        'data: {"type":"response.output_text.delta","delta":"partial"}\n\n' +
+          'data: {"type":"response.incomplete","response":{"incomplete_details":{"reason":"max_output_tokens"}}}\n\n',
+      ),
+    );
+    const chunks: StreamChunk[] = [];
+    const error: unknown = await provider(responses)
+      .streamChat([], (chunk) => chunks.push(chunk))
+      .catch((caught: unknown) => caught);
+    expect(chunks.map((chunk) => chunk.content).join('')).toBe('partial');
+    expect(error).toBeInstanceOf(ResponsesStreamError);
+    expect(error).toMatchObject({ kind: 'incomplete', message: 'max_output_tokens' });
+  });
+
+  it('Command Code DeepSeek 지원 형식 메타데이터는 Chat Completions 경로를 선택한다', async () => {
+    await serve((response) => response.end(frames('chat').join('')));
+    const apiFormat = resolveAutomaticProviderApiFormat(
+      'commandCode',
+      'https://api.commandcode.ai/provider/v1',
+      {
+        id: 'deepseek/deepseek-v4-flash',
+        supportedApiFormats: ['responses', 'chat', 'messages'],
+      },
+    );
+    expect(apiFormat).toBe('chat');
+    const chunks: StreamChunk[] = [];
+    await createProviderForStrategy(
+      'commandCode',
+      {
+        id: 'profile',
+        name: 'synthetic',
+        apiKey: 'synthetic',
+        enabled: true,
+        models: ['deepseek/deepseek-v4-flash'],
+        apiFormat,
+        capabilityOverrides: { toolCalling: true },
+      },
+      'deepseek/deepseek-v4-flash',
+    ).streamChat([{ role: 'user', content: 'synthetic query' }], (chunk) => chunks.push(chunk));
+    expect(requestedPaths).toEqual(['/provider/v1/chat/completions']);
+    expect(chunks.map((chunk) => chunk.content).join('')).toBe('한글 😀');
+    expect(chunks.filter((chunk) => chunk.done)).toHaveLength(1);
+  });
 });

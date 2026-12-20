@@ -20,6 +20,7 @@ import {
 } from './provider-api-format';
 import {
   LLMProviderHttpError,
+  ResponsesStreamError,
   createProvider,
   createProviderForStrategy,
   type LLMProvider,
@@ -592,6 +593,15 @@ export async function testProviderGeneration(
       { maxOutputTokens: 16, toolChoice: 'none' },
     );
   } catch (err) {
+    if (err instanceof ResponsesStreamError && err.kind === 'incomplete') {
+      if (sawOutput) return { valid: true, models: [modelId] };
+      return {
+        valid: false,
+        models: [],
+        error: err.message || t('providerGenerationEmptyResponse'),
+        failureKind: 'invalid-response',
+      };
+    }
     return { valid: false, models: [], ...classifyFetchError(err, 'invalid-response') };
   }
   if (!sawOutput) {

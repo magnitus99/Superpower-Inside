@@ -1,4 +1,7 @@
-import { migrateStoredMcpServersRust, normalizeQuotaIntervalSecondsRust } from './src/core/rust-core';
+import {
+  migrateStoredMcpServersRust,
+  normalizeQuotaIntervalSecondsRust,
+} from './src/core/rust-core';
 import { ProviderQuotaService } from './src/llm/provider-quota-service';
 import {
   getLanguage as getObsidianLanguage,
@@ -9,10 +12,7 @@ import {
   type TAbstractFile,
 } from 'obsidian';
 import { disposeSearchFileEligibilityCache } from './src/utils/vault';
-import {
-  configureSourceAssets,
-  disposeSourceAssets,
-} from './src/core/source-access';
+import { configureSourceAssets, disposeSourceAssets } from './src/core/source-access';
 import {
   TOGGLE_DOCUMENT_EXCLUSION_COMMAND_ID,
   toggleDocumentExclusion,
@@ -35,10 +35,7 @@ import {
   initializeChatGPTOAuth,
   migrateChatGPTCredentials,
 } from './src/llm/chatgpt-oauth';
-import {
-  googleGeminiOAuth,
-  initializeGoogleGeminiOAuth,
-} from './src/llm/google-gemini-oauth';
+import { googleGeminiOAuth, initializeGoogleGeminiOAuth } from './src/llm/google-gemini-oauth';
 import {
   hydrateProviderApiKeys,
   migrateProviderKeysToKeychain,
@@ -55,10 +52,7 @@ import { collectLexicalSearchSource } from './src/search/lexical-search-source';
 import { createIndexedSearchPort } from './src/search/engine-adapter';
 import type { SearchPort } from './src/search/engine-port';
 import { normalizePromptLibrary } from './src/chat/prompt-library';
-import type {
-  ChatKeywordIndexState,
-  ChatRetrievalReadiness,
-} from './src/chat/chat-readiness';
+import type { ChatKeywordIndexState, ChatRetrievalReadiness } from './src/chat/chat-readiness';
 import type { SearchIndexingProgressSummary } from './src/core/indexing-progress';
 import type { SearchStatusSnapshot } from './src/core/search-status';
 import type { SearchStatusSummary } from './src/core/status-summary';
@@ -208,7 +202,10 @@ export default class SuperpowerInsidePlugin extends Plugin {
           new Notice(t('vaultIndexingDone', { count }));
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
-          this.getLogger().error('Manual lexical reindex failed.', { source: 'search.lexical', error: err });
+          this.getLogger().error('Manual lexical reindex failed.', {
+            source: 'search.lexical',
+            error: err,
+          });
           new Notice(t('indexingFailedWithMessage', { message }));
         }
       },
@@ -258,7 +255,12 @@ export default class SuperpowerInsidePlugin extends Plugin {
       onChange: (profileId) => {
         const state = this.providerQuota?.get(profileId);
         this.refreshBus.emit('quota', {
-          status: state?.status === 'unavailable' ? 'error' : state?.status === 'loading' ? 'partial' : 'success',
+          status:
+            state?.status === 'unavailable'
+              ? 'error'
+              : state?.status === 'loading'
+                ? 'partial'
+                : 'success',
           detail: profileId,
         });
       },
@@ -320,7 +322,9 @@ export default class SuperpowerInsidePlugin extends Plugin {
   isSearchIndexing(): boolean {
     const status = this.lexicalIndexService?.getStatus();
     if (!status) return false;
-    return status.state === 'loading' || status.state === 'building' || status.deferredDocuments > 0;
+    return (
+      status.state === 'loading' || status.state === 'building' || status.deferredDocuments > 0
+    );
   }
 
   /** 검색 포트와 공유하는 동기 readiness 판정입니다. */
@@ -344,6 +348,16 @@ export default class SuperpowerInsidePlugin extends Plugin {
               : null
             : 'preparing';
     if (!activity) return null;
+    const timing =
+      'etaRemainingMs' in status
+        ? {
+            elapsedMs: status.elapsedMs ?? null,
+            etaRemainingMs: status.etaRemainingMs ?? null,
+            etaConfidence: status.etaConfidence ?? null,
+            etaReason: status.etaReason ?? null,
+            filesPerSecond: status.filesPerSecond ?? null,
+          }
+        : {};
     return {
       activity,
       completedFiles: status.indexedDocuments,
@@ -353,6 +367,7 @@ export default class SuperpowerInsidePlugin extends Plugin {
       searchAvailable: status.state === 'ready',
       error: activity === 'failed' ? status.lastError : null,
       failureStage: activity === 'failed' ? status.lastErrorStage : null,
+      ...timing,
     };
   }
 
@@ -813,7 +828,9 @@ export default class SuperpowerInsidePlugin extends Plugin {
 
   /** 저장 전에 키 원문을 보안 저장소에 반영하고 저장 사본에서 제거한다. 모든 저장 경로가 이 메서드를 지난다. */
   private async persistSettings(): Promise<void> {
-    const quotaInterval = normalizeQuotaIntervalSecondsRust(this.settings.quotaCheckIntervalSeconds);
+    const quotaInterval = normalizeQuotaIntervalSecondsRust(
+      this.settings.quotaCheckIntervalSeconds,
+    );
     if (quotaInterval === null) throw new Error(t('settingsApplyFailed'));
     this.settings.quotaCheckIntervalSeconds = quotaInterval;
     persistProviderApiKeys(this.app, this.settings);
@@ -1212,9 +1229,7 @@ export default class SuperpowerInsidePlugin extends Plugin {
         question: request.query,
         query: request.query,
         signal: request.signal,
-        ...(request.filters
-          ? { restriction: { scopes: [], filters: request.filters } }
-          : {}),
+        ...(request.filters ? { restriction: { scopes: [], filters: request.filters } } : {}),
       });
       if (!source) return null;
       const port = createIndexedSearchPort({ ...source, verifyCurrentSource: true });

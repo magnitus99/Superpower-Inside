@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TFolder, type DataAdapter, type TFile, type Vault } from 'obsidian';
+import { TFile, TFolder, type DataAdapter, type Vault } from 'obsidian';
 import { t } from '../i18n';
 import * as rustCore from '../core/rust-core';
 import type { ChatConfig, SearchConfig } from '../settings';
@@ -22,14 +22,18 @@ import {
   isExcludedExt,
   isExcludedPath,
   getExcludePathMetadata,
+  getExcludeExtensionMetadata,
+  getExcludeFilePathMetadata,
   writeJsonToVault,
 } from './vault';
 
 vi.mock('obsidian', () => {
   // 테스트에서는 설치된 YAML 파서와 폴더 클래스를 호스트 API 대신 사용합니다.
   const yaml = createRequire(import.meta.url)('js-yaml') as { load: (source: string) => unknown };
+  class MockTFile {}
   class MockTFolder {}
   return {
+    TFile: MockTFile,
     TFolder: MockTFolder,
     getFrontMatterInfo: (content: string) => {
       const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)(?:\r?\n|$)/.exec(content);
@@ -161,7 +165,9 @@ describe('RAG 후보 파일', () => {
             ).buffer,
       ),
     );
-    expect(await getSearchCandidateFiles(vault, baseSearchConfig, baseChatConfig)).toEqual([files[0]]);
+    expect(await getSearchCandidateFiles(vault, baseSearchConfig, baseChatConfig)).toEqual([
+      files[0],
+    ]);
   });
 
   it('민감·경로·확장자 제외는 읽기 전에 적용하며 전체 byte read 큐는 한 번에 하나만 실행한다', async () => {
@@ -229,15 +235,17 @@ describe('RAG 후보 파일', () => {
       contents,
     );
     expect(
-      (await getSearchCandidateFiles(vault, baseSearchConfig, baseChatConfig)).map((file) => file.path),
+      (await getSearchCandidateFiles(vault, baseSearchConfig, baseChatConfig)).map(
+        (file) => file.path,
+      ),
     ).toEqual(['visible.md', 'body.md']);
-    await expect(isSearchCandidateFile(vault, hidden, baseSearchConfig, baseChatConfig)).resolves.toBe(
-      false,
-    );
+    await expect(
+      isSearchCandidateFile(vault, hidden, baseSearchConfig, baseChatConfig),
+    ).resolves.toBe(false);
     contents.set(hidden.path, '---\nsuperpower-inside-exclude: false\n---\npublic');
-    await expect(isSearchCandidateFile(vault, hidden, baseSearchConfig, baseChatConfig)).resolves.toBe(
-      true,
-    );
+    await expect(
+      isSearchCandidateFile(vault, hidden, baseSearchConfig, baseChatConfig),
+    ).resolves.toBe(true);
   });
   it.each(['true', '"true"', '0', '1', '트루', '""', 'null', '', '[]', '{}'])(
     'YAML 값 %s는 설정 목록·전체 후보·개별 파일 정책에서 함께 제외한다',
@@ -250,11 +258,17 @@ describe('RAG 후보 파일', () => {
       ]);
       const vault = createVault([hidden, visible], contents);
       expect(await getFrontmatterExcludedFiles(vault)).toEqual([hidden]);
-      expect(await getSearchCandidateFiles(vault, baseSearchConfig, baseChatConfig)).toEqual([visible]);
-      expect(await isSearchFileExcluded(vault, hidden, baseSearchConfig, baseChatConfig)).toBe(true);
+      expect(await getSearchCandidateFiles(vault, baseSearchConfig, baseChatConfig)).toEqual([
+        visible,
+      ]);
+      expect(await isSearchFileExcluded(vault, hidden, baseSearchConfig, baseChatConfig)).toBe(
+        true,
+      );
       contents.set(hidden.path, 'public');
       expect(await getFrontmatterExcludedFiles(vault)).toEqual([]);
-      expect(await isSearchCandidateFile(vault, hidden, baseSearchConfig, baseChatConfig)).toBe(true);
+      expect(await isSearchCandidateFile(vault, hidden, baseSearchConfig, baseChatConfig)).toBe(
+        true,
+      );
     },
   );
   it.each(['false', '"false"'])(
@@ -266,7 +280,9 @@ describe('RAG 후보 파일', () => {
         new Map([[file.path, `---\nsuperpower-inside-exclude: ${value}\n---\npublic`]]),
       );
       expect(await getFrontmatterExcludedFiles(vault)).toEqual([]);
-      expect(await getSearchCandidateFiles(vault, baseSearchConfig, baseChatConfig)).toEqual([file]);
+      expect(await getSearchCandidateFiles(vault, baseSearchConfig, baseChatConfig)).toEqual([
+        file,
+      ]);
       expect(await isSearchFileExcluded(vault, file, baseSearchConfig, baseChatConfig)).toBe(false);
     },
   );
@@ -333,38 +349,60 @@ describe('RAG 후보 파일', () => {
     const vault = createVault([source, archived, excludedExtension, sensitive]);
     const searchConfig = { ...baseSearchConfig, excludeExts: ['log'] };
 
-    await expect(isSearchCandidateFile(vault, source, searchConfig, baseChatConfig)).resolves.toBe(true);
-    await expect(isSearchCandidateFile(vault, archived, searchConfig, baseChatConfig)).resolves.toBe(
-      false,
+    await expect(isSearchCandidateFile(vault, source, searchConfig, baseChatConfig)).resolves.toBe(
+      true,
     );
+    await expect(
+      isSearchCandidateFile(vault, archived, searchConfig, baseChatConfig),
+    ).resolves.toBe(false);
     await expect(
       isSearchCandidateFile(vault, excludedExtension, searchConfig, baseChatConfig),
     ).resolves.toBe(false);
-    await expect(isSearchCandidateFile(vault, sensitive, searchConfig, baseChatConfig)).resolves.toBe(
-      false,
-    );
+    await expect(
+      isSearchCandidateFile(vault, sensitive, searchConfig, baseChatConfig),
+    ).resolves.toBe(false);
   });
 
   it.each(['planSearchFileTypeSummaryRust', 'planSearchFileContentProbeIndicesRust'] as const)(
-    '%s 부재를 빈 집계나 검증된 평문으로 표시하지 않는다', async (planner) => {
+    '%s 부재를 빈 집계나 검증된 평문으로 표시하지 않는다',
+    async (planner) => {
       const spy = vi.spyOn(rustCore, planner).mockReturnValueOnce(null);
       try {
-        await expect(getSearchFileTypeSummary(createVault([createFile('note.md')]), baseSearchConfig, baseChatConfig)).rejects.toThrow();
-      } finally { spy.mockRestore(); }
+        await expect(
+          getSearchFileTypeSummary(
+            createVault([createFile('note.md')]),
+            baseSearchConfig,
+            baseChatConfig,
+          ),
+        ).rejects.toThrow();
+      } finally {
+        spy.mockRestore();
+      }
     },
   );
 
   it('두 원장이 빈 원본과 정책 제외를 분리하고 XLSX·XLTX 원본 예산을 읽기 전에 적용한다', async () => {
     const limit = 128 * 1024 * 1024;
-    const files = [createFile('empty.txt', 0), createFile('Archive/private.txt', 0), createFile('allowed.xlsx', limit),
-      createFile('allowed.xltx', limit), createFile('large.xlsx', limit + 1), createFile('large.xltx', limit + 1)];
+    const files = [
+      createFile('empty.txt', 0),
+      createFile('Archive/private.txt', 0),
+      createFile('allowed.xlsx', limit),
+      createFile('allowed.xltx', limit),
+      createFile('large.xlsx', limit + 1),
+      createFile('large.xltx', limit + 1),
+    ];
     const vault = createVault(files);
     const reads = vi.spyOn(vault, 'readBinary');
-    for (const inventory of [getSearchIndexingManifest(vault, baseSearchConfig, baseChatConfig), await getSearchFileInventory(vault, baseSearchConfig, baseChatConfig)]) {
+    for (const inventory of [
+      getSearchIndexingManifest(vault, baseSearchConfig, baseChatConfig),
+      await getSearchFileInventory(vault, baseSearchConfig, baseChatConfig),
+    ]) {
       expect(inventory.candidates).toEqual(files.slice(2, 4));
       expect(inventory.policyExcluded).toEqual([files[1]]);
       expect(inventory.emptyFiles).toEqual([files[0]]);
-      expect(inventory.failures).toEqual(files.slice(4).map((file) => ({ file, reason: 'memory-budget' })));
+      expect(inventory.failures).toEqual(
+        files.slice(4).map((file) => ({ file, reason: 'memory-budget' })),
+      );
     }
     expect(reads).not.toHaveBeenCalled();
   });
@@ -483,7 +521,9 @@ describe('RAG 후보 파일', () => {
     );
 
     expect(
-      (await getSearchCandidateFiles(vault, baseSearchConfig, baseChatConfig)).map((file) => file.path),
+      (await getSearchCandidateFiles(vault, baseSearchConfig, baseChatConfig)).map(
+        (file) => file.path,
+      ),
     ).toEqual(['valid.md']);
     expect(await isSearchFileExcluded(vault, broken, baseSearchConfig, baseChatConfig)).toBe(true);
     expect(await isSearchFileExcluded(vault, valid, baseSearchConfig, baseChatConfig)).toBe(false);
@@ -514,7 +554,12 @@ describe('RAG 후보 판정 캐시', () => {
     getSearchCandidateFiles(vault, config, baseChatConfig);
 
   it('명시 metadata-only manifest는 후보의 byte 판정을 꾸미지 않고 민감·경로 제외를 선행한다', () => {
-    const { vault, files, read } = fixture(['public.md', 'image.png', '.env', 'Archive/private.txt']);
+    const { vault, files, read } = fixture([
+      'public.md',
+      'image.png',
+      '.env',
+      'Archive/private.txt',
+    ]);
     const manifest = getSearchIndexingManifest(vault, baseSearchConfig, baseChatConfig);
     expect(read).not.toHaveBeenCalled();
     expect(manifest.verification).toBe('metadata-only');
@@ -529,14 +574,26 @@ describe('RAG 후보 판정 캐시', () => {
     const { vault, files, read, emit } = fixture(['public.md']);
     const file = files[0];
     expect(getSearchPreparedSourceRevision(vault, file)).toBeNull();
-    beginSearchPreparedSourceProbe(vault, file)({ text: 'prepared', contentHash: '11111111', sourceMetadataHash: 'aaaaaaaa' });
-    expect(getSearchPreparedSourceRevision(vault, file)).toEqual({ filePath: file.path, sourceMtime: file.stat.mtime, sourceSize: file.stat.size, contentHash: '11111111', sourceMetadataHash: 'aaaaaaaa' });
+    beginSearchPreparedSourceProbe(
+      vault,
+      file,
+    )({ text: 'prepared', contentHash: '11111111', sourceMetadataHash: 'aaaaaaaa' });
+    expect(getSearchPreparedSourceRevision(vault, file)).toEqual({
+      filePath: file.path,
+      sourceMtime: file.stat.mtime,
+      sourceSize: file.stat.size,
+      contentHash: '11111111',
+      sourceMetadataHash: 'aaaaaaaa',
+    });
     const stale = beginSearchPreparedSourceProbe(vault, file);
     emit('modify', file);
     expect(getSearchPreparedSourceRevision(vault, file)).toBeNull();
     stale({ text: 'late', contentHash: '22222222', sourceMetadataHash: 'bbbbbbbb' });
     expect(getSearchPreparedSourceRevision(vault, file)).toBeNull();
-    beginSearchPreparedSourceProbe(vault, file)({ text: 'prepared again', contentHash: '22222222', sourceMetadataHash: 'bbbbbbbb' });
+    beginSearchPreparedSourceProbe(
+      vault,
+      file,
+    )({ text: 'prepared again', contentHash: '22222222', sourceMetadataHash: 'bbbbbbbb' });
     expect(getSearchPreparedSourceRevision(vault, file)?.sourceMetadataHash).toBe('bbbbbbbb');
     file.stat.mtime++;
     expect(getSearchPreparedSourceRevision(vault, file)).toBeNull();
@@ -547,7 +604,11 @@ describe('RAG 후보 판정 캐시', () => {
     const { vault, files, emit } = fixture(['public.md', 'Archive/chat.md']);
     const publish = beginSearchPreparedSourceProbe(vault, files[0]);
     emit('modify', files[1]);
-    publish({ text: 'synthetic current body', contentHash: '11111111', sourceMetadataHash: 'aaaaaaaa' });
+    publish({
+      text: 'synthetic current body',
+      contentHash: '11111111',
+      sourceMetadataHash: 'aaaaaaaa',
+    });
     expect(getSearchPreparedSourceRevision(vault, files[0])?.sourceMetadataHash).toBe('aaaaaaaa');
   });
 
@@ -573,7 +634,8 @@ describe('RAG 후보 판정 캐시', () => {
   });
 
   it.each(['read-failed', 'ambiguous-encoding', 'frontmatter-unreadable'])(
-    '준비 중 %s는 이전 positive verdict를 남겨 재시도를 가리지 않는다', async (reason) => {
+    '준비 중 %s는 이전 positive verdict를 남겨 재시도를 가리지 않는다',
+    async (reason) => {
       const { vault, files, read } = fixture(['public.md']);
       beginSearchPreparedSourceProbe(vault, files[0])({ text: 'previous success' });
       beginSearchPreparedSourceProbe(vault, files[0])({ reason });
@@ -587,8 +649,14 @@ describe('RAG 후보 판정 캐시', () => {
     const manifest = getSearchIndexingManifest(vault, baseSearchConfig, baseChatConfig);
     recordSearchIndexingVerdict(manifest, files[0], { kind: 'candidate' });
     expect(getSettledSearchIndexingInventory(manifest)).toBeNull();
-    recordSearchIndexingVerdict(manifest, files[1], { kind: 'failed', reason: 'ambiguous-encoding' });
-    expect(getSettledSearchIndexingInventory(manifest)).toMatchObject({ candidates: [files[0]], failures: [{ file: files[1], reason: 'ambiguous-encoding' }] });
+    recordSearchIndexingVerdict(manifest, files[1], {
+      kind: 'failed',
+      reason: 'ambiguous-encoding',
+    });
+    expect(getSettledSearchIndexingInventory(manifest)).toMatchObject({
+      candidates: [files[0]],
+      failures: [{ file: files[1], reason: 'ambiguous-encoding' }],
+    });
     emit('modify', files[0]);
     expect(getSettledSearchIndexingInventory(manifest)).toBeNull();
     recordSearchIndexingVerdict(manifest, files[0], { kind: 'candidate' });
@@ -613,7 +681,9 @@ describe('RAG 후보 판정 캐시', () => {
     ).toBe(true);
     // 현재 원문 검증은 후보 판정을 재사용하지 않고 반드시 fresh 바이트를 읽는다.
     contents.set(files[0].path, '---\nsuperpower-inside-exclude: true\n---\nprivate body');
-    expect(await isSearchFileExcluded(vault, files[0], baseSearchConfig, baseChatConfig)).toBe(true);
+    expect(await isSearchFileExcluded(vault, files[0], baseSearchConfig, baseChatConfig)).toBe(
+      true,
+    );
     expect(read).toHaveBeenCalledTimes(1);
   });
 
@@ -654,7 +724,9 @@ describe('RAG 후보 판정 캐시', () => {
     expect(
       (await getSearchFileTypeSummary(vault, baseSearchConfig, baseChatConfig)).totalTargetFiles,
     ).toBe(1);
-    expect(await isSearchFileExcluded(vault, files[0], baseSearchConfig, baseChatConfig)).toBe(false);
+    expect(await isSearchFileExcluded(vault, files[0], baseSearchConfig, baseChatConfig)).toBe(
+      false,
+    );
     expect(await getFrontmatterExcludedFiles(vault)).toEqual([]);
     expect(read).toHaveBeenCalledTimes(4);
   });
@@ -662,10 +734,14 @@ describe('RAG 후보 판정 캐시', () => {
   it('정책은 매번 Rust에서 적용하며 제외·해제는 캐시 읽기 없이 반영한다', async () => {
     const { vault, files, read } = fixture(['note.txt']);
     expect(await candidates(vault)).toEqual(files);
-    expect(await candidates(vault, { ...baseSearchConfig, excludePaths: ['note.txt'] })).toEqual([]);
+    expect(await candidates(vault, { ...baseSearchConfig, excludePaths: ['note.txt'] })).toEqual(
+      [],
+    );
     const config = { ...baseSearchConfig, excludeExts: ['txt'] };
     expect(await candidates(vault, config)).toEqual([]);
-    expect((await getSearchFileTypeSummary(vault, config, baseChatConfig)).totalTargetFiles).toBe(0);
+    expect((await getSearchFileTypeSummary(vault, config, baseChatConfig)).totalTargetFiles).toBe(
+      0,
+    );
     expect(await candidates(vault)).toEqual(files);
     expect(read).toHaveBeenCalledTimes(1);
   });
@@ -1056,6 +1132,75 @@ describe('제외 경로 메타데이터', () => {
   });
 });
 
+describe('제외 확장자와 개별 제외 파일 메타데이터', () => {
+  it('Rust 코어를 쓸 수 없으면 확장자 메타데이터는 계산을 대체하지 않고 빈 결과를 돌려준다', () => {
+    const vault = createVault([createFile('Archive/a.png', 10), createFile('notes/b.PNG', 20)]);
+    const spy = vi.spyOn(rustCore, 'planExcludeExtensionMetadataRust').mockReturnValue(null);
+    try {
+      expect(getExcludeExtensionMetadata(vault, ' .PNG ', ['Archive'])).toEqual({
+        entry: ' .PNG ',
+        extension: 'png',
+        displayExtension: '*.png',
+        matchCount: 0,
+        totalSizeBytes: 0,
+        latestMtimeMs: null,
+        matches: [],
+      });
+      expect(spy).toHaveBeenCalledWith(
+        ' .PNG ',
+        ['Archive'],
+        [
+          { path: 'Archive/a.png', sizeBytes: 10, mtimeMs: 1000 },
+          { path: 'notes/b.PNG', sizeBytes: 20, mtimeMs: 1000 },
+        ],
+      );
+      expect(getExcludeExtensionMetadata(vault, '', [])).toEqual({
+        entry: '',
+        extension: '',
+        displayExtension: '',
+        matchCount: 0,
+        totalSizeBytes: 0,
+        latestMtimeMs: null,
+        matches: [],
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('개별 제외 파일은 볼트 경로 조회와 TFile stat으로 메타데이터를 만든다', () => {
+    const file = createFile('Archive/photo.PNG', 30);
+    file.stat.mtime = 2500;
+    const folder = createFolder('Archive');
+    const vault = createVault([file], new Map(), [folder]);
+
+    expect(getExcludeFilePathMetadata(vault, ' ./Archive/photo.PNG ')).toEqual({
+      entry: ' ./Archive/photo.PNG ',
+      displayPath: 'Archive/photo.PNG',
+      exists: true,
+      sizeBytes: 30,
+      mtimeMs: 2500,
+      extension: 'png',
+    });
+    expect(getExcludeFilePathMetadata(vault, 'Archive/missing.PDF')).toEqual({
+      entry: 'Archive/missing.PDF',
+      displayPath: 'Archive/missing.PDF',
+      exists: false,
+      sizeBytes: 0,
+      mtimeMs: 0,
+      extension: 'pdf',
+    });
+    expect(getExcludeFilePathMetadata(vault, 'Archive')).toEqual({
+      entry: 'Archive',
+      displayPath: 'Archive',
+      exists: false,
+      sizeBytes: 0,
+      mtimeMs: 0,
+      extension: '',
+    });
+  });
+});
+
 describe('Vault JSON 쓰기', () => {
   it('기존 JSON 파일을 삭제 후 재작성하지 않고 temp 파일 rename으로 교체한다', async () => {
     const adapter = new RecordingAdapter();
@@ -1083,7 +1228,8 @@ function createFile(path: string, size = 10): TFile {
       : name.includes('.')
         ? (name.split('.').pop() ?? '')
         : '';
-  return {
+  const TFileCtor = TFile as unknown as new () => TFile;
+  return Object.assign(new TFileCtor(), {
     path,
     name,
     basename: name.replace(/\.[^.]+$/, ''),
@@ -1093,7 +1239,7 @@ function createFile(path: string, size = 10): TFile {
       mtime: 1000,
       size,
     },
-  } as unknown as TFile;
+  });
 }
 
 function createFolder(path: string): TFolder {
@@ -1109,6 +1255,10 @@ function createVault(
     configDir: '.config/obsidian',
     getFiles: () => files,
     getAllLoadedFiles: () => [...files, ...folders],
+    getAbstractFileByPath: (path: string) =>
+      files.find((file) => file.path === path) ??
+      folders.find((folder) => folder.path === path) ??
+      null,
     getMarkdownFiles: () => files.filter((file) => file.extension === 'md'),
     cachedRead: (file: TFile) => Promise.resolve(contents.get(file.path) ?? 'text'),
     readBinary: (file: TFile) =>

@@ -40,9 +40,9 @@ describe('provider API 형식과 endpoint 정규화', () => {
     expect(buildProviderApiEndpoint('https://example.com/v1', 'messages')).toBe(
       'https://example.com/v1/messages',
     );
-    expect(
-      buildProviderApiEndpoint('https://example.com/v1beta', 'gemini', 'gemini-x', true),
-    ).toBe('https://example.com/v1beta/models/gemini-x:streamGenerateContent?alt=sse');
+    expect(buildProviderApiEndpoint('https://example.com/v1beta', 'gemini', 'gemini-x', true)).toBe(
+      'https://example.com/v1beta/models/gemini-x:streamGenerateContent?alt=sse',
+    );
   });
 
   it('OpenCode Go와 일반 base URL을 형식별 endpoint로 바꾼다', () => {
@@ -85,7 +85,15 @@ describe('provider API 형식과 endpoint 정규화', () => {
   });
 
   it('ChatGPT OAuth와 OpenCode 플랜은 base URL을 직접 편집하지 않는다', () => {
-    for (const strategy of ['gemini', 'claude', 'ollama', 'openRouter', 'openai', 'commandCode', 'openAICompatible'] as const) {
+    for (const strategy of [
+      'gemini',
+      'claude',
+      'ollama',
+      'openRouter',
+      'openai',
+      'commandCode',
+      'openAICompatible',
+    ] as const) {
       expect(providerStrategyUsesEditableBaseUrl(strategy)).toBe(true);
     }
     expect(providerStrategyUsesEditableBaseUrl('openAIChatGPT')).toBe(false);
@@ -102,9 +110,9 @@ describe('provider API 형식과 endpoint 정규화', () => {
     expect(buildCommandCodeEndpoint('https://api.commandcode.ai/provider', 'messages')).toBe(
       'https://api.commandcode.ai/provider/v1/messages',
     );
-    expect(buildCommandCodeEndpoint('https://api.commandcode.ai/provider/v1/messages', 'chat')).toBe(
-      'https://api.commandcode.ai/provider/v1/chat/completions',
-    );
+    expect(
+      buildCommandCodeEndpoint('https://api.commandcode.ai/provider/v1/messages', 'chat'),
+    ).toBe('https://api.commandcode.ai/provider/v1/chat/completions');
     expect(buildCommandCodeModelsUrl(undefined)).toBe(
       'https://api.commandcode.ai/provider/v1/models',
     );
@@ -116,11 +124,7 @@ describe('provider API 형식과 endpoint 정규화', () => {
 
   it('provider와 모델 선언으로 API 형식을 자동 선택한다', () => {
     expect(
-      resolveAutomaticProviderApiFormat(
-        'opencode',
-        'https://opencode.ai/inference',
-        model(),
-      ),
+      resolveAutomaticProviderApiFormat('opencode', 'https://opencode.ai/inference', model()),
     ).toBe('responses');
     expect(
       resolveAutomaticProviderApiFormat(
@@ -157,22 +161,67 @@ describe('provider API 형식과 endpoint 정규화', () => {
       resolveAutomaticProviderApiFormat('commandCode', COMMAND_CODE_DEFAULT_BASE_URL, model()),
     ).toBe('chat');
     expect(
-      resolveAutomaticProviderApiFormat('commandCode', COMMAND_CODE_DEFAULT_BASE_URL, model({ id: 'claude-sonnet-5-5' })),
+      resolveAutomaticProviderApiFormat(
+        'commandCode',
+        COMMAND_CODE_DEFAULT_BASE_URL,
+        model({ id: 'claude-sonnet-5-5' }),
+      ),
     ).toBe('messages');
     expect(
-      resolveAutomaticProviderApiFormat('commandCode', COMMAND_CODE_DEFAULT_BASE_URL, model({ id: 'gpt-6-sol', supportedApiFormats: ['responses', 'chat'] })),
+      resolveAutomaticProviderApiFormat(
+        'commandCode',
+        COMMAND_CODE_DEFAULT_BASE_URL,
+        model({ id: 'gpt-6-sol', supportedApiFormats: ['responses', 'chat'] }),
+      ),
+    ).toBe('chat');
+    expect(
+      resolveAutomaticProviderApiFormat(
+        'commandCode',
+        COMMAND_CODE_DEFAULT_BASE_URL,
+        model({
+          id: 'deepseek/deepseek-v4-flash',
+          supportedApiFormats: ['chat', 'responses', 'messages'],
+        }),
+      ),
+    ).toBe('chat');
+    expect(
+      resolveAutomaticProviderApiFormat(
+        'commandCode',
+        COMMAND_CODE_DEFAULT_BASE_URL,
+        model({ id: 'deepseek/deepseek-v4-flash', supportedApiFormats: ['responses', 'chat'] }),
+      ),
+    ).toBe('chat');
+    expect(
+      resolveAutomaticProviderApiFormat(
+        'commandCode',
+        COMMAND_CODE_DEFAULT_BASE_URL,
+        model({ id: 'claude-sonnet-5-5', supportedApiFormats: ['responses', 'chat', 'messages'] }),
+      ),
+    ).toBe('messages');
+    expect(
+      resolveAutomaticProviderApiFormat(
+        'commandCode',
+        COMMAND_CODE_DEFAULT_BASE_URL,
+        model({ id: 'gpt-6-sol', supportedApiFormats: ['responses'] }),
+      ),
     ).toBe('responses');
     expect(
-      resolveAutomaticProviderApiFormat('commandCode', COMMAND_CODE_DEFAULT_BASE_URL, model({ id: 'deepseek/deepseek-v4-flash', supportedApiFormats: ['chat', 'responses', 'messages'] })),
+      resolveAutomaticProviderApiFormat(
+        'commandCode',
+        COMMAND_CODE_DEFAULT_BASE_URL,
+        model({ id: 'deepseek/deepseek-v4-flash', apiFormat: 'responses' }),
+      ),
     ).toBe('responses');
     expect(
-      resolveAutomaticProviderApiFormat('commandCode', `${COMMAND_CODE_DEFAULT_BASE_URL}/messages`, model({ id: 'gpt-6-sol' })),
+      resolveAutomaticProviderApiFormat(
+        'commandCode',
+        `${COMMAND_CODE_DEFAULT_BASE_URL}/messages`,
+        model({ id: 'gpt-6-sol' }),
+      ),
     ).toBe('messages');
     expect(resolveAutomaticProviderApiFormat('claude', undefined, model())).toBe('messages');
     expect(resolveAutomaticProviderApiFormat('gemini', undefined, model())).toBe('gemini');
-    expect(inferProviderApiFormatFromBaseUrl('https://example.com/v1/responses')).toBe(
-      'responses',
-    );
+    expect(inferProviderApiFormatFromBaseUrl('https://example.com/v1/responses')).toBe('responses');
     expect(inferProviderApiFormatFromBaseUrl('https://example.com/v1beta')).toBe('gemini');
     expect(showsProviderModelApiFormat('opencode')).toBe(true);
     expect(showsProviderModelApiFormat('commandCode')).toBe(true);

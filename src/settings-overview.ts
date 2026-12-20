@@ -148,18 +148,18 @@ function buildProviderRows(settings: SuperpowerInsideSettings): SettingsOverview
           : modelCount === 0
             ? 'warning'
             : 'success';
+    const profileNeedsLogin =
+      source.profile?.strategy === 'openAIChatGPT' ||
+      (source.profile?.strategy === 'gemini' && source.profile.geminiAuthMode === 'oauth');
     const statusLabel = profileTone
       ? profileTone === 'ready'
         ? t('overviewReady')
         : profileTone === 'configured'
           ? t('providerStatusConfigured')
           : profileTone === 'needs-key'
-            ? source.profile?.strategy === 'openAIChatGPT'
-              ? t('chatGPTOAuthRequired')
-              : source.profile?.strategy === 'gemini' &&
-                  source.profile.geminiAuthMode === 'oauth'
-                ? t('geminiOAuthRequired')
-                : t('overviewProviderKeyNeeded')
+            ? profileNeedsLogin
+              ? t('providerStatusNeedsLogin')
+              : t('overviewProviderKeyNeeded')
             : profileTone === 'needs-url'
               ? t('providerStatusNeedsBaseUrl')
               : profileTone === 'needs-models'
@@ -178,17 +178,20 @@ function buildProviderRows(settings: SuperpowerInsideSettings): SettingsOverview
       ? t('overviewModelsCount', { count: modelCount })
       : t('overviewDisabled');
     const detail =
-      profileTone === 'needs-url'
-        ? t('providerSummaryNeedsBaseUrl')
-        : profileTone === 'failed'
-          ? t('providerSummaryValidationFailed')
-          : missingKey
-            ? t('overviewProviderMissingKeyDetail')
-            : modelCount === 0 && source.config.enabled
-              ? t('overviewProviderNoModelsDetail')
-              : source.config.enabled
-                ? source.config.models.slice(0, 2).join(', ') || t('overviewProviderModelsSelected')
-                : t('overviewProviderDisabledDetail');
+      profileTone === 'needs-key' && profileNeedsLogin
+        ? t('providerSummaryNeedsLogin')
+        : profileTone === 'needs-url'
+          ? t('providerSummaryNeedsBaseUrl')
+          : profileTone === 'failed'
+            ? t('providerSummaryValidationFailed')
+            : missingKey
+              ? t('overviewProviderMissingKeyDetail')
+              : modelCount === 0 && source.config.enabled
+                ? t('overviewProviderNoModelsDetail')
+                : source.config.enabled
+                  ? source.config.models.slice(0, 2).join(', ') ||
+                    t('overviewProviderModelsSelected')
+                  : t('overviewProviderDisabledDetail');
 
     return {
       id: `provider-${source.id}`,
@@ -204,20 +207,19 @@ function buildProviderRows(settings: SuperpowerInsideSettings): SettingsOverview
 
 function getProviderSources(settings: SuperpowerInsideSettings): ProviderSource[] {
   if (settings.providerProfiles.length > 0) {
-    return settings.providerProfiles
-      .map((profile) => ({
-        id: `profile-${profile.id}`,
-        label: getProviderProfileDisplayName(profile),
-        key:
-          profile.strategy === 'openAICompatible' || profile.strategy === 'openAIChatGPT'
-            ? ('customOpenAI' as const)
-            : profile.strategy,
-        config: {
-          ...profile,
-          models: profile.models.map((model) => model.id),
-        },
-        profile,
-      }));
+    return settings.providerProfiles.map((profile) => ({
+      id: `profile-${profile.id}`,
+      label: getProviderProfileDisplayName(profile),
+      key:
+        profile.strategy === 'openAICompatible' || profile.strategy === 'openAIChatGPT'
+          ? ('customOpenAI' as const)
+          : profile.strategy,
+      config: {
+        ...profile,
+        models: profile.models.map((model) => model.id),
+      },
+      profile,
+    }));
   }
   const fixed = PROVIDER_KEYS.map((key) => ({
     id: key,
@@ -279,9 +281,7 @@ function buildProviderMetric(rows: readonly SettingsOverviewStatusRow[]): Settin
   };
 }
 
-function buildSearchMetric(
-  runtime: SettingsOverviewRuntimeState,
-): SettingsOverviewMetric {
+function buildSearchMetric(runtime: SettingsOverviewRuntimeState): SettingsOverviewMetric {
   const status = runtime.searchStatus;
   if (runtime.retrievalReadiness === 'degraded') {
     return {

@@ -35,6 +35,19 @@ struct ExcludePathMatchStats {
     latest_mtime_ms: Option<f64>,
 }
 
+/// 제외 확장자 메타데이터 계산 입력 전체.
+struct ExcludeExtensionMetadataInput {
+    /// 저장된 원본 확장자 값.
+    extension: String,
+    /// 볼트 제외 경로 목록.
+    exclude_paths: Vec<String>,
+    /// 볼트 파일 통계 목록.
+    files: Vec<ExcludePathFileInput>,
+}
+
+/// 팝오버에 돌려줄 일치 파일 표본 상한.
+const EXCLUDE_METADATA_MATCH_SAMPLE_LIMIT: usize = 3;
+
 /// 설정의 제외 경로 항목 하나에 대한 팝오버 메타데이터를 계산한다.
 #[must_use]
 #[wasm_bindgen]
@@ -43,6 +56,41 @@ pub fn plan_exclude_path_metadata_json(input_json: &str) -> String {
         return String::new();
     };
     plan_metadata(&input).to_string()
+}
+
+/// 설정의 제외 확장자 항목 하나에 대한 팝오버 메타데이터를 계산한다.
+#[must_use]
+#[wasm_bindgen]
+pub fn plan_exclude_extension_metadata_json(input_json: &str) -> String {
+    let Some(input) = parse_extension_input_json(input_json) else {
+        return String::new();
+    };
+    plan_extension_metadata(&input).to_string()
+}
+
+/// 확장자 메타데이터 입력 `JSON` object를 파싱한다. 유한하지 않은 수는 거절한다.
+fn parse_extension_input_json(payload: &str) -> Option<ExcludeExtensionMetadataInput> {
+    let value = serde_json::from_str::<JsonValue>(payload).ok()?;
+    let object = value.as_object()?;
+    let extension = object.get("extension")?.as_str()?.to_owned();
+    let exclude_paths = object
+        .get("excludePaths")?
+        .as_array()?
+        .iter()
+        .map(|path| path.as_str().map(ToOwned::to_owned))
+        .collect::<Option<Vec<String>>>()?;
+    let files = object
+        .get("files")?
+        .as_array()?
+        .iter()
+        .map(parse_file_input)
+        .collect::<Option<Vec<ExcludePathFileInput>>>()?;
+
+    Some(ExcludeExtensionMetadataInput {
+        extension,
+        exclude_paths,
+        files,
+    })
 }
 
 /// 입력 `JSON` object를 파싱한다. 유한하지 않은 수는 계산에서 제외한다.
@@ -84,6 +132,76 @@ fn parse_file_input(value: &JsonValue) -> Option<ExcludePathFileInput> {
         size_bytes,
         mtime_ms,
     })
+}
+
+/// 정규화 확장자와 일치하는 파일 통계를 집계한다.
+fn plan_extension_metadata(input: &ExcludeExtensionMetadataInput) -> JsonValue {
+    let normalized = normalize_extension_value(&input.extension);
+    let display_extension = if normalized.is_empty() {
+        input.extension.trim().to_owned()
+    } else {
+        format!("*.{normalized}")
+    };
+    let mut matched_files = input
+        .files
+        .iter()
+        .filter(|file| {
+            !is_vault_path_excluded(&file.path, input.exclude_paths.iter().map(String::as_str))
+                && path_extension_lower(&file.path) == normalized
+        })
+        .collect::<Vec<&ExcludePathFileInput>>();
+    matched_files.sort_by(|left, right| left.path.cmp(&right.path));
+
+    let match_count = matched_files.len();
+    let total_size_bytes = matched_files
+        .iter()
+        .map(|file| file.size_bytes)
+        .sum::<f64>();
+    let latest_mtime_ms = matched_files
+        .iter()
+        .map(|file| file.mtime_ms)
+        .reduce(f64::max);
+    let sample = matched_files
+        .iter()
+        .take(EXCLUDE_METADATA_MATCH_SAMPLE_LIMIT)
+        .map(|file| {
+            json!({
+                "path": file.path,
+                "sizeBytes": file.size_bytes,
+                "mtimeMs": file.mtime_ms,
+            })
+        })
+        .collect::<Vec<JsonValue>>();
+
+    json!({
+        "entry": input.extension,
+        "extension": normalized,
+        "displayExtension": display_extension,
+        "matchCount": match_count,
+        "totalSizeBytes": total_size_bytes,
+        "latestMtimeMs": latest_mtime_ms,
+        "matches": sample,
+    })
+}
+
+/// 제외 확장자 값을 trim·소문자·선행 점 제거로 정규화한다.
+fn normalize_extension_value(extension: &str) -> String {
+    let trimmed = extension.trim().to_lowercase();
+    trimmed.trim_start_matches('.').to_owned()
+}
+
+/// 파일 경로 basename의 마지막 확장자를 소문자로 구한다. 확장자가 없으면 빈 문자열이다.
+fn path_extension_lower(file_path: &str) -> String {
+    let file_name = file_path.rsplit('/').next().unwrap_or(file_path);
+    if !file_name.contains('.')
+        || (file_name.starts_with('.')
+            && !file_name.get(1..).is_some_and(|tail| tail.contains('.')))
+    {
+        return String::new();
+    }
+    file_name
+        .rsplit_once('.')
+        .map_or_else(String::new, |(_stem, extension)| extension.to_lowercase())
 }
 
 /// 표시용 정규화 경로를 기준으로 항목 하나의 메타데이터를 계산한다.
@@ -243,7 +361,7 @@ const fn latest_of(current: Option<f64>, candidate: Option<f64>) -> Option<f64> 
 mod tests {
     use serde_json::Value as JsonValue;
 
-    use super::plan_exclude_path_metadata_json;
+    use super::{plan_exclude_extension_metadata_json, plan_exclude_path_metadata_json};
 
     /// 잘못된 JSON을 panic 뒤에 숨기지 않고 테스트 결과를 파싱한다.
     fn parse_json(raw: &str) -> JsonValue {
@@ -433,6 +551,193 @@ mod tests {
         assert_eq!(
             plan_exclude_path_metadata_json(
                 r#"{"entry":"Archive","folders":[],"files":[{"path":"a.md","sizeBytes":1,"mtimeMs":null}]}"#
+            ),
+            ""
+        );
+    }
+
+    /// 확장자 항목은 일치 파일 전체를 집계하고 경로순 표본 3개만 돌려준다.
+    #[test]
+    fn extension_entry_aggregates_matching_files_and_limits_sample() {
+        let raw = plan_exclude_extension_metadata_json(
+            r#"{"extension":"PNG","excludePaths":[],"files":[{"path":"z/5.png","sizeBytes":50,"mtimeMs":500},{"path":"a/1.PNG","sizeBytes":10,"mtimeMs":100},{"path":"m/3.png","sizeBytes":30,"mtimeMs":300},{"path":"b/2.png","sizeBytes":20,"mtimeMs":200},{"path":"d/4.png","sizeBytes":40,"mtimeMs":400},{"path":"notes/readme.md","sizeBytes":200,"mtimeMs":900}]}"#,
+        );
+
+        assert_eq!(
+            parse_json(&raw),
+            serde_json::json!({
+                "entry": "PNG",
+                "extension": "png",
+                "displayExtension": "*.png",
+                "matchCount": 5,
+                "totalSizeBytes": 150.0,
+                "latestMtimeMs": 500.0,
+                "matches": [
+                    {"path":"a/1.PNG","sizeBytes":10.0,"mtimeMs":100.0},
+                    {"path":"b/2.png","sizeBytes":20.0,"mtimeMs":200.0},
+                    {"path":"d/4.png","sizeBytes":40.0,"mtimeMs":400.0}
+                ]
+            })
+        );
+    }
+
+    /// 제외 경로와 일치하는 파일은 확장자 집계와 표본에서 빠진다.
+    #[test]
+    fn extension_entry_filters_excluded_paths() {
+        let raw = plan_exclude_extension_metadata_json(
+            r#"{"extension":"log","excludePaths":["Archive","**/drafts/**"],"files":[{"path":"Archive/app.log","sizeBytes":10,"mtimeMs":100},{"path":"archive/old.log","sizeBytes":15,"mtimeMs":150},{"path":"Projects/Atlas/drafts/debug.log","sizeBytes":20,"mtimeMs":200},{"path":"src/main.log","sizeBytes":30,"mtimeMs":300},{"path":"docs/readme.md","sizeBytes":40,"mtimeMs":400}]}"#,
+        );
+
+        assert_eq!(
+            parse_json(&raw),
+            serde_json::json!({
+                "entry": "log",
+                "extension": "log",
+                "displayExtension": "*.log",
+                "matchCount": 1,
+                "totalSizeBytes": 30.0,
+                "latestMtimeMs": 300.0,
+                "matches": [
+                    {"path":"src/main.log","sizeBytes":30.0,"mtimeMs":300.0}
+                ]
+            })
+        );
+    }
+
+    /// 확장자는 트림·소문자·선행 점 제거로 정규화하고 원본 입력은 보존한다.
+    #[test]
+    fn extension_entry_normalizes_case_and_leading_dots() {
+        let raw = plan_exclude_extension_metadata_json(
+            r#"{"extension":" ..TxT ","excludePaths":[],"files":[{"path":"notes/readme.TXT","sizeBytes":10,"mtimeMs":100},{"path":"src/other.txt","sizeBytes":20,"mtimeMs":200},{"path":"src/other.TxT.bak","sizeBytes":30,"mtimeMs":300},{"path":"notes/image.png","sizeBytes":40,"mtimeMs":400}]}"#,
+        );
+
+        assert_eq!(
+            parse_json(&raw),
+            serde_json::json!({
+                "entry": " ..TxT ",
+                "extension": "txt",
+                "displayExtension": "*.txt",
+                "matchCount": 2,
+                "totalSizeBytes": 30.0,
+                "latestMtimeMs": 200.0,
+                "matches": [
+                    {"path":"notes/readme.TXT","sizeBytes":10.0,"mtimeMs":100.0},
+                    {"path":"src/other.txt","sizeBytes":20.0,"mtimeMs":200.0}
+                ]
+            })
+        );
+    }
+
+    /// 빈 확장자는 점 확장자가 없는 파일만 일치시킨다.
+    #[test]
+    fn empty_extension_entry_matches_files_without_extension() {
+        let raw = plan_exclude_extension_metadata_json(
+            r#"{"extension":"","excludePaths":[],"files":[{"path":"README","sizeBytes":10,"mtimeMs":100},{"path":"notes/config","sizeBytes":20,"mtimeMs":200},{"path":"LICENSE","sizeBytes":30,"mtimeMs":300},{"path":"notes/note.md","sizeBytes":40,"mtimeMs":400}]}"#,
+        );
+
+        assert_eq!(
+            parse_json(&raw),
+            serde_json::json!({
+                "entry": "",
+                "extension": "",
+                "displayExtension": "",
+                "matchCount": 3,
+                "totalSizeBytes": 60.0,
+                "latestMtimeMs": 300.0,
+                "matches": [
+                    {"path":"LICENSE","sizeBytes":30.0,"mtimeMs":300.0},
+                    {"path":"README","sizeBytes":10.0,"mtimeMs":100.0},
+                    {"path":"notes/config","sizeBytes":20.0,"mtimeMs":200.0}
+                ]
+            })
+        );
+    }
+
+    /// 일치 파일이 없으면 예외 없이 빈 집계를 돌려준다.
+    #[test]
+    fn extension_entry_without_matches_returns_empty_metadata() {
+        let raw = plan_exclude_extension_metadata_json(
+            r#"{"extension":"pdf","excludePaths":[],"files":[{"path":"notes/note.md","sizeBytes":10,"mtimeMs":100}]}"#,
+        );
+
+        assert_eq!(
+            parse_json(&raw),
+            serde_json::json!({
+                "entry": "pdf",
+                "extension": "pdf",
+                "displayExtension": "*.pdf",
+                "matchCount": 0,
+                "totalSizeBytes": 0.0,
+                "latestMtimeMs": null,
+                "matches": []
+            })
+        );
+    }
+
+    /// 확장자 입력 계약을 어기면 계산 없이 빈 문자열을 돌려준다.
+    #[test]
+    fn extension_entry_invalid_input_returns_empty_string() {
+        assert_eq!(plan_exclude_extension_metadata_json("not-json"), "");
+        assert_eq!(
+            plan_exclude_extension_metadata_json(r#"{"extension":"png","excludePaths":[]}"#),
+            ""
+        );
+        assert_eq!(
+            plan_exclude_extension_metadata_json(r#"{"extension":"png","files":[]}"#),
+            ""
+        );
+        assert_eq!(
+            plan_exclude_extension_metadata_json(r#"{"excludePaths":[],"files":[]}"#),
+            ""
+        );
+        assert_eq!(
+            plan_exclude_extension_metadata_json(r#"{"extension":1,"excludePaths":[],"files":[]}"#),
+            ""
+        );
+        assert_eq!(
+            plan_exclude_extension_metadata_json(
+                r#"{"extension":"png","excludePaths":["Archive"],"files":{}}"#
+            ),
+            ""
+        );
+        assert_eq!(
+            plan_exclude_extension_metadata_json(
+                r#"{"extension":"png","excludePaths":[1],"files":[]}"#
+            ),
+            ""
+        );
+        assert_eq!(
+            plan_exclude_extension_metadata_json(
+                r#"{"extension":"png","excludePaths":[],"files":[{"sizeBytes":1,"mtimeMs":2}]}"#
+            ),
+            ""
+        );
+    }
+
+    /// 유한하지 않거나 숫자가 아닌 파일 통계 입력은 거절한다.
+    #[test]
+    fn extension_entry_invalid_numbers_return_empty_string() {
+        assert_eq!(
+            plan_exclude_extension_metadata_json(
+                r#"{"extension":"png","excludePaths":[],"files":[{"path":"a.png","sizeBytes":1,"mtimeMs":null}]}"#
+            ),
+            ""
+        );
+        assert_eq!(
+            plan_exclude_extension_metadata_json(
+                r#"{"extension":"png","excludePaths":[],"files":[{"path":"a.png","sizeBytes":"1","mtimeMs":2}]}"#
+            ),
+            ""
+        );
+        assert_eq!(
+            plan_exclude_extension_metadata_json(
+                r#"{"extension":"png","excludePaths":[],"files":[{"path":"a.png","sizeBytes":1,"mtimeMs":1e400}]}"#
+            ),
+            ""
+        );
+        assert_eq!(
+            plan_exclude_extension_metadata_json(
+                r#"{"extension":"png","excludePaths":[],"files":[{"path":"a.png","sizeBytes":1}]}"#
             ),
             ""
         );

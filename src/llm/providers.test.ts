@@ -648,9 +648,7 @@ describe('편집 가능한 프로바이더 endpoint', () => {
     await provider.chat([{ role: 'user', content: 'hello' }]);
     const call = requestUrlMock.mock.calls[0]?.[0];
     if (typeof call === 'string' || call === undefined) throw new Error('request missing');
-    expect(call.url).toBe(
-      'https://gemini.example/v1beta/models/gemini-test:generateContent',
-    );
+    expect(call.url).toBe('https://gemini.example/v1beta/models/gemini-test:generateContent');
   });
 });
 
@@ -774,10 +772,11 @@ describe('OpenCode·다중 프로토콜 연결', () => {
   it('OpenCode Anthropic 형식은 /anthropic/v1/messages로 보낸다', async () => {
     requestUrlMock.mockResolvedValueOnce({
       status: 200,
-      text: [
-        'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"claude"}}',
-        'data: {"type":"message_stop"}',
-      ].join('\n\n') + '\n\n',
+      text:
+        [
+          'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"claude"}}',
+          'data: {"type":"message_stop"}',
+        ].join('\n\n') + '\n\n',
       json: {},
       headers: {},
       arrayBuffer: new ArrayBuffer(0),
@@ -812,8 +811,7 @@ describe('OpenCode·다중 프로토콜 연결', () => {
   it('OpenCode Gemini 형식은 google v1beta 모델 경로를 사용한다', async () => {
     requestUrlMock.mockResolvedValueOnce({
       status: 200,
-      text:
-        'data: {"candidates":[{"content":{"parts":[{"text":"gemini"}]},"finishReason":"STOP"}]}\n\n',
+      text: 'data: {"candidates":[{"content":{"parts":[{"text":"gemini"}]},"finishReason":"STOP"}]}\n\n',
       json: {},
       headers: {},
       arrayBuffer: new ArrayBuffer(0),
@@ -1157,6 +1155,107 @@ describe('provider capability matrix', () => {
     expect(provider.capability.knownLimitations).toContain('검증된 사내 endpoint');
     const body = parseRequestUrlBody();
     expect(body.tools).toEqual([createTool()]);
+  });
+
+  it('Command Code capability override를 runtime capability와 요청에 반영한다', async () => {
+    requestUrlMock.mockResolvedValueOnce({
+      status: 200,
+      text: 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n',
+      json: {},
+      headers: {},
+      arrayBuffer: new ArrayBuffer(0),
+    });
+    const provider = createProviderForStrategy(
+      'commandCode',
+      {
+        id: 'command-code',
+        name: 'Command Code',
+        apiKey: 'test-key',
+        baseUrl: 'https://api.commandcode.ai/provider/v1',
+        apiFormat: 'chat',
+        enabled: true,
+        models: ['deepseek/deepseek-v4-flash'],
+        capabilityOverrides: {
+          toolCalling: false,
+          reasoning: false,
+          maxToolRounds: 3,
+          knownLimitations: ['custom commandCode limitation'],
+        },
+      },
+      'deepseek/deepseek-v4-flash',
+    );
+    expect(provider.capability).toMatchObject({
+      providerKey: 'commandCode',
+      model: 'deepseek/deepseek-v4-flash',
+      toolCalling: false,
+      reasoning: false,
+      maxToolRounds: 3,
+    });
+    expect(provider.capability.knownLimitations).toContain('custom commandCode limitation');
+
+    const chunks: import('./providers').StreamChunk[] = [];
+    await provider.streamChat(
+      [{ role: 'user', content: 'hello' }],
+      (chunk) => chunks.push(chunk),
+      0.2,
+      [createTool()],
+      { toolChoice: 'required' },
+    );
+    expect(parseRequestUrlBody().tools).toBeUndefined();
+    expect(chunks.map((chunk) => chunk.content).join('')).toBe('ok');
+  });
+});
+
+describe('Responses transport headers', () => {
+  it('스트리밍 Responses 요청에만 Accept SSE 헤더를 붙인다', async () => {
+    const provider = createProviderForStrategy(
+      'commandCode',
+      {
+        id: 'command-code',
+        name: 'Command Code',
+        apiKey: 'cmd_test',
+        apiFormat: 'responses',
+        baseUrl: 'https://api.commandcode.ai/provider/v1',
+        enabled: true,
+        models: ['gpt-synthetic'],
+      },
+      'gpt-synthetic',
+    );
+    requestUrlMock.mockResolvedValueOnce({
+      status: 200,
+      text: completedChatGPTResponse([
+        { type: 'message', content: [{ type: 'output_text', text: 'buffered' }] },
+      ]),
+      json: {},
+      headers: {},
+      arrayBuffer: new ArrayBuffer(0),
+    });
+    expect(await provider.chat([{ role: 'user', content: 'hello' }])).toBe('buffered');
+    const chatCall = requestUrlMock.mock.calls[0]?.[0];
+    if (!chatCall || typeof chatCall === 'string' || !chatCall.headers) {
+      throw new Error('요청이 없습니다');
+    }
+    expect(Object.keys(chatCall.headers).map((key) => key.toLowerCase())).not.toContain('accept');
+
+    requestUrlMock.mockResolvedValueOnce({
+      status: 200,
+      text:
+        'data: {"type":"response.output_text.delta","delta":"streamed"}\n\n' +
+        completedChatGPTResponse([
+          { type: 'message', content: [{ type: 'output_text', text: 'streamed' }] },
+        ]),
+      json: {},
+      headers: {},
+      arrayBuffer: new ArrayBuffer(0),
+    });
+    const chunks: import('./providers').StreamChunk[] = [];
+    await provider.streamChat([{ role: 'user', content: 'hello' }], (chunk) => chunks.push(chunk));
+    const streamCall = requestUrlMock.mock.calls[1]?.[0];
+    if (!streamCall || typeof streamCall === 'string' || !streamCall.headers) {
+      throw new Error('요청이 없습니다');
+    }
+    expect(streamCall.headers).toMatchObject({ accept: 'text/event-stream' });
+    expect(chunks.map((chunk) => chunk.content).join('')).toBe('streamed');
   });
 });
 

@@ -1,4 +1,4 @@
-import { connectTestChatGPT, completedChatGPTResponse } from '../test/chatgpt';
+import { connectTestChatGPT } from '../test/chatgpt';
 import { chatGPTOAuth } from './chatgpt-oauth';
 import { describe, expect, it, vi } from 'vitest';
 import { requestUrl } from 'obsidian';
@@ -191,13 +191,15 @@ describe('채팅 provider 실행 연결', () => {
     if (!profile) throw new Error('테스트 프로필이 없습니다');
     profile.baseUrl = 'https://api.commandcode.ai/provider/v1';
     profile.models[0].supportedApiFormats = ['messages'];
-    vi.mocked(requestUrl).mockReset().mockResolvedValueOnce({
-      status: 200,
-      text: '',
-      json: { content: [{ type: 'text', text: 'ok' }] },
-      headers: {},
-      arrayBuffer: new ArrayBuffer(0),
-    });
+    vi.mocked(requestUrl)
+      .mockReset()
+      .mockResolvedValueOnce({
+        status: 200,
+        text: '',
+        json: { content: [{ type: 'text', text: 'ok' }] },
+        headers: {},
+        arrayBuffer: new ArrayBuffer(0),
+      });
     const resolved = createChatProviderForModel(settings, 'profile:remote:working');
     if (!resolved) throw new Error('provider가 연결되지 않았습니다');
     await resolved.provider.chat([{ role: 'user', content: 'hello' }]);
@@ -206,7 +208,7 @@ describe('채팅 provider 실행 연결', () => {
     expect(request.url).toBe('https://api.commandcode.ai/provider/v1/messages');
   });
 
-  it('Command Code 프로필은 모델 지원 형식에 따라 Responses와 Messages를 라우팅한다', async () => {
+  it('Command Code 프로필은 모델 지원 형식에 따라 Chat과 Messages를 라우팅한다', async () => {
     const settings = createCanonicalSettings();
     settings.providerProfiles = [
       {
@@ -233,19 +235,19 @@ describe('채팅 provider 실행 연결', () => {
       },
     ];
     settings.chat.defaultModel = 'profile:command-code:claude-sonnet-5-5';
-    vi.mocked(requestUrl).mockReset().mockResolvedValueOnce({
-      status: 200,
-      text: '',
-      json: { content: [{ type: 'text', text: 'claude ok' }] },
-      headers: {},
-      arrayBuffer: new ArrayBuffer(0),
-    });
+    vi.mocked(requestUrl)
+      .mockReset()
+      .mockResolvedValueOnce({
+        status: 200,
+        text: '',
+        json: { content: [{ type: 'text', text: 'claude ok' }] },
+        headers: {},
+        arrayBuffer: new ArrayBuffer(0),
+      });
     vi.mocked(requestUrl).mockResolvedValueOnce({
       status: 200,
-      text: completedChatGPTResponse([
-        { type: 'message', content: [{ type: 'output_text', text: 'gpt ok' }] },
-      ]),
-      json: {},
+      text: '',
+      json: { choices: [{ message: { content: 'gpt ok' } }] },
       headers: {},
       arrayBuffer: new ArrayBuffer(0),
     });
@@ -266,12 +268,12 @@ describe('채팅 provider 실행 연결', () => {
     });
 
     expect(await gpt.provider.chat([{ role: 'user', content: 'hello' }])).toBe('gpt ok');
-    const responsesRequest = vi.mocked(requestUrl).mock.calls[1]?.[0];
-    if (!responsesRequest || typeof responsesRequest === 'string') {
+    const chatRequest = vi.mocked(requestUrl).mock.calls[1]?.[0];
+    if (!chatRequest || typeof chatRequest === 'string') {
       throw new Error('요청이 없습니다');
     }
-    expect(responsesRequest.url).toBe('https://api.commandcode.ai/provider/v1/responses');
-    expect(responsesRequest.headers).toMatchObject({ Authorization: 'Bearer user_test' });
+    expect(chatRequest.url).toBe('https://api.commandcode.ai/provider/v1/chat/completions');
+    expect(chatRequest.headers).toMatchObject({ Authorization: 'Bearer user_test' });
   });
 
   it('저장된 provider와 model을 canonical ref로 다시 조립한다', () => {

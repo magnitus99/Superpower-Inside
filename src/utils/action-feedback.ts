@@ -14,6 +14,8 @@ export interface ActionFeedbackResult {
 interface ButtonElementLike {
   disabled?: boolean;
   textContent?: string | null;
+  dataset?: Record<string, string | undefined>;
+  querySelector?<T = Element>(selector: string): T | null;
   addClass?(cls: string): void;
   removeClass?(cls: string): void;
   setText?(text: string): void;
@@ -21,9 +23,11 @@ interface ButtonElementLike {
 
 interface ButtonComponentLike {
   buttonEl?: ButtonElementLike;
-  setDisabled(disabled: boolean): unknown;
   setButtonText?(text: string): unknown;
+  setDisabled(disabled: boolean): unknown;
 }
+
+const BUTTON_LABEL_SELECTOR = '.superpower-inside-button-label';
 
 export type ActionFeedbackButton = ButtonElementLike | ButtonComponentLike;
 
@@ -46,7 +50,9 @@ function getButtonElement(button: ActionFeedbackButton): ButtonElementLike {
 }
 
 function getButtonText(button: ActionFeedbackButton): string {
-  return getButtonElement(button).textContent ?? '';
+  const element = getButtonElement(button);
+  const label = element.querySelector?.<ButtonElementLike>(BUTTON_LABEL_SELECTOR) ?? null;
+  return label?.textContent ?? element.textContent ?? '';
 }
 
 function getButtonDisabled(button: ActionFeedbackButton): boolean {
@@ -62,6 +68,12 @@ function setButtonDisabled(button: ActionFeedbackButton, disabled: boolean): voi
 }
 
 function setButtonText(button: ActionFeedbackButton, text: string): void {
+  const label = getButtonElement(button).querySelector?.<ButtonElementLike>(BUTTON_LABEL_SELECTOR);
+  if (label) {
+    if (label.setText) label.setText(text);
+    else label.textContent = text;
+    return;
+  }
   if (isButtonComponent(button) && button.setButtonText) {
     button.setButtonText(text);
     return;
@@ -121,7 +133,6 @@ function toActionError(error: unknown): ActionFeedbackResult {
     detail: error instanceof Error ? error.message : String(error),
   };
 }
-
 
 export async function runActionWithFeedback(
   options: RunActionWithFeedbackOptions,

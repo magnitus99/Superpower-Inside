@@ -17,9 +17,12 @@ import {
 } from './provider-capabilities';
 import {
   LLMProviderHttpError,
+  ResponsesStreamError,
+  responsesStreamErrorFromEvent,
   type ChatMessage,
   type ChatOptions,
   type LLMProvider,
+  type ResponsesStreamEvent,
   type StreamChunk,
   type ToolDefinition,
 } from './providers';
@@ -106,7 +109,8 @@ async function authenticatedRequest(
     return response;
   }
   throw new Error(t('chatGPTOAuthRequired'));
-}export async function fetchChatGPTModelDetails(profileId: string): Promise<ProviderModelInfo[]> {
+}
+export async function fetchChatGPTModelDetails(profileId: string): Promise<ProviderModelInfo[]> {
   const response = await authenticatedRequest(profileId, 'models');
   const models = planProviderModelDetailsRust('openAIChatGPT', response.json);
   if (!models?.length) throw new Error(t('chatGPTResponseInvalid'));
@@ -153,11 +157,17 @@ export class ChatGPTProvider implements LLMProvider {
       tools,
       options,
       (data) => {
-        const chunk = planChatGPTRust<StreamChunk & { error?: boolean }>({
+        const chunk = planChatGPTRust<ResponsesStreamEvent>({
           operation: 'stream-event',
           data,
         });
-        if (!chunk || chunk.error) throw new Error(t('chatGPTResponseInvalid'));
+        if (!chunk) {
+          throw new ResponsesStreamError(
+            'Responses stream returned an invalid event',
+            'invalid-event',
+          );
+        }
+        if (chunk.error) throw responsesStreamErrorFromEvent(chunk);
         if (chunk.content || chunk.reasoning) {
           content += chunk.content;
           reasoning += chunk.reasoning ?? '';

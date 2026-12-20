@@ -1,3 +1,5 @@
+import type { IndexingEtaConfidence, IndexingEtaReason } from './indexing-eta';
+
 export type SearchIndexingActivity = 'preparing' | 'indexing' | 'failed';
 
 export type SearchIndexingFailureStage = 'preparing' | 'indexing';
@@ -13,4 +15,9 @@ export interface SearchIndexingProgressSummary {
   searchAvailable: boolean;
   error: string | null;
   failureStage: SearchIndexingFailureStage | null;
+  elapsedMs?: number | null;
+  etaRemainingMs?: number | null;
+  etaConfidence?: IndexingEtaConfidence | null;
+  etaReason?: IndexingEtaReason | null;
+  filesPerSecond?: number | null;
 }

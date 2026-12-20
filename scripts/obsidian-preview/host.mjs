@@ -456,51 +456,149 @@ class Unsupported {
 export class App extends Unsupported {}
 export class Plugin extends Component {}
 export class PluginSettingTab {
-  constructor(app) { this.app = app; this.containerEl = document.createElement('div'); }
+  constructor(app) {
+    this.app = app;
+    this.containerEl = document.createElement('div');
+  }
   hide() {}
 }
 export class TextComponent {
-  constructor(container) { this.inputEl = container.createEl('input', { type: 'text' }); }
-  setValue(value) { this.inputEl.value = value; return this; }
-  getValue() { return this.inputEl.value; }
-  setPlaceholder(value) { this.inputEl.placeholder = value; return this; }
-  setDisabled(value) { this.inputEl.disabled = value; return this; }
-  onChange(callback) { this.inputEl.addEventListener('input', () => callback(this.inputEl.value)); return this; }
+  constructor(container) {
+    this.inputEl = container.createEl('input', { type: 'text' });
+  }
+  setValue(value) {
+    this.inputEl.value = value;
+    return this;
+  }
+  getValue() {
+    return this.inputEl.value;
+  }
+  setPlaceholder(value) {
+    this.inputEl.placeholder = value;
+    return this;
+  }
+  setDisabled(value) {
+    this.inputEl.disabled = value;
+    return this;
+  }
+  onChange(callback) {
+    this.inputEl.addEventListener('input', () => callback(this.inputEl.value));
+    return this;
+  }
 }
 export class TextAreaComponent {
-  constructor(container) { this.inputEl = container.createEl('textarea'); }
-  setValue(value) { this.inputEl.value = value; return this; }
-  getValue() { return this.inputEl.value; }
-  setPlaceholder(value) { this.inputEl.placeholder = value; return this; }
-  setDisabled(value) { this.inputEl.disabled = value; return this; }
-  onChange(callback) { this.inputEl.addEventListener('input', () => callback(this.inputEl.value)); return this; }
+  constructor(container) {
+    this.inputEl = container.createEl('textarea');
+  }
+  setValue(value) {
+    this.inputEl.value = value;
+    return this;
+  }
+  getValue() {
+    return this.inputEl.value;
+  }
+  setPlaceholder(value) {
+    this.inputEl.placeholder = value;
+    return this;
+  }
+  setDisabled(value) {
+    this.inputEl.disabled = value;
+    return this;
+  }
+  onChange(callback) {
+    this.inputEl.addEventListener('input', () => callback(this.inputEl.value));
+    return this;
+  }
 }
 export class ButtonComponent {
-  constructor(container) { this.buttonEl = container.createEl('button', { attr: { type: 'button' } }); }
-  setButtonText(value) { this.buttonEl.setText(value); return this; }
-  setTooltip(value) { this.buttonEl.title = value; return this; }
-  setDisabled(value) { this.buttonEl.disabled = value; return this; }
-  setCta() { this.buttonEl.addClass('mod-cta'); return this; }
-  setWarning() { this.buttonEl.addClass('mod-warning'); return this; }
-  setIcon(value) { setIcon(this.buttonEl, value); return this; }
-  onClick(callback) { this.buttonEl.addEventListener('click', callback); return this; }
+  constructor(container) {
+    this.buttonEl = container.createEl('button', { attr: { type: 'button' } });
+  }
+  setButtonText(value) {
+    this.buttonEl.setText(value);
+    return this;
+  }
+  setTooltip(value) {
+    this.buttonEl.title = value;
+    return this;
+  }
+  setDisabled(value) {
+    this.buttonEl.disabled = value;
+    return this;
+  }
+  setCta() {
+    this.buttonEl.addClass('mod-cta');
+    return this;
+  }
+  setWarning() {
+    this.buttonEl.addClass('mod-warning');
+    return this;
+  }
+  setIcon(value) {
+    setIcon(this.buttonEl, value);
+    return this;
+  }
+  onClick(callback) {
+    this.buttonEl.addEventListener('click', callback);
+    return this;
+  }
 }
 export class ExtraButtonComponent extends ButtonComponent {
-  constructor(container) { super(container); this.extraSettingsEl = this.buttonEl; this.buttonEl.addClass('clickable-icon'); }
+  constructor(container) {
+    super(container);
+    this.extraSettingsEl = this.buttonEl;
+    this.buttonEl.addClass('clickable-icon');
+  }
 }
 export class DropdownComponent {
-  constructor(container) { this.selectEl = container.createEl('select', { cls: 'dropdown' }); }
-  addOption(value, label) { this.selectEl.createEl('option', { value, text: label }); return this; }
-  addOptions(values) { for (const [value, label] of Object.entries(values)) this.addOption(value, label); return this; }
-  setValue(value) { this.selectEl.value = value; return this; }
-  getValue() { return this.selectEl.value; }
-  setDisabled(value) { this.selectEl.disabled = value; return this; }
-  onChange(callback) { this.selectEl.addEventListener('change', () => callback(this.selectEl.value)); return this; }
+  constructor(container) {
+    this.selectEl = container.createEl('select', { cls: 'dropdown' });
+  }
+  addOption(value, label) {
+    this.selectEl.createEl('option', { value, text: label });
+    return this;
+  }
+  addOptions(values) {
+    for (const [value, label] of Object.entries(values)) this.addOption(value, label);
+    return this;
+  }
+  setValue(value) {
+    this.selectEl.value = value;
+    return this;
+  }
+  getValue() {
+    return this.selectEl.value;
+  }
+  setDisabled(value) {
+    this.selectEl.disabled = value;
+    return this;
+  }
+  onChange(callback) {
+    this.selectEl.addEventListener('change', () => callback(this.selectEl.value));
+    return this;
+  }
 }
 export class ToggleComponent {
-  constructor(container) { this.toggleEl = container.createDiv({ cls: 'checkbox-container', attr: { role: 'switch', tabindex: '0' } }); this.value = false; }
-  setValue(value) { this.value = value; this.toggleEl.toggleClass('is-enabled', value); this.toggleEl.setAttribute('aria-checked', String(value)); return this; }
-  onChange(callback) { this.toggleEl.addEventListener('click', () => { this.setValue(!this.value); callback(this.value); }); return this; }
+  constructor(container) {
+    this.toggleEl = container.createDiv({
+      cls: 'checkbox-container',
+      attr: { role: 'switch', tabindex: '0' },
+    });
+    this.value = false;
+  }
+  setValue(value) {
+    this.value = value;
+    this.toggleEl.toggleClass('is-enabled', value);
+    this.toggleEl.setAttribute('aria-checked', String(value));
+    return this;
+  }
+  onChange(callback) {
+    this.toggleEl.addEventListener('click', () => {
+      this.setValue(!this.value);
+      callback(this.value);
+    });
+    return this;
+  }
 }
 export class Setting {
   constructor(container) {
@@ -510,16 +608,46 @@ export class Setting {
     this.descEl = this.infoEl.createDiv({ cls: 'setting-item-description' });
     this.controlEl = this.settingEl.createDiv({ cls: 'setting-item-control' });
   }
-  setName(value) { this.nameEl.setText(value); return this; }
-  setDesc(value) { this.descEl.replaceChildren(typeof value === 'string' ? document.createTextNode(value) : value); return this; }
-  setHeading() { this.settingEl.addClass('setting-item-heading'); return this; }
-  setClass(value) { this.settingEl.addClass(value); return this; }
-  addText(callback) { callback(new TextComponent(this.controlEl)); return this; }
-  addTextArea(callback) { callback(new TextAreaComponent(this.controlEl)); return this; }
-  addDropdown(callback) { callback(new DropdownComponent(this.controlEl)); return this; }
-  addToggle(callback) { callback(new ToggleComponent(this.controlEl)); return this; }
-  addButton(callback) { callback(new ButtonComponent(this.controlEl)); return this; }
-  addExtraButton(callback) { callback(new ExtraButtonComponent(this.controlEl)); return this; }
+  setName(value) {
+    this.nameEl.setText(value);
+    return this;
+  }
+  setDesc(value) {
+    this.descEl.replaceChildren(typeof value === 'string' ? document.createTextNode(value) : value);
+    return this;
+  }
+  setHeading() {
+    this.settingEl.addClass('setting-item-heading');
+    return this;
+  }
+  setClass(value) {
+    this.settingEl.addClass(value);
+    return this;
+  }
+  addText(callback) {
+    callback(new TextComponent(this.controlEl));
+    return this;
+  }
+  addTextArea(callback) {
+    callback(new TextAreaComponent(this.controlEl));
+    return this;
+  }
+  addDropdown(callback) {
+    callback(new DropdownComponent(this.controlEl));
+    return this;
+  }
+  addToggle(callback) {
+    callback(new ToggleComponent(this.controlEl));
+    return this;
+  }
+  addButton(callback) {
+    callback(new ButtonComponent(this.controlEl));
+    return this;
+  }
+  addExtraButton(callback) {
+    callback(new ExtraButtonComponent(this.controlEl));
+    return this;
+  }
 }
 export class SettingGroup extends Unsupported {}
 export class SecretComponent extends Unsupported {}
@@ -532,11 +660,35 @@ export function prepareFuzzySearch() {
 export function sanitizeHTMLToDom() {
   throw Error('검수 호스트에서 HTML 변환은 지원하지 않습니다.');
 }
-export function parseYaml() {
-  throw Error('검수 호스트에서 YAML 파싱은 지원하지 않습니다.');
+export function parseYaml(source) {
+  if (typeof source !== 'string') return null;
+  const result = {};
+  for (const raw of source.split(/\r?\n/u)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const colon = line.indexOf(':');
+    if (colon < 0) continue;
+    const key = line.slice(0, colon).trim();
+    if (!key) continue;
+    const rawValue = line.slice(colon + 1).trim();
+    if (rawValue === 'true') result[key] = true;
+    else if (rawValue === 'false') result[key] = false;
+    else if (rawValue === 'null' || rawValue === '~' || rawValue === '') result[key] = null;
+    else if (/^["'].*["']$/u.test(rawValue)) result[key] = rawValue.slice(1, -1);
+    else if (/^-?\d+(?:\.\d+)?$/u.test(rawValue)) result[key] = Number(rawValue);
+    else if (rawValue.startsWith('[') && rawValue.endsWith(']')) {
+      result[key] = rawValue
+        .slice(1, -1)
+        .split(',')
+        .map((value) => value.trim())
+        .filter(Boolean);
+    } else result[key] = rawValue;
+  }
+  return result;
 }
-export function getFrontMatterInfo() {
-  throw Error('검수 호스트에서 frontmatter 파싱은 지원하지 않습니다.');
+export function getFrontMatterInfo(content) {
+  const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)(?:\r?\n|$)/u.exec(String(content));
+  return { exists: match !== null, frontmatter: match?.[1] ?? '' };
 }
 export function getAllTags() {
   return [];

@@ -105,7 +105,8 @@ describe('runActionWithFeedback', () => {
     const result = await runActionWithFeedback({
       button,
       refreshBus: {
-        emit: (domain, payload) => emitted.push({ domain, status: payload.status, detail: payload.detail }),
+        emit: (domain, payload) =>
+          emitted.push({ domain, status: payload.status, detail: payload.detail }),
       },
       refreshDomains: ['rag'],
       action: () => {
@@ -128,6 +129,42 @@ describe('runActionWithFeedback', () => {
 
     expect(button.disabled).toBe(true);
     expect(button.textContent).toBe('실행');
+  });
+
+  it('관찰 가능한 라벨 스팬이 있으면 텍스트만 바꾸고 아이콘 자식을 보존한다', async () => {
+    const iconNode = { tagName: 'svg' };
+    const label = {
+      textContent: '실행',
+      setText(next: string) {
+        label.textContent = next;
+      },
+    };
+    const button = {
+      disabled: false,
+      textContent: '실행',
+      iconNode,
+      querySelector(selector: string) {
+        return selector === '.superpower-inside-button-label' ? label : null;
+      },
+      addClass() {},
+      removeClass() {},
+      setText(next: string) {
+        button.textContent = next;
+      },
+    };
+
+    await runActionWithFeedback({
+      button: button as never,
+      loadingText: '처리 중',
+      action: () => {
+        expect(label.textContent).toBe('처리 중');
+        expect(button.iconNode).toBe(iconNode);
+        return { status: 'success', notice: false };
+      },
+    });
+
+    expect(button.iconNode).toBe(iconNode);
+    expect(label.textContent).toBe('실행');
   });
 
   it('Obsidian ButtonComponent 형태도 비활성화와 텍스트 복구를 지원한다', async () => {

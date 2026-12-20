@@ -1,9 +1,9 @@
 import type { App, Vault } from 'obsidian';
-import { setIcon } from 'obsidian';
 import { formatNumber, t } from '../i18n';
 import { isDomInstance } from '../utils/dom';
 import type { RefreshBus } from '../utils/refresh-bus';
 import { runActionWithFeedback } from '../utils/action-feedback';
+import { applyIconButtonContent, setIconButtonLabel } from '../utils/icon-button';
 import { deleteChat, listChatMetasAsync, renameChat } from './persistence';
 import type { ChatSessionMeta } from './types';
 import { getPromptModalTabTarget } from './prompt-library-modal-state';
@@ -82,7 +82,7 @@ export function openSessionHistoryModal(
     cls: 'superpower-inside-session-close-btn',
     attr: { type: 'button', 'aria-label': t('closeLabel') },
   });
-  setIcon(closeBtn, 'x');
+  applyIconButtonContent(closeBtn, 'x');
 
   // 검색 입력
   const searchContainer = modal.createDiv({ cls: 'superpower-inside-session-search-container' });
@@ -258,8 +258,8 @@ export function openSessionHistoryModal(
         const deleteBtn = actionsEl.createEl('button', {
           attr: { type: 'button', 'aria-label': t('chatDeleteSession') },
         });
-        setIcon(renameBtn, 'pencil');
-        setIcon(deleteBtn, 'trash-2');
+        applyIconButtonContent(renameBtn, 'pencil');
+        applyIconButtonContent(deleteBtn, 'trash-2');
 
         openBtn.addEventListener('click', () => {
           close();
@@ -275,7 +275,7 @@ export function openSessionHistoryModal(
           if (deleteConfirmPath !== meta.filePath) {
             deleteConfirmPath = meta.filePath;
             deleteBtn.addClass('is-confirming');
-            deleteBtn.setText(t('chatDeleteConfirm'));
+            setIconButtonLabel(deleteBtn, t('chatDeleteConfirm'));
             return;
           }
 

@@ -1,5 +1,6 @@
 import { t } from '../i18n';
 import { formatLogError } from '../utils/logger';
+import type { IndexingEtaReason } from './indexing-eta';
 import type {
   SearchIndexingFailureStage,
   SearchIndexingProgressSummary,
@@ -13,11 +14,47 @@ export interface SearchIndexingProgressDisplay {
 }
 
 const numberFormat = new Intl.NumberFormat('en-US');
+const rateFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 
 function count(value: number | null | undefined, fallback = t('searchSharedUnknown')): string {
   return value !== null && value !== undefined && Number.isFinite(value) && value >= 0
     ? numberFormat.format(value)
     : fallback;
+}
+
+function formatDuration(ms: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) {
+    return minutes > 0
+      ? t('searchSharedDurationHoursMinutes', {
+          hours: numberFormat.format(hours),
+          minutes: numberFormat.format(minutes),
+        })
+      : t('searchSharedDurationHours', { hours: numberFormat.format(hours) });
+  }
+  if (minutes > 0) {
+    return seconds > 0
+      ? t('searchSharedDurationMinutesSeconds', {
+          minutes: numberFormat.format(minutes),
+          seconds: numberFormat.format(seconds),
+        })
+      : t('searchSharedDurationMinutes', { minutes: numberFormat.format(minutes) });
+  }
+  return t('searchSharedDurationSeconds', { seconds: numberFormat.format(seconds) });
+}
+
+const etaReasonKeys = {
+  'unknown-total': 'searchSharedEtaReasonUnknownTotal',
+  collecting: 'searchSharedEtaReasonCollecting',
+  'no-recent-progress': 'searchSharedEtaReasonNoProgress',
+  complete: 'searchSharedEtaBasisComplete',
+} as const satisfies Record<IndexingEtaReason, Parameters<typeof t>[0]>;
+
+function finiteNonNegative(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
 const failureStages = {
@@ -67,6 +104,46 @@ export function getSearchIndexingProgressDisplay(
   const remaining = summary.totalFilesKnown
     ? Math.max(0, summary.totalFiles - summary.completedFiles - summary.failedFiles)
     : null;
+  const elapsedMs = finiteNonNegative(summary.elapsedMs);
+  const etaRemainingMs = finiteNonNegative(summary.etaRemainingMs);
+  const filesPerSecond = finiteNonNegative(summary.filesPerSecond);
+  const etaReason = summary.etaReason ?? (summary.totalFilesKnown ? 'collecting' : 'unknown-total');
+  const etaConfidence = summary.etaConfidence ?? null;
+  let etaValue: string;
+  let etaBasis: string;
+  if (failed) {
+    etaValue = t('searchSharedEtaUnavailable');
+    etaBasis = t('searchSharedEtaUnavailable');
+  } else if (etaReason === 'complete') {
+    etaValue = formatDuration(0);
+    etaBasis = t('searchSharedEtaBasisComplete');
+  } else if (etaRemainingMs !== null) {
+    const duration = formatDuration(etaRemainingMs);
+    etaValue =
+      etaConfidence === 'initial'
+        ? t('searchSharedEtaInitialValue', { duration })
+        : t('searchSharedEtaValue', { duration });
+    etaBasis =
+      etaConfidence === 'initial'
+        ? t('searchSharedEtaBasisInitial')
+        : t('searchSharedEtaBasisRecent');
+  } else if (etaReason === 'unknown-total') {
+    etaValue = t('searchSharedUnknown');
+    etaBasis = t(etaReasonKeys[etaReason]);
+  } else if (etaReason === 'no-recent-progress') {
+    etaValue = t('searchSharedEtaUnavailable');
+    etaBasis = t(etaReasonKeys[etaReason]);
+  } else {
+    etaValue = t('searchSharedEtaCollecting');
+    etaBasis = t(etaReasonKeys.collecting);
+  }
+  const recentProgress = failed
+    ? t('searchSharedUnknown')
+    : filesPerSecond === null
+      ? t('searchSharedUnknown')
+      : filesPerSecond <= 0
+        ? t('searchSharedNoRecentProgress')
+        : t('searchSharedRateValue', { rate: rateFormat.format(filesPerSecond) });
   return {
     headline,
     detail,
@@ -87,6 +164,7 @@ export function getSearchIndexingProgressDisplay(
           ]
         : []),
       { key: 'documents', label: t('searchSharedDocumentsLabel'), value: completed },
+      { key: 'eta', label: t('searchSharedEtaLabel'), value: etaValue },
       {
         key: 'failed',
         label: t('searchSharedFailedLabel'),
@@ -96,6 +174,21 @@ export function getSearchIndexingProgressDisplay(
         key: 'remaining',
         label: t('searchSharedRemainingLabel'),
         value: remaining === null ? t('searchSharedUnknown') : count(remaining),
+      },
+      {
+        key: 'elapsed',
+        label: t('searchSharedElapsedLabel'),
+        value: elapsedMs === null ? t('searchSharedUnknown') : formatDuration(elapsedMs),
+      },
+      {
+        key: 'recentProgress',
+        label: t('searchSharedRecentProgressLabel'),
+        value: recentProgress,
+      },
+      {
+        key: 'etaBasis',
+        label: t('searchSharedEtaBasisLabel'),
+        value: etaBasis,
       },
     ],
   };
@@ -108,8 +201,8 @@ function updateText(element: HTMLElement | null, text: string): void {
   if (element && element.textContent !== text) element.setText(text);
 }
 
-const visibleRowKeys = ['failureReason', 'failureStage', 'documents'] as const;
-const detailRowKeys = ['failed', 'remaining'] as const;
+const visibleRowKeys = ['failureReason', 'failureStage', 'documents', 'eta'] as const;
+const detailRowKeys = ['failed', 'remaining', 'elapsed', 'recentProgress', 'etaBasis'] as const;
 
 /** 고정 DOM을 재사용해 숫자·상태 갱신 동안 펼침과 키보드 포커스를 보존합니다. */
 export function renderSearchIndexingProgress(

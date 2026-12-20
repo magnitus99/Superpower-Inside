@@ -1179,6 +1179,22 @@ export interface RustExcludePathFileInput {
   path: string;
   sizeBytes: number;
   mtimeMs: number;
+}
+
+export interface RustExcludeExtensionMatch {
+  path: string;
+  sizeBytes: number;
+  mtimeMs: number;
+}
+
+export interface RustExcludeExtensionMetadata {
+  entry: string;
+  extension: string;
+  displayExtension: string;
+  matchCount: number;
+  totalSizeBytes: number;
+  latestMtimeMs: number | null;
+  matches: RustExcludeExtensionMatch[];
 }export interface RustMentionCandidate {
   raw: string;
   name: string;
@@ -4799,6 +4815,28 @@ export function planExcludePathMetadataRust(
   }
 }
 
+export function planExcludeExtensionMetadataRust(
+  extension: string,
+  excludePaths: readonly string[],
+  files: readonly RustExcludePathFileInput[],
+): RustExcludeExtensionMetadata | null {
+  if (!isStringValue(extension) || !excludePaths.every(isStringValue)) return null;
+  if (!files.every(isValidExcludePathFileInput)) return null;
+  if (!ensureRustCore()) return null;
+
+  try {
+    // 생성된 glue가 새 export를 노출하면 같은 시그니처로 자동 활성화됩니다.
+    const run = resolveRustStringExport('plan_exclude_extension_metadata_json');
+    if (!run) return null;
+    const raw = run(JSON.stringify({ extension, excludePaths, files }));
+    if (raw.length === 0) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return isRustExcludeExtensionMetadata(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export function normalizeExcludeExtensionRust(extension: string): string | null {
   if (!isStringValue(extension)) return null;
   if (!ensureRustCore()) return null;
@@ -5368,6 +5406,35 @@ function isRustExcludePathMetadataPlan(value: unknown): value is RustExcludePath
 
 
 
+
+function isRustExcludeExtensionMatch(value: unknown): value is RustExcludeExtensionMatch {
+  if (!value || typeof value !== 'object') return false;
+  const match = value as Partial<RustExcludeExtensionMatch>;
+  return (
+    isStringValue(match.path) &&
+    Number.isFinite(match.sizeBytes) &&
+    Number.isFinite(match.mtimeMs)
+  );
+}
+
+function isRustExcludeExtensionMetadata(value: unknown): value is RustExcludeExtensionMetadata {
+  if (!value || typeof value !== 'object') return false;
+  const plan = value as Partial<RustExcludeExtensionMetadata>;
+  return (
+    isStringValue(plan.entry) &&
+    isStringValue(plan.extension) &&
+    isStringValue(plan.displayExtension) &&
+    typeof plan.matchCount === 'number' &&
+    Number.isSafeInteger(plan.matchCount) &&
+    plan.matchCount >= 0 &&
+    Number.isFinite(plan.totalSizeBytes) &&
+    (plan.latestMtimeMs === null || Number.isFinite(plan.latestMtimeMs)) &&
+    Array.isArray(plan.matches) &&
+    plan.matches.length <= 3 &&
+    plan.matches.every(isRustExcludeExtensionMatch) &&
+    plan.matchCount >= plan.matches.length
+  );
+}
 
 function isIndexedDbStorageLayout(value: unknown): value is RustIndexedDbStorageLayout {
   if (!value || typeof value !== 'object') return false;

@@ -6,9 +6,15 @@ import {
   formatExcludeByteSize,
   formatExcludeDate,
   planExcludePopoverLayout,
+  renderExcludeExtensionPopoverContent,
+  renderExcludeFilePathPopoverContent,
   splitExcludePathSegments,
 } from './settings-exclude-popover';
-import type { ExcludePathMetadata } from './utils/vault';
+import type {
+  ExcludeExtensionMetadata,
+  ExcludeFilePathMetadata,
+  ExcludePathMetadata,
+} from './utils/vault';
 
 interface TestElementOptions {
   cls?: string;
@@ -277,9 +283,15 @@ function createFixture(metadata: ExcludePathMetadata = createMetadata()) {
   bounds.rect = { left: 100, top: 0, right: 520, bottom: 900, width: 420, height: 900 };
   const rowEl = new TestHTMLElement('div');
   rowEl.addClass('superpower-inside-exclude-item');
-  const valueEl = rowEl.createDiv({ cls: 'superpower-inside-exclude-value', text: 'Research/Archive' });
+  const valueEl = rowEl.createDiv({
+    cls: 'superpower-inside-exclude-value',
+    text: 'Research/Archive',
+  });
   const removeButtonEl = rowEl.createEl('button', { cls: 'superpower-inside-exclude-remove-btn' });
-  const getMetadata = vi.fn((value: string): ExcludePathMetadata => ({ ...metadata, entry: value }));
+  const getMetadata = vi.fn((value: string): ExcludePathMetadata => ({
+    ...metadata,
+    entry: value,
+  }));
   const controller = new ExcludePathPopoverController({
     doc: doc as unknown as Document,
     container: container as unknown as HTMLElement,
@@ -297,7 +309,17 @@ function createFixture(metadata: ExcludePathMetadata = createMetadata()) {
     if (!popover) throw new Error('팝오버가 생성되지 않았습니다.');
     return popover;
   };
-  return { controller, doc, container, bounds, rowEl, valueEl, removeButtonEl, getMetadata, getPopover };
+  return {
+    controller,
+    doc,
+    container,
+    bounds,
+    rowEl,
+    valueEl,
+    removeButtonEl,
+    getMetadata,
+    getPopover,
+  };
 }
 
 describe('제외 경로 팝오버 포맷', () => {
@@ -596,8 +618,93 @@ describe('제외 경로 팝오버 내용', () => {
 
     expect(status?.hasClass('is-warning')).toBe(true);
     expect(status?.querySelector('.superpower-inside-exclude-popover-tone')?.textContent).toBe('◇');
-    expect(status?.querySelector('.superpower-inside-exclude-popover-status-text')?.textContent).toBe(
-      t('excludePopoverMissing'),
+    expect(
+      status?.querySelector('.superpower-inside-exclude-popover-status-text')?.textContent,
+    ).toBe(t('excludePopoverMissing'));
+  });
+});
+
+describe('확장자·개별 문서 팝오버 내용', () => {
+  it('확장자 메타데이터는 표본 3개와 나머지 개수·집계·추천 사유를 표시한다', () => {
+    const root = new TestHTMLElement('div');
+    const metadata: ExcludeExtensionMetadata = {
+      entry: 'png',
+      extension: 'png',
+      displayExtension: '*.png',
+      matchCount: 5,
+      totalSizeBytes: 2048,
+      latestMtimeMs: Date.UTC(2026, 0, 15, 12),
+      matches: [1, 2, 3, 4].map((index) => ({
+        path: `Assets/sample-${index}.png`,
+        sizeBytes: 512,
+        mtimeMs: Date.UTC(2026, 0, index),
+      })),
+    };
+    renderExcludeExtensionPopoverContent(root as unknown as HTMLElement, metadata, {
+      note: `${t('excludePopoverReasonLabel')}: synthetic reason`,
+    });
+    expect(root.querySelector('.superpower-inside-exclude-popover-title')?.textContent).toBe(
+      '*.png',
+    );
+    expect(root.querySelector('.superpower-inside-exclude-popover-kind')?.textContent).toBe(
+      t('excludePopoverKindExtension'),
+    );
+    expect(root.querySelector('.superpower-inside-exclude-popover-status-text')?.textContent).toBe(
+      t('excludePopoverExtensionStatus', { count: 5 }),
+    );
+    expect(root.querySelectorAll('.superpower-inside-exclude-popover-match')).toHaveLength(3);
+    expect(root.querySelector('.superpower-inside-exclude-popover-more')?.textContent).toBe(
+      t('excludePopoverFilesMore', { count: 2 }),
+    );
+    expect(root.querySelector('.superpower-inside-exclude-popover-note')?.textContent).toBe(
+      `${t('excludePopoverReasonLabel')}: synthetic reason`,
+    );
+  });
+
+  it('확장자에 일치 파일이 없으면 경고 톤과 빈 통계를 표시한다', () => {
+    const root = new TestHTMLElement('div');
+    renderExcludeExtensionPopoverContent(root as unknown as HTMLElement, {
+      entry: 'bin',
+      extension: 'bin',
+      displayExtension: '*.bin',
+      matchCount: 0,
+      totalSizeBytes: 0,
+      latestMtimeMs: null,
+      matches: [],
+    });
+    expect(
+      root.querySelector('.superpower-inside-exclude-popover-status')?.hasClass('is-warning'),
+    ).toBe(true);
+    expect(root.querySelector('.superpower-inside-exclude-popover-status-text')?.textContent).toBe(
+      t('excludePopoverNoMatches'),
+    );
+  });
+
+  it('개별 문서 메타데이터는 경로 브레드크럼·크기·수정일과 존재 상태를 표시한다', () => {
+    const root = new TestHTMLElement('div');
+    const metadata: ExcludeFilePathMetadata = {
+      entry: 'Notes/Secret.md',
+      displayPath: 'Notes/Secret.md',
+      exists: true,
+      sizeBytes: 1536,
+      mtimeMs: Date.UTC(2026, 0, 15, 12),
+      extension: 'md',
+    };
+    renderExcludeFilePathPopoverContent(root as unknown as HTMLElement, metadata);
+    const crumbs = root.querySelector('.superpower-inside-exclude-popover-crumbs');
+    expect(crumbs?.children.map((item) => item.textContent)).toEqual([
+      t('excludePopoverRoot'),
+      'Notes',
+      'Secret.md',
+    ]);
+    expect(root.querySelector('.superpower-inside-exclude-popover-kind')?.textContent).toBe(
+      t('excludePopoverKindFile'),
+    );
+    expect(root.querySelector('.superpower-inside-exclude-popover-status-text')?.textContent).toBe(
+      t('excludePopoverFileStatus'),
+    );
+    expect(root.querySelector('.superpower-inside-exclude-popover-note')?.textContent).toBe(
+      t('excludePopoverFileNote'),
     );
   });
 });

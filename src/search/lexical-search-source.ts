@@ -22,10 +22,7 @@ import {
 import type { FileIndexRecord, PassageEntry } from '../core/corpus-types';
 import type { SuperpowerInsideSettings } from '../settings';
 import { appLogger } from '../utils/logger';
-import {
-  getSearchPreparedContentVerdict,
-  isSearchFileMetadataExcluded,
-} from '../utils/vault';
+import { getSearchPreparedContentVerdict, isSearchFileMetadataExcluded } from '../utils/vault';
 import type { IndexedEvidenceSourceSnapshot, IndexedSearchSource } from './engine-adapter';
 import { createVaultRevisionReader, createVaultSourceReader } from './vault-source-readers';
 import type { QueryExpansionMap, QueryExpansionScope } from '../agent/query-expansion';
@@ -87,7 +84,8 @@ export async function collectLexicalSearchSource(
     const file = app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return unavailable;
     const settings = liveSettings();
-    if (isSearchFileMetadataExcluded(app.vault, file, settings.rag, settings.chat)) return unavailable;
+    if (isSearchFileMetadataExcluded(app.vault, file, settings.rag, settings.chat))
+      return unavailable;
     const source = isFastTextFile(file)
       ? await readCurrentTextSource(app, file, path, signal)
       : await baseSourceReader(path, signal);
@@ -174,10 +172,7 @@ export async function collectLexicalSearchSource(
   const inventory: IndexedEvidenceInventory = {
     indexedCount: scopedPaths.length,
     unreviewedCount: 0,
-    notIndexedCount: Math.max(
-      0,
-      serviceStatus.failedDocuments + serviceStatus.deferredDocuments,
-    ),
+    notIndexedCount: Math.max(0, serviceStatus.failedDocuments + serviceStatus.deferredDocuments),
   };
   const corpus = createLexicalVaultCorpus(app, service, records, sourceReader);
   appLogger.debug('Lexical search source collected.', {
@@ -227,7 +222,7 @@ function buildQueryExpansionScope(
   let documentCount = 0;
   for (const path of scopedPaths) {
     const record = records.get(path);
-    if (!record || record.status === 'failed') continue;
+    if (!record || record.status === 'failed' || record.status === 'excluded') continue;
     documentCount += 1;
     if (!record.scripts) continue;
     for (const script of ['latin', 'hangul', 'han', 'other'] as const) {
@@ -271,10 +266,7 @@ function scopePaths(
       return extensions.has(path.slice(dot + 1).toLowerCase());
     });
   }
-  if (
-    (!filters.tags || filters.tags.length === 0) &&
-    filters.modifiedAfter === undefined
-  ) {
+  if ((!filters.tags || filters.tags.length === 0) && filters.modifiedAfter === undefined) {
     return filtered;
   }
   const files = filtered.flatMap((path) => {
@@ -303,7 +295,10 @@ function buildLexicalRequest(
   allowedPaths: readonly string[],
 ): Parameters<LexicalIndexService['search']>[0] | null {
   const facets = plan.facets.slice(0, 16).flatMap((facet) => {
-    const expandedTerms = [...(expansion?.[facet.id] ?? []), ...(facet.kind === 'question' ? [] : expansion?.question ?? [])];
+    const expandedTerms = [
+      ...(expansion?.[facet.id] ?? []),
+      ...(facet.kind === 'question' ? [] : (expansion?.question ?? [])),
+    ];
     const terms = buildFacetTerms(facet, expandedTerms);
     const phrases = extractQuotedPhrases(facet.query);
     if (terms.length === 0 && phrases.length === 0) return [];
@@ -414,7 +409,10 @@ function selectReviewPaths(
       for (const queryIndex of [...groups.keys()].sort((left, right) => left - right)) {
         const group = groups.get(queryIndex) ?? [];
         const cursor = cursors.get(queryIndex) ?? 0;
-        const limitPerGroup = Math.max(REVIEW_PATHS_PER_FACET, Math.floor(REVIEW_PATH_LIMIT / Math.max(1, groups.size)));
+        const limitPerGroup = Math.max(
+          REVIEW_PATHS_PER_FACET,
+          Math.floor(REVIEW_PATH_LIMIT / Math.max(1, groups.size)),
+        );
         if (cursor >= group.length || cursor >= limitPerGroup) continue;
         const candidate = group[cursor];
         cursors.set(queryIndex, cursor + 1);
@@ -523,7 +521,7 @@ function createLexicalVaultCorpus(
 
   const loadEntries = async (path: string): Promise<PassageEntry[]> => {
     const record = records.get(path);
-    if (!record || record.status === 'failed') return [];
+    if (!record || record.status === 'failed' || record.status === 'excluded') return [];
     const snapshot = await sourceReader(path);
     if (snapshot.text === null) return [];
     const contentHash = snapshot.contentHash ?? createContentHash(snapshot.text);
@@ -553,11 +551,16 @@ function createLexicalVaultCorpus(
   };
 
   return {
-    getIndexedFilePaths: () => Promise.resolve([...records.values()].filter((r) => r.status !== 'failed').map((r) => r.path)),
+    getIndexedFilePaths: () =>
+      Promise.resolve(
+        [...records.values()]
+          .filter((record) => record.status !== 'failed' && record.status !== 'excluded')
+          .map((record) => record.path),
+      ),
     getFileIndexRecords: () => {
       recordCache ??= Promise.resolve(
         [...records.values()]
-          .filter((record) => record.status !== 'failed')
+          .filter((record) => record.status !== 'failed' && record.status !== 'excluded')
           .map((record) => ({
             filePath: record.path,
             sourceMtime: record.mtime,

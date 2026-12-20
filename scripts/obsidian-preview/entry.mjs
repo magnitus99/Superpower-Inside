@@ -17,7 +17,10 @@ import {
 import { checkProduct } from './checks.mjs';
 import { createQuotaPreview } from './quota.mjs';
 import { createIndexingPreviewSummary, checkIndexingProgress } from './progress.mjs';
-import { formatSearchFailureSummary } from '../../src/core/indexing-progress-view';
+import {
+  formatSearchFailureSummary,
+  getSearchIndexingProgressDisplay,
+} from '../../src/core/indexing-progress-view';
 import { checkSettingsScreen, mountSettingsTab, prepareSettingsPlugin } from './settings.mjs';
 import { checkProviderPicker, mountProviderPicker } from './picker.mjs';
 
@@ -43,6 +46,23 @@ async function start() {
     ['', new TFolder()],
     ['Examples', new TFolder('Examples')],
   ]);
+  if (params.has('settingsScope')) {
+    const addPreviewFile = (path, content, extension, size) => {
+      const file = new TFile(path);
+      file.extension = extension;
+      file.basename = file.name.replace(/\.[^.]+$/u, '');
+      file.stat = { ctime: 1, mtime: 1, size };
+      files.set(path, { file, content });
+    };
+    addPreviewFile('Notes/note.md', '# Note\n\nAlpha body.\n', 'md', 24);
+    addPreviewFile(
+      'Notes/excluded.md',
+      '---\nsuperpower-inside-exclude: true\n---\nHidden note body.\n',
+      'md',
+      58,
+    );
+    addPreviewFile('Notes/photo.png', '', 'png', 123);
+  }
   const vault = Object.assign(new Events(), {
     configDir: '.obsidian',
     adapter: { exists: async (path) => files.has(path) || folders.has(path) },
@@ -62,6 +82,11 @@ async function start() {
       const entry = files.get(file.path);
       if (!entry) throw Error('합성 파일이 없습니다.');
       return entry.content;
+    },
+    readBinary: async (file) => {
+      const entry = files.get(file.path);
+      if (!entry) throw Error('합성 파일이 없습니다.');
+      return new TextEncoder().encode(entry.content);
     },
     read: async (file) => vault.cachedRead(file),
     create: async (path, content) => {
@@ -150,10 +175,7 @@ async function start() {
     ambiguous: params.has('other'),
   };
   if (state === 'search') {
-    for (const path of [
-      'Examples/Search-Topic.md',
-      'Examples/Search-Daily.md',
-    ]) {
+    for (const path of ['Examples/Search-Topic.md', 'Examples/Search-Daily.md']) {
       files.set(path, { file: new TFile(path), content: '' });
     }
   }
@@ -204,18 +226,20 @@ async function start() {
             lastErrorStage: null,
             lastCalculatedAt: Date.now(),
           },
-      indexing: progressSummary ?? (params.has('indexing')
-        ? {
-            activity: 'indexing',
-            completedFiles: 3,
-            totalFiles: 12,
-            totalFilesKnown: true,
-            failedFiles: 0,
-            searchAvailable: false,
-            error: null,
-            failureStage: null,
-          }
-        : null),
+      indexing:
+        progressSummary ??
+        (params.has('indexing')
+          ? {
+              activity: 'indexing',
+              completedFiles: 3,
+              totalFiles: 12,
+              totalFilesKnown: true,
+              failedFiles: 0,
+              searchAvailable: false,
+              error: null,
+              failureStage: null,
+            }
+          : null),
     }),
     getSearchPort: () => {
       if (searchScenario.unavailable) return null;
@@ -225,54 +249,55 @@ async function start() {
           throw Error(lang === 'en' ? 'synthetic engine failure' : '합성 엔진 실패');
         }
         const ko = lang === 'ko';
-        const evidence = searchScenario.empty || searchScenario.stale
-          ? []
-          : [
-              {
-                sourceId: 'search-1',
-                path: 'Examples/Search-Topic.md',
-                revision: 'rev-1',
-                startLine: 4,
-                endLine: 6,
-                quote: ko
-                  ? '주제별 정리는 관련된 생각을 모아 비교하는 기록입니다.'
-                  : 'Topic-based organization groups related notes for comparison.',
-                contextBefore: '',
-                contextAfter: '',
-                score: 4.2,
-                rank: 1,
-                signal: 'phrase',
-                phraseMatches: 1,
-                proximityScore: 0.7,
-                fieldScore: 1,
-                exactSignals: [],
-                negatedNearby: false,
-                duplicateOf: null,
-                highlights: [{ start: 0, end: ko ? 7 : 12 }],
-              },
-              {
-                sourceId: 'search-2',
-                path: 'Examples/Search-Daily.md',
-                revision: 'rev-1',
-                startLine: 12,
-                endLine: 12,
-                quote: ko
-                  ? '시간순 기록은 날짜별 변화를 남깁니다.'
-                  : 'Chronological notes keep changes next to their dates.',
-                contextBefore: '',
-                contextAfter: '',
-                score: 2.1,
-                rank: 2,
-                signal: 'lexical',
-                phraseMatches: 0,
-                proximityScore: 0.2,
-                fieldScore: 0.5,
-                exactSignals: [],
-                negatedNearby: false,
-                duplicateOf: null,
-                highlights: [{ start: 0, end: ko ? 6 : 13 }],
-              },
-            ];
+        const evidence =
+          searchScenario.empty || searchScenario.stale
+            ? []
+            : [
+                {
+                  sourceId: 'search-1',
+                  path: 'Examples/Search-Topic.md',
+                  revision: 'rev-1',
+                  startLine: 4,
+                  endLine: 6,
+                  quote: ko
+                    ? '주제별 정리는 관련된 생각을 모아 비교하는 기록입니다.'
+                    : 'Topic-based organization groups related notes for comparison.',
+                  contextBefore: '',
+                  contextAfter: '',
+                  score: 4.2,
+                  rank: 1,
+                  signal: 'phrase',
+                  phraseMatches: 1,
+                  proximityScore: 0.7,
+                  fieldScore: 1,
+                  exactSignals: [],
+                  negatedNearby: false,
+                  duplicateOf: null,
+                  highlights: [{ start: 0, end: ko ? 7 : 12 }],
+                },
+                {
+                  sourceId: 'search-2',
+                  path: 'Examples/Search-Daily.md',
+                  revision: 'rev-1',
+                  startLine: 12,
+                  endLine: 12,
+                  quote: ko
+                    ? '시간순 기록은 날짜별 변화를 남깁니다.'
+                    : 'Chronological notes keep changes next to their dates.',
+                  contextBefore: '',
+                  contextAfter: '',
+                  score: 2.1,
+                  rank: 2,
+                  signal: 'lexical',
+                  phraseMatches: 0,
+                  proximityScore: 0.2,
+                  fieldScore: 0.5,
+                  exactSignals: [],
+                  negatedNearby: false,
+                  duplicateOf: null,
+                  highlights: [{ start: 0, end: ko ? 6 : 13 }],
+                },
+              ];
         return {
           evidence,
           queryTokens: [
@@ -302,21 +327,17 @@ async function start() {
             notIndexedDocuments: 0,
           },
           staleDocuments: searchScenario.stale ? 1 : 0,
-          confidence: searchScenario.empty
-            ? 'low'
-            : searchScenario.ambiguous
-              ? 'medium'
-              : 'high',
-          alternativeInterpretations: searchScenario.ambiguous
-            ? ['Examples/Search-Daily.md']
-            : [],
+          confidence: searchScenario.empty ? 'low' : searchScenario.ambiguous ? 'medium' : 'high',
+          alternativeInterpretations: searchScenario.ambiguous ? ['Examples/Search-Daily.md'] : [],
         };
       };
     },
   };
 
   if (progressSummary) plugin.getSearchStatusSnapshot = () => searchHost.getSearchStatusSnapshot();
-  const quotaPreview = params.has('quota') ? await createQuotaPreview({ app, plugin, params }) : null;
+  const quotaPreview = params.has('quota')
+    ? await createQuotaPreview({ app, plugin, params })
+    : null;
   const view =
     state === 'search'
       ? new SearchView(new WorkspaceLeaf(app), searchHost)
@@ -347,7 +368,8 @@ async function start() {
     );
     view.addMessage('assistant', reference.markdown[lang], undefined, undefined, {
       status: state === 'running' ? 'streaming' : state === 'error' ? 'error' : 'complete',
-      turnStage: state === 'running' ? 'streaming-answer' : state === 'error' ? 'error' : 'complete',
+      turnStage:
+        state === 'running' ? 'streaming-answer' : state === 'error' ? 'error' : 'complete',
       errorKind: state === 'error' ? 'network' : undefined,
       errorMessage: state === 'error' ? '합성 네트워크 오류' : undefined,
       stopReason: state === 'cancelled' ? 'cancelled' : undefined,
@@ -402,24 +424,88 @@ async function start() {
   if (params.has('settingsIndex')) {
     const mode = params.get('settingsIndex');
     const scenarios = {
-      preparing: { state: 'loading', readiness: 'preparing', indexedDocuments: 0, totalCandidates: 0, failedDocuments: 0 },
-      ready: { state: 'ready', readiness: 'ready', indexedDocuments: 4000, totalCandidates: 4000, failedDocuments: 0 },
-      pending: { state: 'ready', readiness: 'ready', indexedDocuments: 3700, totalCandidates: 4000, failedDocuments: 0, deferredDocuments: 300 },
+      preparing: {
+        state: 'loading',
+        readiness: 'preparing',
+        indexedDocuments: 0,
+        totalCandidates: 0,
+        failedDocuments: 0,
+      },
+      ready: {
+        state: 'ready',
+        readiness: 'ready',
+        indexedDocuments: 4000,
+        totalCandidates: 4000,
+        failedDocuments: 0,
+      },
+      pending: {
+        state: 'ready',
+        readiness: 'ready',
+        indexedDocuments: 3700,
+        totalCandidates: 4000,
+        failedDocuments: 0,
+        deferredDocuments: 300,
+      },
       degraded: {
         state: 'failed',
         readiness: 'degraded',
         indexedDocuments: 3600,
         totalCandidates: 4000,
         failedDocuments: 100,
-        lastError: lang === 'en' ? 'SyntheticError: index build interrupted' : 'SyntheticError: 합성 색인 구축 실패',
+        lastError:
+          lang === 'en'
+            ? 'SyntheticError: index build interrupted'
+            : 'SyntheticError: 합성 색인 구축 실패',
         lastErrorStage: 'indexing',
       },
-      indexing: { state: 'building', readiness: 'preparing', indexedDocuments: 1500, totalCandidates: 4000, failedDocuments: 0 },
-      missing: { state: 'idle', readiness: 'preparing', indexedDocuments: 0, totalCandidates: 0, failedDocuments: 0, service: false },
-      'reindex-ready': { state: 'ready', readiness: 'ready', indexedDocuments: 4000, totalCandidates: 4000, failedDocuments: 0, action: 'ready' },
-      'reindex-indexing': { state: 'building', readiness: 'preparing', indexedDocuments: 1500, totalCandidates: 4000, failedDocuments: 0, action: 'indexing' },
-      'reindex-failure': { state: 'ready', readiness: 'ready', indexedDocuments: 4000, totalCandidates: 4000, failedDocuments: 0, action: 'failure' },
-      'reindex-missing': { state: 'idle', readiness: 'preparing', indexedDocuments: 0, totalCandidates: 0, failedDocuments: 0, service: false, action: 'missing' },
+      indexing: {
+        state: 'building',
+        readiness: 'preparing',
+        indexedDocuments: 1500,
+        totalCandidates: 4000,
+        failedDocuments: 0,
+      },
+      missing: {
+        state: 'idle',
+        readiness: 'preparing',
+        indexedDocuments: 0,
+        totalCandidates: 0,
+        failedDocuments: 0,
+        service: false,
+      },
+      'reindex-ready': {
+        state: 'ready',
+        readiness: 'ready',
+        indexedDocuments: 4000,
+        totalCandidates: 4000,
+        failedDocuments: 0,
+        action: 'ready',
+      },
+      'reindex-indexing': {
+        state: 'building',
+        readiness: 'preparing',
+        indexedDocuments: 1500,
+        totalCandidates: 4000,
+        failedDocuments: 0,
+        action: 'indexing',
+      },
+      'reindex-failure': {
+        state: 'ready',
+        readiness: 'ready',
+        indexedDocuments: 4000,
+        totalCandidates: 4000,
+        failedDocuments: 0,
+        action: 'failure',
+      },
+      'reindex-missing': {
+        state: 'idle',
+        readiness: 'preparing',
+        indexedDocuments: 0,
+        totalCandidates: 0,
+        failedDocuments: 0,
+        service: false,
+        action: 'missing',
+      },
     }[mode];
     if (!scenarios) throw Error('알 수 없는 합성 인덱스 상태');
     const status = {
@@ -460,9 +546,7 @@ async function start() {
       getLexicalIndexService: () => service,
       getRetrievalReadiness: () => scenarios.readiness,
       isSearchIndexing: () =>
-        status.state === 'loading' ||
-        status.state === 'building' ||
-        status.deferredDocuments > 0,
+        status.state === 'loading' || status.state === 'building' || status.deferredDocuments > 0,
       getSearchRuntimeState: () => {
         const current = service?.getStatus() ?? null;
         const indexed = current?.indexedDocuments ?? 0;
@@ -489,6 +573,59 @@ async function start() {
       initSearchIndex: async () => {
         initCalls++;
       },
+      getSearchIndexingProgressSummary: () => {
+        const current = service?.getStatus() ?? null;
+        if (!current) return null;
+        const activity =
+          current.state === 'failed'
+            ? 'failed'
+            : current.state === 'building'
+              ? 'indexing'
+              : current.state === 'ready' && current.deferredDocuments > 0
+                ? 'indexing'
+                : current.state === 'loading' || current.state === 'idle'
+                  ? 'preparing'
+                  : null;
+        if (!activity) return null;
+        const base = {
+          activity,
+          completedFiles: current.indexedDocuments,
+          totalFiles: current.totalCandidates,
+          totalFilesKnown: current.totalCandidates > 0,
+          failedFiles: current.failedDocuments,
+          searchAvailable: current.state === 'ready',
+          error: activity === 'failed' ? current.lastError : null,
+          failureStage: activity === 'failed' ? current.lastErrorStage : null,
+        };
+        if (activity === 'failed') {
+          return {
+            ...base,
+            elapsedMs: base.totalFilesKnown ? 42_000 : 1200,
+            etaRemainingMs: null,
+            etaConfidence: null,
+            etaReason: base.totalFilesKnown ? null : 'unknown-total',
+            filesPerSecond: null,
+          };
+        }
+        if (activity === 'preparing') {
+          return {
+            ...base,
+            elapsedMs: 1500,
+            etaRemainingMs: null,
+            etaConfidence: null,
+            etaReason: base.totalFilesKnown ? 'collecting' : 'unknown-total',
+            filesPerSecond: null,
+          };
+        }
+        return {
+          ...base,
+          elapsedMs: 42_000,
+          etaRemainingMs: 126_000,
+          etaConfidence: 'initial',
+          etaReason: null,
+          filesPerSecond: 3.3,
+        };
+      },
     });
     prepareSettingsPlugin(plugin);
     const tab = await mountSettingsTab({ app, plugin, params, lang, tabName: 'rag' });
@@ -506,7 +643,8 @@ async function start() {
         const band = body.querySelector('.superpower-inside-settings-band');
         return {
           band,
-          headline: band?.querySelector('.superpower-inside-settings-band-headline')?.textContent ?? '',
+          headline:
+            band?.querySelector('.superpower-inside-settings-band-headline')?.textContent ?? '',
           meta: band?.querySelector('.superpower-inside-settings-band-meta')?.textContent ?? '',
           detail: band?.querySelector('.superpower-inside-settings-band-detail')?.textContent ?? '',
           tone:
@@ -517,6 +655,14 @@ async function start() {
       };
       const expectedBand = () => {
         const current = service?.getStatus() ?? null;
+        const summary = plugin.getSearchIndexingProgressSummary?.() ?? null;
+        const etaRow = summary
+          ? getSearchIndexingProgressDisplay(summary).rows.find((row) => row.key === 'eta')
+          : null;
+        const appendEta = (value) =>
+          etaRow && summary?.activity === 'indexing'
+            ? [value, `${etaRow.label}: ${etaRow.value}`].filter(Boolean).join(' · ')
+            : value;
         if (scenarios.readiness === 'degraded') {
           return {
             headline: t('chatReadinessSearchNotReady'),
@@ -529,7 +675,7 @@ async function start() {
         if (scenarios.readiness === 'preparing') {
           return {
             headline: t('chatReadinessSearchIndexing'),
-            detail: t('chatReadinessSearchIndexingDetail'),
+            detail: appendEta(t('chatReadinessSearchIndexingDetail')),
             tone: 'neutral',
           };
         }
@@ -561,7 +707,7 @@ async function start() {
         if (pending > 0) {
           return {
             headline: t('searchIndexingInProgress'),
-            detail: t('searchSharedServingDetail'),
+            detail: appendEta(t('searchSharedServingDetail')),
             tone: 'neutral',
           };
         }
@@ -582,13 +728,17 @@ async function start() {
       const expected = expectedBand();
       check(state.headline === expected.headline, '준비 상태 라벨');
       check(
-        state.meta === `${formatNumber(status.indexedDocuments)} / ${formatNumber(status.totalCandidates)}`,
+        state.meta ===
+          `${formatNumber(status.indexedDocuments)} / ${formatNumber(status.totalCandidates)}`,
         '문서 수 포맷',
       );
       check(state.detail === expected.detail, '상태 상세');
       check(state.tone === expected.tone, '준비 상태 톤');
       const button = tab.reindexAllButton;
-      check(Boolean(button) && button.textContent === t('settingsAuto169'), '단일 전체 재인덱싱 버튼');
+      check(
+        Boolean(button) && button.textContent === t('settingsAuto169'),
+        '단일 전체 재인덱싱 버튼',
+      );
       const indexing =
         status.state === 'loading' ||
         status.state === 'building' ||
@@ -603,7 +753,8 @@ async function start() {
       check((button.title ?? '') === expectedReason, '재색인 버튼 사유');
       const reasonEl = body.querySelector('.superpower-inside-settings-band-reason');
       check(
-        (reasonEl?.textContent ?? '') === expectedReason && (reasonEl?.hidden ?? true) === !expectedReason,
+        (reasonEl?.textContent ?? '') === expectedReason &&
+          (reasonEl?.hidden ?? true) === !expectedReason,
         '재색인 비활성 사유 표시',
       );
       check(rebuilds === 0 && initCalls === 0, '자동 재인덱싱 없음');
@@ -623,11 +774,16 @@ async function start() {
           check(
             document
               .querySelector('.notice-container')
-              ?.textContent.includes(lang === 'en' ? 'synthetic reindex failure' : '합성 재색인 실패') ?? false,
+              ?.textContent.includes(
+                lang === 'en' ? 'synthetic reindex failure' : '합성 재색인 실패',
+              ) ?? false,
             '재색인 실패 안내',
           );
         } else {
-          check(status.state === 'ready' && status.indexedDocuments === status.totalCandidates, '재구축 결과 반영');
+          check(
+            status.state === 'ready' && status.indexedDocuments === status.totalCandidates,
+            '재구축 결과 반영',
+          );
           const after = readBand();
           const afterExpected = expectedBand();
           check(
@@ -649,10 +805,7 @@ async function start() {
         const focusable = !blocked;
         if (focusable) button.focus();
         if (hasService && status.totalCandidates > 0) {
-          status.indexedDocuments = Math.min(
-            status.indexedDocuments + 1,
-            status.totalCandidates,
-          );
+          status.indexedDocuments = Math.min(status.indexedDocuments + 1, status.totalCandidates);
         }
         tab.updateSearchIndexingProgress();
         check(tab.reindexAllButton === beforeButton, '상태 갱신 후 버튼 DOM 유지');
@@ -672,6 +825,68 @@ async function start() {
         );
       }
       check(root.scrollWidth <= root.clientWidth + 1, '설정 상태 가로 넘침 없음');
+      if (params.has('settingsScope')) {
+        const scopeButton = [
+          ...root.querySelectorAll(
+            '.superpower-inside-rag-foundation-section .superpower-inside-settings-disclosure-button',
+          ),
+        ].find((button) => button.textContent?.includes(t('settingsScopeSummary')));
+        check(Boolean(scopeButton), '검색 범위 펼침 제어');
+        if (scopeButton && scopeButton.getAttribute('aria-expanded') !== 'true')
+          scopeButton.click();
+        await new Promise((done) => window.setTimeout(done, 180));
+        const excludeItems = [...root.querySelectorAll('.superpower-inside-exclude-item')];
+        check(excludeItems.length >= 9, '제외 경로·확장자 행 렌더링');
+        for (const item of excludeItems) {
+          const value = item.querySelector('.superpower-inside-exclude-value');
+          const popoverId = value?.getAttribute('aria-describedby') ?? '';
+          const popover = document.getElementById(popoverId);
+          check(
+            value?.getAttribute('tabindex') === '0' &&
+              popover?.getAttribute('role') === 'tooltip' &&
+              popover.parentElement === document.body,
+            '제외 행 지연 호버 팝오버 연결',
+          );
+        }
+        const pngItem = excludeItems.find(
+          (item) => item.querySelector('.superpower-inside-exclude-value')?.textContent === 'png',
+        );
+        const pngValue = pngItem?.querySelector('.superpower-inside-exclude-value');
+        const pngPopover = document.getElementById(
+          pngValue?.getAttribute('aria-describedby') ?? '',
+        );
+        check(Boolean(pngValue && pngPopover), '제외 확장자 팝오버 생성');
+        pngValue?.focus();
+        check(
+          pngPopover?.classList.contains('is-open') === true &&
+            pngPopover.querySelector('.superpower-inside-exclude-popover-title')?.textContent ===
+              '*.png',
+          '제외 확장자 키보드 포커스 열림',
+        );
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        check(pngPopover?.classList.contains('is-open') === false, '제외 확장자 Escape 닫힘');
+        const typeLabel = root.querySelector(
+          '.superpower-inside-rag-file-type-label[tabindex="0"]',
+        );
+        const typePopover = document.getElementById(
+          typeLabel?.getAttribute('aria-describedby') ?? '',
+        );
+        check(Boolean(typeLabel && typePopover), '파일 형식 요약 행 팝오버 연결');
+        typeLabel?.focus();
+        check(typePopover?.classList.contains('is-open') === true, '파일 형식 키보드 포커스 열림');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        check(typePopover?.classList.contains('is-open') === false, '파일 형식 Escape 닫힘');
+        const frontRows = [
+          ...root.querySelectorAll('.superpower-inside-frontmatter-exclusion-path'),
+        ];
+        check(frontRows.length > 0, 'YAML 제외 문서 행 렌더링');
+        for (const row of frontRows) {
+          const value = row.querySelector('[tabindex="0"]');
+          const popover = document.getElementById(value?.getAttribute('aria-describedby') ?? '');
+          check(popover?.getAttribute('role') === 'tooltip', 'YAML 제외 문서 팝오버 연결');
+        }
+        pngValue?.focus();
+      }
       tab.reindexAllButton?.blur();
       return [...shellChecks, ...checks];
     };
@@ -859,14 +1074,8 @@ async function start() {
     } else {
       const passages = root.querySelectorAll('.superpower-inside-search-passage');
       check(passages.length === 2, '결과 구절 렌더');
-      check(
-        passages[0].querySelector('mark')?.textContent.length > 0,
-        '강조 구간 표시',
-      );
-      check(
-        root.querySelectorAll('.superpower-inside-search-path').length === 2,
-        '파일별 그룹',
-      );
+      check(passages[0].querySelector('mark')?.textContent.length > 0, '강조 구간 표시');
+      check(root.querySelectorAll('.superpower-inside-search-path').length === 2, '파일별 그룹');
       input.focus();
       root.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
@@ -922,7 +1131,8 @@ async function start() {
     }
     if (progressSummary) {
       const progress = await checkIndexingProgress({
-        container: document.getElementById('preview-leaf'), summary: progressSummary,
+        container: document.getElementById('preview-leaf'),
+        summary: progressSummary,
         expanded: params.has('expanded'),
         update: (summary) => {
           progressSummary = summary;

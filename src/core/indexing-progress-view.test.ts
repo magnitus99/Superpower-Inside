@@ -117,15 +117,107 @@ describe('공유 색인 표시 — DOM 없이 상태와 관측값을 포맷한�
     const input = {
       ...summary,
       currentFile: 'Synthetic/HiddenSource.md',
-      etaReason: 'synthetic-internal-diagnostic',
+      internalDiagnostic: 'synthetic-internal-diagnostic',
       sourceText: 'synthetic-private-source',
       vector: [0.125, 0.375],
     };
     const text = JSON.stringify(getSearchIndexingProgressDisplay(input));
     expect(text).not.toContain(input.currentFile);
-    expect(text).not.toContain(input.etaReason);
+    expect(text).not.toContain(input.internalDiagnostic);
     expect(text).not.toContain(input.sourceText);
     expect(text).not.toContain(JSON.stringify(input.vector));
+  });
+
+  it.each(['ko', 'en'] as const)(
+    '관측된 ETA는 초기 추정과 최근 추정을 구분하고 경과·속도·근거를 함께 표시한다 (%s)',
+    (lang) => {
+      setLanguage(lang);
+      const initial = display({
+        elapsedMs: 4000,
+        etaRemainingMs: 27_000,
+        etaConfidence: 'initial',
+        etaReason: null,
+        filesPerSecond: 3.33,
+      });
+      expect(initial.rows.find((row) => row.key === 'eta')?.value).toBe(
+        t('searchSharedEtaInitialValue', {
+          duration: t('searchSharedDurationSeconds', { seconds: '27' }),
+        }),
+      );
+      expect(initial.rows.find((row) => row.key === 'elapsed')?.value).toBe(
+        t('searchSharedDurationSeconds', { seconds: '4' }),
+      );
+      expect(initial.rows.find((row) => row.key === 'recentProgress')?.value).toBe(
+        t('searchSharedRateValue', { rate: '3.3' }),
+      );
+      expect(initial.rows.find((row) => row.key === 'etaBasis')?.value).toBe(
+        t('searchSharedEtaBasisInitial'),
+      );
+
+      const recent = display({
+        elapsedMs: 12_000,
+        etaRemainingMs: 62_000,
+        etaConfidence: 'recent',
+        etaReason: null,
+        filesPerSecond: 1,
+      });
+      expect(recent.rows.find((row) => row.key === 'eta')?.value).toBe(
+        t('searchSharedEtaValue', {
+          duration: t('searchSharedDurationMinutesSeconds', { minutes: '1', seconds: '2' }),
+        }),
+      );
+      expect(recent.rows.find((row) => row.key === 'etaBasis')?.value).toBe(
+        t('searchSharedEtaBasisRecent'),
+      );
+    },
+  );
+
+  it('진행 부족·최근 진행 없음·전체 수 미확인은 수치 ETA를 만들지 않는다', () => {
+    const collecting = display({ elapsedMs: 2000, etaReason: 'collecting' });
+    expect(collecting.rows.find((row) => row.key === 'eta')?.value).toBe(
+      t('searchSharedEtaCollecting'),
+    );
+    expect(collecting.rows.find((row) => row.key === 'etaBasis')?.value).toBe(
+      t('searchSharedEtaReasonCollecting'),
+    );
+
+    const stalled = display({
+      elapsedMs: 8000,
+      etaReason: 'no-recent-progress',
+      filesPerSecond: 0,
+    });
+    expect(stalled.rows.find((row) => row.key === 'eta')?.value).toBe(
+      t('searchSharedEtaUnavailable'),
+    );
+    expect(stalled.rows.find((row) => row.key === 'recentProgress')?.value).toBe(
+      t('searchSharedNoRecentProgress'),
+    );
+    expect(stalled.rows.find((row) => row.key === 'etaBasis')?.value).toBe(
+      t('searchSharedEtaReasonNoProgress'),
+    );
+
+    const unknown = display({
+      activity: 'preparing',
+      totalFilesKnown: false,
+      totalFiles: 0,
+      etaReason: 'unknown-total',
+    });
+    expect(unknown.rows.find((row) => row.key === 'eta')?.value).toBe(t('searchSharedUnknown'));
+    expect(unknown.rows.find((row) => row.key === 'etaBasis')?.value).toBe(
+      t('searchSharedEtaReasonUnknownTotal'),
+    );
+
+    const complete = display({
+      completedFiles: 4000,
+      etaRemainingMs: 0,
+      etaReason: 'complete',
+    });
+    expect(complete.rows.find((row) => row.key === 'eta')?.value).toBe(
+      t('searchSharedDurationSeconds', { seconds: '0' }),
+    );
+    expect(complete.rows.find((row) => row.key === 'etaBasis')?.value).toBe(
+      t('searchSharedEtaBasisComplete'),
+    );
   });
 });
 
@@ -199,7 +291,7 @@ describe('공유 renderer DOM 갱신', () => {
   const renderIn = (container: Element, patch: Partial<SearchIndexingProgressSummary> = {}) =>
     renderSearchIndexingProgress(container as unknown as HTMLElement, { ...summary, ...patch });
 
-  it('기본 접힘·native button·고정 5행을 만들고 포커스·open·동일 노드를 유지한다', () => {
+  it('기본 접힘·native button·고정 행을 만들고 포커스·open·동일 노드를 유지한다', () => {
     const container = new Element();
     renderIn(container);
     const root = container.querySelector('.superpower-inside-indexing-progress')!;
@@ -207,12 +299,14 @@ describe('공유 renderer DOM 갱신', () => {
     const headline = root.querySelector('.superpower-inside-indexing-headline')!;
     const panel = root.querySelector('.superpower-inside-indexing-details')!;
     const documents = root.querySelector('.superpower-inside-indexing-value-documents')!;
+    const eta = root.querySelector('.superpower-inside-indexing-value-eta')!;
     expect(toggle.getAttribute('type')).toBe('button');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(toggle.getAttribute('aria-controls')).toBe(panel.getAttribute('id'));
     expect(headline.getAttribute('aria-live')).toBe('polite');
     expect(panel.getAttribute('aria-live')).toBeNull();
     expect(root.querySelector('dl')).not.toBeNull();
+    expect(eta.textContent).toBe(t('searchSharedEtaCollecting'));
     const writes = headline.writes;
     toggle.focus();
     toggle.listeners.get('click')!();

@@ -3,6 +3,7 @@ import { connectTestGemini } from '../test/gemini';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '../i18n';
 import type { ProviderConfig } from '../settings';
+import { resolveAutomaticProviderApiFormat } from './provider-api-format';
 import {
   fetchAnthropicModelInfo,
   fetchOllamaModelInfo,
@@ -742,13 +743,22 @@ describe('provider validation', () => {
     ).toMatchObject({ valid: true });
     expect(requestAt(1)).toMatchObject({
       url: 'https://api.commandcode.ai/provider/v1/responses',
-      headers: { authorization: 'Bearer stored-key', 'content-type': 'application/json' },
+      headers: {
+        authorization: 'Bearer stored-key',
+        'content-type': 'application/json',
+        accept: 'text/event-stream',
+      },
     });
+    expect(requestAt(0).headers).not.toHaveProperty('accept');
     expect(parsedBody(requestAt(1))).toMatchObject({
       model: 'gpt-6-sol',
       stream: true,
       max_output_tokens: 16,
     });
+    expect(parsedBody(requestAt(1))).not.toHaveProperty('instructions');
+    expect(parsedBody(requestAt(1))).not.toHaveProperty('tools');
+    expect(parsedBody(requestAt(1))).not.toHaveProperty('tool_choice');
+    expect(parsedBody(requestAt(1))).not.toHaveProperty('parallel_tool_calls');
 
     requestUrlMock.mockResolvedValueOnce(messagesSSE('messages'));
     expect(
@@ -772,6 +782,148 @@ describe('provider validation', () => {
       max_tokens: 16,
       stream: true,
     });
+  });
+
+  it('Command Code DeepSeek 모델 메타데이터를 프로필에 적용하면 Chat으로 생성 검증한다', async () => {
+    const config = {
+      ...baseConfig,
+      id: 'command-code',
+      baseUrl: 'https://api.commandcode.ai/provider/v1',
+    };
+    requestUrlMock.mockResolvedValueOnce(
+      jsonResponse({
+        object: 'list',
+        data: [
+          {
+            id: 'deepseek/deepseek-v4-flash',
+            name: 'DeepSeek V4 Flash',
+            context_length: 1000000,
+            supported_endpoints: ['/chat/completions', '/responses', '/messages'],
+          },
+        ],
+      }),
+    );
+    const models = await fetchProviderModelsForStrategy('commandCode', config);
+    expect(models).toMatchObject({ valid: true });
+    const detail = models.modelDetails?.find((model) => model.id === 'deepseek/deepseek-v4-flash');
+    if (!detail) throw new Error('DeepSeek 모델 메타데이터가 없습니다');
+    expect(detail.supportedApiFormats).toContain('responses');
+    const profileModel = {
+      id: detail.id,
+      kind: 'general' as const,
+      verification: { chatStatus: 'unknown' as const },
+      ...(detail.apiFormat ? { apiFormat: detail.apiFormat } : {}),
+      ...(detail.supportedApiFormats
+        ? { supportedApiFormats: [...detail.supportedApiFormats] }
+        : {}),
+    };
+    const apiFormat = resolveAutomaticProviderApiFormat(
+      'commandCode',
+      config.baseUrl,
+      profileModel,
+    );
+    expect(apiFormat).toBe('chat');
+
+    requestUrlMock.mockResolvedValueOnce(chatSSE('pong'));
+    const result = await testProviderGenerationForStrategy(
+      'commandCode',
+      { ...config, apiFormat, models: [profileModel.id] },
+      profileModel.id,
+    );
+    expect(result).toMatchObject({ valid: true, models: ['deepseek/deepseek-v4-flash'] });
+    const request = requestAt(1);
+    expect(request.url).toBe('https://api.commandcode.ai/provider/v1/chat/completions');
+    expect(request.url).not.toContain('/responses');
+    expect(request.headers).toMatchObject({ authorization: 'Bearer stored-key' });
+    expect(parsedBody(request)).toMatchObject({
+      model: 'deepseek/deepseek-v4-flash',
+      stream: true,
+      stream_options: { include_usage: true },
+      max_tokens: 16,
+    });
+  });
+
+  it('Responses 스트림은 출력 후 incomplete면 연결 검증을 통과한다', async () => {
+    const config = {
+      ...baseConfig,
+      id: 'command-code',
+      baseUrl: 'https://api.commandcode.ai/provider/v1',
+      apiFormat: 'responses' as const,
+    };
+    requestUrlMock.mockResolvedValueOnce(
+      response(
+        `data: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'pong' })}\n\n` +
+          `data: ${JSON.stringify({
+            type: 'response.incomplete',
+            response: { incomplete_details: { reason: 'max_output_tokens' } },
+          })}\n\n`,
+      ),
+    );
+    expect(
+      await testProviderGenerationForStrategy('commandCode', config, 'gpt-6-sol'),
+    ).toMatchObject({ valid: true, models: ['gpt-6-sol'] });
+  });
+
+  it('Responses 스트림의 incomplete·failed 제공자 오류를 invalid-response로 표시한다', async () => {
+    const config = {
+      ...baseConfig,
+      id: 'command-code',
+      baseUrl: 'https://api.commandcode.ai/provider/v1',
+      apiFormat: 'responses' as const,
+    };
+    requestUrlMock.mockResolvedValueOnce(
+      response(
+        `data: ${JSON.stringify({
+          type: 'response.incomplete',
+          response: { incomplete_details: { reason: 'max_output_tokens' } },
+        })}\n\n`,
+      ),
+    );
+    expect(
+      await testProviderGenerationForStrategy('commandCode', config, 'gpt-6-sol'),
+    ).toMatchObject({
+      valid: false,
+      failureKind: 'invalid-response',
+      error: 'max_output_tokens',
+    });
+
+    requestUrlMock.mockResolvedValueOnce(
+      response(
+        `data: ${JSON.stringify({
+          type: 'response.failed',
+          response: { error: { message: 'provider quota exhausted' } },
+        })}\n\n`,
+      ),
+    );
+    expect(
+      await testProviderGenerationForStrategy('commandCode', config, 'gpt-6-sol'),
+    ).toMatchObject({
+      valid: false,
+      failureKind: 'invalid-response',
+      error: 'provider quota exhausted',
+    });
+  });
+
+  it('Responses 스트림은 [DONE] 종료에서도 출력이 있으면 검증을 통과한다', async () => {
+    const config = {
+      ...baseConfig,
+      id: 'command-code',
+      baseUrl: 'https://api.commandcode.ai/provider/v1',
+      apiFormat: 'responses' as const,
+    };
+    requestUrlMock.mockResolvedValueOnce(
+      response(
+        `data: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'pong' })}\n\n` +
+          'data: [DONE]\n\n',
+      ),
+    );
+    expect(
+      await testProviderGenerationForStrategy('commandCode', config, 'gpt-6-sol'),
+    ).toMatchObject({ valid: true, models: ['gpt-6-sol'] });
+    requestUrlMock.mockResolvedValueOnce(response('data: [DONE]\n\n'));
+    expect(
+      await testProviderGenerationForStrategy('commandCode', config, 'gpt-6-sol'),
+    ).toMatchObject({ valid: false, failureKind: 'invalid-response' });
   });
 
   it('Command Code GPT 모델의 Chat Completions는 max_completion_tokens를 사용한다', async () => {

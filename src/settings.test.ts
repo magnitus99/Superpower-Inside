@@ -286,25 +286,71 @@ describe('RAG 설정 표시 헬퍼', () => {
     expect(resolveProviderProfileTone(profile)).toBe('ready');
     chatGPTOAuth.disconnect(profile.id);
     expect(resolveProviderProfileTone(profile)).toBe('needs-key');
-    expect(getProviderStrategyLabels().openai).toBe('OpenAI API (레거시)');
-    expect(getProviderStrategyLabels().openAIChatGPT).toContain('OAuth');
+    expect(getProviderStrategyLabels().openai).toBe('OpenAI API');
+    expect(getProviderStrategyLabels().openAIChatGPT).toBe('ChatGPT');
     setLanguage('en');
-    expect(getProviderStrategyLabels().openAIChatGPT).toBe('ChatGPT — browser OAuth');
-    expect(getProviderStrategyLabels().openai).toBe('OpenAI API (legacy)');
+    expect(getProviderStrategyLabels().openAIChatGPT).toBe('ChatGPT');
+    expect(getProviderStrategyLabels().openai).toBe('OpenAI API');
   });
-  it('기본 제공 순서는 ChatGPT OAuth와 OpenCode를 앞에 두고 OpenAI API를 레거시로 표시한다', () => {
+  it('기본 제공 순서는 ChatGPT와 OpenCode를 앞에 두고 OpenAI API를 제공한다', () => {
     const order = getChatProviderStrategies();
     expect(order.slice(0, 4)).toEqual(['openAIChatGPT', 'gemini', 'opencode', 'claude']);
     expect(order).toContain('ollama');
     expect(order).toContain('commandCode');
     expect(order).not.toContain('ollamaCloud');
     expect(order.at(-1)).toBe('openAICompatible');
-    expect(getProviderStrategyLabels().openai).toContain('레거시');
-    expect(getProviderStrategyLabels().openAIChatGPT).toContain('OAuth');
+    expect(getProviderStrategyLabels().openai).toBe('OpenAI API');
+    expect(getProviderStrategyLabels().openAIChatGPT).toBe('ChatGPT');
     expect(getProviderStrategyLabels().opencode).toBe('OpenCode');
     expect(getProviderStrategyLabels().commandCode).toBe('Command Code');
-    expect(getProviderStrategyLabels().gemini).toBe('Google Gemini');
+    expect(getProviderStrategyLabels().gemini).toBe('Gemini');
     expect(getProviderStrategyDescription('commandCode')).toContain('Command Code');
+  });
+
+  it('저장된 레거시 기본 프로바이더 이름만 간소화하고 사용자 지정 이름은 유지한다', () => {
+    const settings = migrateLegacyProviderProfiles({
+      ...structuredClone(DEFAULT_SETTINGS),
+      providerProfiles: [
+        {
+          id: 'gpt',
+          name: 'ChatGPT — 브라우저 OAuth',
+          strategy: 'openAIChatGPT',
+          apiKey: '',
+          enabled: true,
+          models: [],
+        },
+        {
+          id: 'gem',
+          name: 'Google Gemini',
+          strategy: 'gemini',
+          apiKey: '',
+          enabled: true,
+          models: [],
+        },
+        {
+          id: 'legacy',
+          name: 'OpenAI API (레거시)',
+          strategy: 'openai',
+          apiKey: '',
+          enabled: true,
+          models: [],
+        },
+        {
+          id: 'custom',
+          name: 'My Work GPT',
+          strategy: 'openAIChatGPT',
+          apiKey: '',
+          enabled: true,
+          models: [],
+        },
+      ],
+    });
+    expect(settings.providerProfiles.map((profile) => [profile.id, profile.name])).toEqual([
+      ['gpt', 'ChatGPT'],
+      ['gem', 'Gemini'],
+      ['legacy', 'OpenAI API'],
+      ['custom', 'My Work GPT'],
+    ]);
   });
 
   it('Command Code 프로필은 전략과 모델 형식을 보존하고 검증 없이도 사용 가능하다', () => {
@@ -609,7 +655,13 @@ describe('RAG 설정 표시 헬퍼', () => {
           apiKey: '',
           baseUrl: '',
           enabled: true,
-          models: [{ id: 'auto', kind: 'general' as const, verification: { chatStatus: 'unknown' as const } }],
+          models: [
+            {
+              id: 'auto',
+              kind: 'general' as const,
+              verification: { chatStatus: 'unknown' as const },
+            },
+          ],
         },
         {
           id: 'failed',
@@ -618,7 +670,13 @@ describe('RAG 설정 표시 헬퍼', () => {
           apiKey: 'test-key',
           baseUrl: 'https://failed.example.com/v1',
           enabled: true,
-          models: [{ id: 'auto', kind: 'general' as const, verification: { chatStatus: 'failed' as const } }],
+          models: [
+            {
+              id: 'auto',
+              kind: 'general' as const,
+              verification: { chatStatus: 'failed' as const },
+            },
+          ],
         },
         {
           id: 'usable',
@@ -627,7 +685,13 @@ describe('RAG 설정 표시 헬퍼', () => {
           apiKey: '',
           baseUrl: 'https://usable.example.com/v1',
           enabled: true,
-          models: [{ id: 'auto', kind: 'general' as const, verification: { chatStatus: 'unknown' as const } }],
+          models: [
+            {
+              id: 'auto',
+              kind: 'general' as const,
+              verification: { chatStatus: 'unknown' as const },
+            },
+          ],
         },
       ],
     };
@@ -665,15 +729,14 @@ describe('RAG 설정 표시 헬퍼', () => {
       ],
     });
 
-    expect(migrated.providerProfiles.find((profile) => profile.id === 'legacy-cloud')).toMatchObject(
-      {
-        strategy: 'ollama',
-        baseUrl: 'https://ollama.com',
-        apiKey: 'cloud-key',
-      },
-    );
+    expect(
+      migrated.providerProfiles.find((profile) => profile.id === 'legacy-cloud'),
+    ).toMatchObject({
+      strategy: 'ollama',
+      baseUrl: 'https://ollama.com',
+      apiKey: 'cloud-key',
+    });
   });
-
 
   it('저장된 자동 프로바이더 이름은 현재 언어로 표시하고 사용자 이름은 보존한다', () => {
     const migrated = migrateLegacyProviderProfiles({
@@ -712,7 +775,6 @@ describe('RAG 설정 표시 헬퍼', () => {
     setLanguage('ko');
     expect(getCustomOpenAIProviderDisplayName({ name: '' })).toBe('사용자 지정 OpenAI 호환');
   });
-
 
   it('built-in과 custom provider ID가 충돌해도 custom 모델을 올바른 프로필로 마이그레이션한다', () => {
     const migrated = migrateLegacyProviderProfiles({
@@ -779,9 +841,9 @@ describe('RAG 설정 표시 헬퍼', () => {
     expect(shouldRequireProviderApiKey('ollama', 'https://ollama.com')).toBe(true);
     expect(shouldRequireProviderApiKey('customOpenAI')).toBe(false);
     expect(shouldRequireProviderApiKey('openAICompatible', 'https://example.com/v1')).toBe(false);
-    expect(shouldRequireProviderApiKey('commandCode', 'https://api.commandcode.ai/provider/v1')).toBe(
-      true,
-    );
+    expect(
+      shouldRequireProviderApiKey('commandCode', 'https://api.commandcode.ai/provider/v1'),
+    ).toBe(true);
   });
 
   it('일반 설정 자동 저장은 RAG 런타임을 재초기화하지 않는다', async () => {
@@ -862,7 +924,10 @@ describe('RAG 설정 표시 헬퍼', () => {
     const state = tab as unknown as {
       saveState: string;
       pendingSaveOptions: { reinitSearch: boolean };
-      saveSettingsWithFeedback(options: { reinitSearch: boolean; reinitMcp: boolean }): Promise<void>;
+      saveSettingsWithFeedback(options: {
+        reinitSearch: boolean;
+        reinitMcp: boolean;
+      }): Promise<void>;
     };
     expect(state.saveState).toBe('error');
     expect(state.pendingSaveOptions.reinitSearch).toBe(true);
@@ -891,7 +956,6 @@ describe('RAG 설정 표시 헬퍼', () => {
     expect(saveSettings.mock.calls[1][0]).toEqual({ reinitSearch: true, reinitMcp: false });
   });
 
-
   it('채팅 추적 설정은 없으면 빌드 종류를 따르고 값이 있으면 그대로 따른다', () => {
     expect(normalizeChatDebugTraceSettings(undefined)).toEqual({
       enabled: DEBUG_TRACE_BUILD_ENABLED,
@@ -905,7 +969,8 @@ describe('RAG 설정 표시 헬퍼', () => {
 
   it('배포 빌드에서는 저장된 값이 켜져 있어도 채팅 추적을 끈다', () => {
     // 배포 번들에는 추적 코드가 없으므로 남은 설정이 추적을 되살리지 않아야 합니다.
-    const enabled = DEBUG_TRACE_BUILD_ENABLED && normalizeChatDebugTraceSettings({ enabled: true }).enabled;
+    const enabled =
+      DEBUG_TRACE_BUILD_ENABLED && normalizeChatDebugTraceSettings({ enabled: true }).enabled;
     expect(enabled).toBe(DEBUG_TRACE_BUILD_ENABLED);
   });
 

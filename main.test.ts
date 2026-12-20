@@ -343,6 +343,26 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
       error: null,
       failureStage: null,
     });
+    Object.assign(plugin, {
+      lexicalIndexService: {
+        getStatus: () => ({
+          ...baseStatus,
+          elapsedMs: 4000,
+          etaRemainingMs: 27_000,
+          etaConfidence: 'initial' as const,
+          etaReason: null,
+          filesPerSecond: 3.3,
+        }),
+      },
+    });
+    expect(plugin.getSearchIndexingProgressSummary()).toMatchObject({
+      activity: 'indexing',
+      elapsedMs: 4000,
+      etaRemainingMs: 27_000,
+      etaConfidence: 'initial',
+      etaReason: null,
+      filesPerSecond: 3.3,
+    });
     expect(plugin.getSearchRuntimeState().searchStatus).toMatchObject({
       totalCandidates: 4000,
       indexedDocuments: 3700,

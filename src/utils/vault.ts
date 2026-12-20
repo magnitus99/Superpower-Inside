@@ -1,5 +1,5 @@
-import type { Vault, TFile, DataAdapter, EventRef } from 'obsidian';
-import { getFrontMatterInfo, parseYaml, TFolder } from 'obsidian';
+import type { Vault, DataAdapter, EventRef } from 'obsidian';
+import { getFrontMatterInfo, parseYaml, TFile, TFolder } from 'obsidian';
 import { t } from '../i18n';
 import {
   decodeSourceBytesRust,
@@ -7,6 +7,7 @@ import {
   isExcludedPathRust,
   countFilesByExtensionsRust,
   planExcludePathMetadataRust,
+  planExcludeExtensionMetadataRust,
   isExcludedExtRust,
   isSearchFrontmatterExcludedRust,
   planSearchFileContentProbeIndicesRust,
@@ -58,6 +59,31 @@ export interface ExcludePathMetadata {
   latestMtimeMs: number | null;
 }
 
+export interface ExcludeExtensionMatch {
+  path: string;
+  sizeBytes: number;
+  mtimeMs: number;
+}
+
+export interface ExcludeExtensionMetadata {
+  entry: string;
+  extension: string;
+  displayExtension: string;
+  matchCount: number;
+  totalSizeBytes: number;
+  latestMtimeMs: number | null;
+  matches: ExcludeExtensionMatch[];
+}
+
+export interface ExcludeFilePathMetadata {
+  entry: string;
+  displayPath: string;
+  exists: boolean;
+  sizeBytes: number;
+  mtimeMs: number;
+  extension: string;
+}
+
 const DEFAULT_EXCLUDE_PATHS = [
   '.superpower-inside',
   '.git',
@@ -99,50 +125,101 @@ export interface SearchIndexingManifest extends SearchFileInventory {
   isCurrent(): boolean;
 }
 
-const indexingManifestOwners = new WeakMap<SearchIndexingManifest, { current(): boolean; snapshots: Map<TFile, SearchProbeSnapshot> }>();
+const indexingManifestOwners = new WeakMap<
+  SearchIndexingManifest,
+  { current(): boolean; snapshots: Map<TFile, SearchProbeSnapshot> }
+>();
 
-export function getSearchIndexingManifest(vault: Vault, searchConfig: SearchConfig, chatConfig: ChatConfig): SearchIndexingManifest {
+export function getSearchIndexingManifest(
+  vault: Vault,
+  searchConfig: SearchConfig,
+  chatConfig: ChatConfig,
+): SearchIndexingManifest {
   const files = vault.getFiles();
   const policy = readSearchEligibilityPolicy(vault, searchConfig, chatConfig);
   const cache = getSearchEligibilityCache(vault);
   const revision = cache.revision;
   const snapshots = files.map(probeSnapshot);
-  const plan = planSearchIndexingManifestRust(files.map(toSearchFileEligibilityInput), policy.excludePaths, policy.excludeExts);
+  const plan = planSearchIndexingManifestRust(
+    files.map(toSearchFileEligibilityInput),
+    policy.excludePaths,
+    policy.excludeExts,
+  );
   if (!plan) throw new Error('Rust source indexing manifest is unavailable (regenerate WASM).');
-  const ownerCurrent = (): boolean => !cache.disposed && cache.revision === revision && JSON.stringify(policy) === JSON.stringify(readSearchEligibilityPolicy(vault, searchConfig, chatConfig));
+  const ownerCurrent = (): boolean =>
+    !cache.disposed &&
+    cache.revision === revision &&
+    JSON.stringify(policy) ===
+      JSON.stringify(readSearchEligibilityPolicy(vault, searchConfig, chatConfig));
   const manifest: SearchIndexingManifest = {
-    verification: 'metadata-only', verdicts: new Map(),
+    verification: 'metadata-only',
+    verdicts: new Map(),
     candidates: selectByRustIndices(files, plan.candidateIndices, { dedupe: true }),
     failures: plan.failures.map(({ index, reason }) => ({ file: files[index], reason })),
     emptyFiles: selectByRustIndices(files, plan.emptyIndices, { dedupe: true }),
     policyExcluded: selectByRustIndices(files, plan.policyExcludedIndices, { dedupe: true }),
-    unsupported: [], totalVaultFiles: files.length,
+    unsupported: [],
+    totalVaultFiles: files.length,
     isCurrent: () => {
       const live = vault.getFiles();
-      return cache.reusable && ownerCurrent() && files.length === live.length && snapshots.every((snapshot, index) => live[index] === snapshot.file && sameProbeSnapshot(snapshot, probeSnapshot(snapshot.file)));
+      return (
+        cache.reusable &&
+        ownerCurrent() &&
+        files.length === live.length &&
+        snapshots.every(
+          (snapshot, index) =>
+            live[index] === snapshot.file &&
+            sameProbeSnapshot(snapshot, probeSnapshot(snapshot.file)),
+        )
+      );
     },
   };
-  indexingManifestOwners.set(manifest, { current: ownerCurrent, snapshots: new Map(snapshots.map((snapshot) => [snapshot.file, snapshot])) });
-  // metadata-only는 새 byte I/O를 하지 않지만 같은 이벤트 owner의 실제 verdict는 재사용합니다.
-  if (cache.reusable) manifest.candidates = manifest.candidates.filter((file) => {
-    const entry = cache.entries.get(file.path);
-    if (!entry?.verdict?.reusable || !sameProbeSnapshot(entry.snapshot, probeSnapshot(file))) return true;
-    const verdict = entry.verdict;
-    if (verdict.reason === 'binary') { manifest.unsupported.push(file); return false; }
-    if (verdict.textValid) {
-      const excluded = isSearchFrontmatterExcludedRust(verdict.metadata.frontmatter);
-      if (excluded === true) { manifest.policyExcluded.push(file); return false; }
-      if (excluded === false) manifest.verdicts.set(file.path, { kind: 'candidate', mtime: file.stat.mtime, size: file.stat.size });
-    }
-    return true;
+  indexingManifestOwners.set(manifest, {
+    current: ownerCurrent,
+    snapshots: new Map(snapshots.map((snapshot) => [snapshot.file, snapshot])),
   });
+  // metadata-only는 새 byte I/O를 하지 않지만 같은 이벤트 owner의 실제 verdict는 재사용합니다.
+  if (cache.reusable)
+    manifest.candidates = manifest.candidates.filter((file) => {
+      const entry = cache.entries.get(file.path);
+      if (!entry?.verdict?.reusable || !sameProbeSnapshot(entry.snapshot, probeSnapshot(file)))
+        return true;
+      const verdict = entry.verdict;
+      if (verdict.reason === 'binary') {
+        manifest.unsupported.push(file);
+        return false;
+      }
+      if (verdict.textValid) {
+        const excluded = isSearchFrontmatterExcludedRust(verdict.metadata.frontmatter);
+        if (excluded === true) {
+          manifest.policyExcluded.push(file);
+          return false;
+        }
+        if (excluded === false)
+          manifest.verdicts.set(file.path, {
+            kind: 'candidate',
+            mtime: file.stat.mtime,
+            size: file.stat.size,
+          });
+      }
+      return true;
+    });
   return manifest;
 }
 
 /** 경로·확장자·민감 파일 정책만 확인합니다. YAML은 준비한 현재 본문으로 별도 검사합니다. */
-export function isSearchFileMetadataExcluded(vault: Vault, file: TFile, searchConfig: SearchConfig, chatConfig: ChatConfig): boolean {
+export function isSearchFileMetadataExcluded(
+  vault: Vault,
+  file: TFile,
+  searchConfig: SearchConfig,
+  chatConfig: ChatConfig,
+): boolean {
   const policy = readSearchEligibilityPolicy(vault, searchConfig, chatConfig);
-  const plan = planSearchIndexingManifestRust([toSearchFileEligibilityInput(file)], policy.excludePaths, policy.excludeExts);
+  const plan = planSearchIndexingManifestRust(
+    [toSearchFileEligibilityInput(file)],
+    policy.excludePaths,
+    policy.excludeExts,
+  );
   if (!plan) throw new Error('Rust source policy is unavailable.');
   return plan.policyExcludedIndices.length > 0;
 }
@@ -165,8 +242,15 @@ export function getSearchMetadataEligibleFiles(
   return files.filter((_, index) => !excluded.has(index));
 }
 
-export function getSearchPreparedContentVerdict(vault: Vault, file: TFile, content: string, searchConfig: SearchConfig, chatConfig: ChatConfig): { kind: 'candidate' | 'policy-excluded' | 'failed'; reason?: string } {
-  if (isSearchFileMetadataExcluded(vault, file, searchConfig, chatConfig)) return { kind: 'policy-excluded' };
+export function getSearchPreparedContentVerdict(
+  vault: Vault,
+  file: TFile,
+  content: string,
+  searchConfig: SearchConfig,
+  chatConfig: ChatConfig,
+): { kind: 'candidate' | 'policy-excluded' | 'failed'; reason?: string } {
+  if (isSearchFileMetadataExcluded(vault, file, searchConfig, chatConfig))
+    return { kind: 'policy-excluded' };
   const metadata = parseSearchFrontmatterContent(file, content);
   if (metadata.frontmatterUnreadable) return { kind: 'failed', reason: 'frontmatter-unreadable' };
   const excluded = isSearchFrontmatterExcludedRust(metadata.frontmatter);
@@ -174,21 +258,47 @@ export function getSearchPreparedContentVerdict(vault: Vault, file: TFile, conte
   return { kind: excluded ? 'policy-excluded' : 'candidate' };
 }
 
-export function recordSearchIndexingVerdict(inventory: SearchFileInventory | undefined, file: TFile, verdict: Omit<SearchIndexingVerdict, 'mtime' | 'size'> & { reason?: string }): void {
-  if (!inventory || !('verification' in inventory) || inventory.verification !== 'metadata-only') return;
+export function recordSearchIndexingVerdict(
+  inventory: SearchFileInventory | undefined,
+  file: TFile,
+  verdict: Omit<SearchIndexingVerdict, 'mtime' | 'size'> & { reason?: string },
+): void {
+  if (!inventory || !('verification' in inventory) || inventory.verification !== 'metadata-only')
+    return;
   const manifest = inventory as SearchIndexingManifest;
   const owner = indexingManifestOwners.get(manifest);
   const snapshot = owner?.snapshots.get(file);
   if (!owner?.current() || !snapshot || !sameProbeSnapshot(snapshot, probeSnapshot(file))) return;
-  if (verdict.kind === 'failed') manifest.verdicts.set(file.path, { kind: 'failed', mtime: file.stat.mtime, size: file.stat.size, reason: verdict.reason ?? 'preparation-failed' });
-  else manifest.verdicts.set(file.path, { kind: verdict.kind, mtime: file.stat.mtime, size: file.stat.size });
-}/** 완료 proof에는 모든 후보가 실제 판정되고 같은 이벤트 epoch인 경우만 반환합니다. */
-export function getSettledSearchIndexingInventory(manifest: SearchIndexingManifest): SearchFileInventory | null {
+  if (verdict.kind === 'failed')
+    manifest.verdicts.set(file.path, {
+      kind: 'failed',
+      mtime: file.stat.mtime,
+      size: file.stat.size,
+      reason: verdict.reason ?? 'preparation-failed',
+    });
+  else
+    manifest.verdicts.set(file.path, {
+      kind: verdict.kind,
+      mtime: file.stat.mtime,
+      size: file.stat.size,
+    });
+} /** 완료 proof에는 모든 후보가 실제 판정되고 같은 이벤트 epoch인 경우만 반환합니다. */
+export function getSettledSearchIndexingInventory(
+  manifest: SearchIndexingManifest,
+): SearchFileInventory | null {
   if (!manifest.isCurrent()) return null;
-  const inventory: SearchFileInventory = { candidates: [], failures: [...manifest.failures], emptyFiles: [...manifest.emptyFiles], policyExcluded: [...manifest.policyExcluded], unsupported: [...manifest.unsupported], totalVaultFiles: manifest.totalVaultFiles };
+  const inventory: SearchFileInventory = {
+    candidates: [],
+    failures: [...manifest.failures],
+    emptyFiles: [...manifest.emptyFiles],
+    policyExcluded: [...manifest.policyExcluded],
+    unsupported: [...manifest.unsupported],
+    totalVaultFiles: manifest.totalVaultFiles,
+  };
   for (const file of manifest.candidates) {
     const verdict = manifest.verdicts.get(file.path);
-    if (!verdict || verdict.mtime !== file.stat.mtime || verdict.size !== file.stat.size) return null;
+    if (!verdict || verdict.mtime !== file.stat.mtime || verdict.size !== file.stat.size)
+      return null;
     if (verdict.kind === 'failed') inventory.failures.push({ file, reason: verdict.reason });
     else if (verdict.kind === 'candidate') inventory.candidates.push(file);
     else if (verdict.kind === 'unsupported') inventory.unsupported.push(file);
@@ -262,7 +372,9 @@ export async function isExplicitSearchReadAllowed(
   searchConfig: SearchConfig,
   chatConfig: ChatConfig,
 ): Promise<boolean> {
-  if (isExcludedPath(file.path, getEffectiveExcludePaths(searchConfig, chatConfig, vault.configDir)))
+  if (
+    isExcludedPath(file.path, getEffectiveExcludePaths(searchConfig, chatConfig, vault.configDir))
+  )
     return false;
   return isSearchIndexableFile(vault, file);
 }
@@ -275,7 +387,10 @@ export async function isSearchFileExcluded(
   chatConfig: ChatConfig,
 ): Promise<boolean> {
   if (
-    isExcludedPath(file.path, getEffectiveExcludePaths(searchConfig, chatConfig, vault.configDir)) ||
+    isExcludedPath(
+      file.path,
+      getEffectiveExcludePaths(searchConfig, chatConfig, vault.configDir),
+    ) ||
     isExcludedExt(file.path, searchConfig.excludeExts)
   )
     return true;
@@ -284,7 +399,8 @@ export async function isSearchFileExcluded(
     metadata.frontmatterUnreadable === true ||
     isSearchFrontmatterExcludedRust(metadata.frontmatter) !== false
   );
-}export async function getSearchFileTypeSummary(
+}
+export async function getSearchFileTypeSummary(
   vault: Vault,
   searchConfig: SearchConfig,
   chatConfig: ChatConfig,
@@ -392,6 +508,90 @@ function createEmptyExcludePathMetadata(value: string): ExcludePathMetadata {
   };
 }
 
+/**
+ * 설정의 제외 확장자 항목 하나에 대해 팝오버가 표시할 메타데이터를 계산합니다.
+ *
+ * 매칭·집계·정렬은 Rust/WASM이 담당하며, 이 함수는 볼트 API 결과를 wire 형식으로
+ * 옮기기만 합니다. Rust 코어를 쓸 수 없으면 계산을 대체하지 않고 빈 결과를 돌려줍니다.
+ */
+export function getExcludeExtensionMetadata(
+  vault: Vault,
+  extension: string,
+  excludePaths: readonly string[],
+): ExcludeExtensionMetadata {
+  const files = vault.getFiles().map((file) => ({
+    path: file.path,
+    sizeBytes: file.stat.size,
+    mtimeMs: file.stat.mtime,
+  }));
+
+  return (
+    planExcludeExtensionMetadataRust(extension, excludePaths, files) ??
+    createEmptyExcludeExtensionMetadata(extension)
+  );
+}
+
+/** Rust 코어를 쓸 수 없을 때 돌려줄 빈 확장자 메타데이터입니다. */
+function createEmptyExcludeExtensionMetadata(extension: string): ExcludeExtensionMetadata {
+  const normalized = normalizeExcludeExtensionValue(extension);
+  return {
+    entry: extension,
+    extension: normalized,
+    displayExtension: normalized.length > 0 ? `*.${normalized}` : extension.trim(),
+    matchCount: 0,
+    totalSizeBytes: 0,
+    latestMtimeMs: null,
+    matches: [],
+  };
+}
+
+/**
+ * 제외된 개별 파일 하나의 존재 여부와 TFile 통계를 조회합니다.
+ *
+ * 파일 탐색과 stat 조회는 호스트 I/O가 담당하며 여러 파일을 집계하지 않습니다.
+ * 볼트에서 찾을 수 없으면 존재하지 않는 파일 메타데이터를 돌려줍니다.
+ */
+export function getExcludeFilePathMetadata(vault: Vault, value: string): ExcludeFilePathMetadata {
+  const displayPath = normalizeExcludeDisplayPath(value);
+  const entry = displayPath.length > 0 ? vault.getAbstractFileByPath(displayPath) : null;
+  const file = entry instanceof TFile ? entry : null;
+  const extension = normalizeExcludeExtensionValue(getPathExtension(displayPath));
+
+  if (!file) {
+    return {
+      entry: value,
+      displayPath,
+      exists: false,
+      sizeBytes: 0,
+      mtimeMs: 0,
+      extension,
+    };
+  }
+
+  return {
+    entry: value,
+    displayPath,
+    exists: true,
+    sizeBytes: Number.isFinite(file.stat.size) ? file.stat.size : 0,
+    mtimeMs: Number.isFinite(file.stat.mtime) ? file.stat.mtime : 0,
+    extension,
+  };
+}
+
+/** 표시용 파일 경로에서 빈 세그먼트와 현재 폴더 표기를 제거합니다. */
+function normalizeExcludeDisplayPath(value: string): string {
+  return value
+    .trim()
+    .split('/')
+    .filter((segment) => segment.length > 0 && segment !== '.')
+    .join('/');
+}
+
+/** 제외 확장자 값을 트림·소문자·선행 점 제거로 정규화합니다. */
+function normalizeExcludeExtensionValue(extension: string): string {
+  return extension.trim().toLowerCase().replace(/^\.+/, '');
+}
+
 function getPathExtension(filePath: string): string {
   const fileName = filePath.split('/').pop() ?? filePath;
   if (!fileName.includes('.') || (fileName.startsWith('.') && fileName.indexOf('.', 1) === -1)) {
@@ -403,7 +603,10 @@ function getPathExtension(filePath: string): string {
 // 부분 바이트 API가 없어 전체 파일을 읽으므로 최소 안전 큐로 제한합니다.
 const VAULT_READ_CONCURRENCY = 1;
 
-type SearchFrontmatter = Pick<RustSearchFileEligibilityInput, 'frontmatter' | 'frontmatterUnreadable'>;
+type SearchFrontmatter = Pick<
+  RustSearchFileEligibilityInput,
+  'frontmatter' | 'frontmatterUnreadable'
+>;
 interface SearchProbeVerdict {
   contentHash?: string;
   sourceMetadataHash?: string;
@@ -529,35 +732,84 @@ const unreadableSearchProbe = (reason = 'read-failed'): SearchProbeVerdict => ({
 
 export type SearchPreparedSourceRevision = RustSourceRevision & { sourceMetadataHash: string };
 
-export function getSearchPreparedSourceRevision(vault: Vault, file: TFile): SearchPreparedSourceRevision | null {
+export function getSearchPreparedSourceRevision(
+  vault: Vault,
+  file: TFile,
+): SearchPreparedSourceRevision | null {
   const cache = searchEligibilityCaches.get(vault);
   const entry = cache?.entries.get(file.path);
   const verdict = entry?.verdict;
-  if (!cache?.reusable || cache.disposed || !entry || !verdict?.reusable || !verdict.textValid ||
-      !sameProbeSnapshot(entry.snapshot, probeSnapshot(file)) || typeof verdict.contentHash !== 'string' ||
-      typeof verdict.sourceMetadataHash !== 'string' || !/^[0-9a-f]{8}$/.test(verdict.contentHash) || !/^[0-9a-f]{8}$/.test(verdict.sourceMetadataHash)) return null;
-  return { filePath: file.path, sourceMtime: entry.snapshot.mtime, sourceSize: entry.snapshot.size, contentHash: verdict.contentHash, sourceMetadataHash: verdict.sourceMetadataHash };
+  if (
+    !cache?.reusable ||
+    cache.disposed ||
+    !entry ||
+    !verdict?.reusable ||
+    !verdict.textValid ||
+    !sameProbeSnapshot(entry.snapshot, probeSnapshot(file)) ||
+    typeof verdict.contentHash !== 'string' ||
+    typeof verdict.sourceMetadataHash !== 'string' ||
+    !/^[0-9a-f]{8}$/.test(verdict.contentHash) ||
+    !/^[0-9a-f]{8}$/.test(verdict.sourceMetadataHash)
+  )
+    return null;
+  return {
+    filePath: file.path,
+    sourceMtime: entry.snapshot.mtime,
+    sourceSize: entry.snapshot.size,
+    contentHash: verdict.contentHash,
+    sourceMetadataHash: verdict.sourceMetadataHash,
+  };
 }
 
 /** 읽기 전에 잡은 fingerprint·이벤트 owner가 살아 있을 때 준비 verdict만 캐시에 게시합니다. */
-export function beginSearchPreparedSourceProbe(vault: Vault, file: TFile): (result: { text?: string; reason?: string; contentHash?: string; sourceMetadataHash?: string }) => void {
+export function beginSearchPreparedSourceProbe(
+  vault: Vault,
+  file: TFile,
+): (result: {
+  text?: string;
+  reason?: string;
+  contentHash?: string;
+  sourceMetadataHash?: string;
+}) => void {
   const cache = getSearchEligibilityCache(vault);
   const snapshot = probeSnapshot(file);
   const epoch = cache.sourceEpochs.get(snapshot.path) ?? {};
   cache.sourceEpochs.set(snapshot.path, epoch);
   return (result) => {
-    if (!cache.reusable || cache.disposed || cache.sourceEpochs.get(snapshot.path) !== epoch || !sameProbeSnapshot(snapshot, probeSnapshot(file))) return;
-    const metadata = result.text !== undefined ? parseSearchFrontmatterContent(file, result.text) : {};
+    if (
+      !cache.reusable ||
+      cache.disposed ||
+      cache.sourceEpochs.get(snapshot.path) !== epoch ||
+      !sameProbeSnapshot(snapshot, probeSnapshot(file))
+    )
+      return;
+    const metadata =
+      result.text !== undefined ? parseSearchFrontmatterContent(file, result.text) : {};
     const reason = metadata.frontmatterUnreadable ? 'frontmatter-unreadable' : result.reason;
     // transient I/O·codec·YAML은 다음 호출에서 다시 시도합니다. 확정 binary만 실패 재사용 허용.
     if (reason && reason !== 'binary') {
       const previous = cache.entries.get(snapshot.path);
-      if (previous && sameProbeSnapshot(previous.snapshot, snapshot)) cache.entries.delete(snapshot.path);
+      if (previous && sameProbeSnapshot(previous.snapshot, snapshot))
+        cache.entries.delete(snapshot.path);
       return;
     }
-    const verdict: SearchProbeVerdict = { readable: true, textValid: !reason, metadata, reusable: true, ...(reason ? { reason } : {}),
-      ...(result.contentHash !== undefined ? { contentHash: result.contentHash } : {}), ...(result.sourceMetadataHash !== undefined ? { sourceMetadataHash: result.sourceMetadataHash } : {}) };
-    cache.entries.set(snapshot.path, { snapshot, result: Promise.resolve(verdict), verdict, users: 0 });
+    const verdict: SearchProbeVerdict = {
+      readable: true,
+      textValid: !reason,
+      metadata,
+      reusable: true,
+      ...(reason ? { reason } : {}),
+      ...(result.contentHash !== undefined ? { contentHash: result.contentHash } : {}),
+      ...(result.sourceMetadataHash !== undefined
+        ? { sourceMetadataHash: result.sourceMetadataHash }
+        : {}),
+    };
+    cache.entries.set(snapshot.path, {
+      snapshot,
+      result: Promise.resolve(verdict),
+      verdict,
+      users: 0,
+    });
   };
 }
 
@@ -568,22 +820,34 @@ async function probeSearchFileBytes(vault: Vault, file: TFile): Promise<SearchPr
     const bytes = new Uint8Array(await vault.readBinary(file));
     // stat 이후 커진 파일도 Rust 예산으로 재검사해 큰 WASM 복사 전에 사유를 보존한다.
     const actualBudget = decodeSourceBytesRust(new Uint8Array(), false, bytes.byteLength);
-    if (!actualBudget?.ok) return unreadableSearchProbe(actualBudget?.reason ?? 'decoder-unavailable');
+    if (!actualBudget?.ok)
+      return unreadableSearchProbe(actualBudget?.reason ?? 'decoder-unavailable');
     const markdown = ['md', 'markdown'].includes(file.extension.toLowerCase());
     const decoded = decodeSourceBytesRust(bytes, markdown);
-    const metadata = markdown && decoded?.ok ? parseSearchFrontmatterContent(file, decoded.text) : {};
+    const metadata =
+      markdown && decoded?.ok ? parseSearchFrontmatterContent(file, decoded.text) : {};
     return {
       readable: decoded !== null,
       textValid: decoded?.ok === true && metadata.frontmatterUnreadable !== true,
-      ...(!decoded?.ok ? { reason: decoded?.reason ?? 'decoder-unavailable' } :
-        metadata.frontmatterUnreadable ? { reason: 'frontmatter-unreadable' } : {}),
+      ...(!decoded?.ok
+        ? { reason: decoded?.reason ?? 'decoder-unavailable' }
+        : metadata.frontmatterUnreadable
+          ? { reason: 'frontmatter-unreadable' }
+          : {}),
       metadata,
       // I/O·코덱·YAML 실패는 같은 stat에서도 복구 후 재시도한다.
-      reusable: (decoded?.ok === true || decoded?.reason === 'binary') && metadata.frontmatterUnreadable !== true,
+      reusable:
+        (decoded?.ok === true || decoded?.reason === 'binary') &&
+        metadata.frontmatterUnreadable !== true,
     };
   } catch (error) {
-    return unreadableSearchProbe(error instanceof RangeError ? 'memory-budget' :
-      error instanceof Error && error.name === 'QuotaExceededError' ? 'quota-exceeded' : 'read-failed');
+    return unreadableSearchProbe(
+      error instanceof RangeError
+        ? 'memory-budget'
+        : error instanceof Error && error.name === 'QuotaExceededError'
+          ? 'quota-exceeded'
+          : 'read-failed',
+    );
   }
 }
 
@@ -650,7 +914,11 @@ async function readCachedSearchProbe(
   return unreadableSearchProbe();
 }
 
-function readSearchEligibilityPolicy(vault: Vault, searchConfig: SearchConfig, chatConfig: ChatConfig) {
+function readSearchEligibilityPolicy(
+  vault: Vault,
+  searchConfig: SearchConfig,
+  chatConfig: ChatConfig,
+) {
   return {
     excludePaths: getEffectiveExcludePaths(searchConfig, chatConfig, vault.configDir),
     excludeExts: [...searchConfig.excludeExts],
@@ -674,8 +942,7 @@ async function planSearchFileIndexability(
       ...toSearchFileEligibilityInput(file),
       ...(!liveFiles.has(file) ? { frontmatterUnreadable: true } : {}),
     }));
-    const probeIndices =
-      planSearchFileContentProbeIndicesRust(inputs, excludePaths, excludeExts);
+    const probeIndices = planSearchFileContentProbeIndicesRust(inputs, excludePaths, excludeExts);
     if (!probeIndices) throw new Error('Rust source probe plan is unavailable.');
     const textProbes = await readSearchFileTextProbes(vault, files, probeIndices, inputs, cache);
     // 이미 읽은 앞 파일이 뒤 파일 I/O 중 바뀌어도 이전 판정을 게시하지 않는다.
@@ -765,8 +1032,13 @@ async function readSearchFileTextProbes(
         const verdict = await readCachedSearchProbe(vault, file, cache);
         const input = inputs[index];
         if (input) Object.assign(input, verdict.metadata);
-        return { index, readable: verdict.readable, sample: '', textValid: verdict.textValid,
-          ...(verdict.reason ? { reason: verdict.reason } : {}) };
+        return {
+          index,
+          readable: verdict.readable,
+          sample: '',
+          textValid: verdict.textValid,
+          ...(verdict.reason ? { reason: verdict.reason } : {}),
+        };
       }),
     );
     for (const probe of batchProbes) {
@@ -831,7 +1103,8 @@ export async function writeJsonToVault(
       throw fallbackError instanceof Error ? fallbackError : renameError;
     }
   }
-}export function getEffectiveExcludePaths(
+}
+export function getEffectiveExcludePaths(
   searchConfig: SearchConfig,
   chatConfig: ChatConfig,
   configDir?: string,
