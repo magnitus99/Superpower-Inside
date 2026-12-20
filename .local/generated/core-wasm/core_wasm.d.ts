@@ -356,6 +356,11 @@ export function plan_context_budget_append_json(remaining_chars: number, text: s
 export function plan_evidence_collection_json(input: string): string;
 
 /**
+ * 설정의 제외 확장자 항목 하나에 대한 팝오버 메타데이터를 계산한다.
+ */
+export function plan_exclude_extension_metadata_json(input_json: string): string;
+
+/**
  * 설정의 제외 경로 항목 하나에 대한 팝오버 메타데이터를 계산한다.
  */
 export function plan_exclude_path_metadata_json(input_json: string): string;
@@ -802,6 +807,7 @@ export interface InitOutput {
     readonly plan_compatibility_tool_calls_json: (a: number, b: number) => [number, number];
     readonly plan_context_budget_append_json: (a: number, b: number, c: number) => [number, number];
     readonly plan_evidence_collection_json: (a: number, b: number) => [number, number];
+    readonly plan_exclude_extension_metadata_json: (a: number, b: number) => [number, number];
     readonly plan_exclude_path_metadata_json: (a: number, b: number) => [number, number];
     readonly plan_folder_lexical_evidence_indices_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number];
     readonly plan_folder_mention_file_indices_json: (a: number, b: number, c: number, d: number, e: number) => [number, number];
