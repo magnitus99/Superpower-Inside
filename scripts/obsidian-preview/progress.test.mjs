@@ -1,33 +1,43 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { formatNumber, setLanguage, t } from '../../src/i18n';
+import { getSearchIndexingProgressDisplay } from '../../src/core/indexing-progress-view';
 import { createIndexingPreviewSummary } from './progress.mjs';
 
+afterEach(() => setLanguage('ko'));
+
 describe('합성 lexical 진행 fixture', () => {
-  it.each(['preparing', 'indexing', 'indexing-existing', 'failed', 'failed-missing'])(
-    '%s는 실제 호스트 필드만 전달한다',
-    (name) => {
-      const summary = createIndexingPreviewSummary(name);
-      expect(summary).not.toBeNull();
-      expect(Object.keys(summary).sort()).toEqual([
-        'activity',
-        'completedFiles',
-        'elapsedMs',
-        'error',
-        'etaConfidence',
-        'etaReason',
-        'etaRemainingMs',
-        'failedFiles',
-        'failureStage',
-        'filesPerSecond',
-        'searchAvailable',
-        'totalFiles',
-        'totalFilesKnown',
-      ]);
-      expect(summary.completedFiles).toBeLessThanOrEqual(summary.totalFiles);
-      expect(summary).not.toHaveProperty('work');
-      expect(summary).not.toHaveProperty('currentFile');
-    },
-  );
+  it.each([
+    'preparing',
+    'indexing',
+    'indexing-existing',
+    'paused',
+    'paused-existing',
+    'failed',
+    'failed-missing',
+  ])('%s는 실제 호스트 필드만 전달한다', (name) => {
+    const summary = createIndexingPreviewSummary(name);
+    expect(summary).not.toBeNull();
+    expect(Object.keys(summary).sort()).toEqual([
+      'activity',
+      'completedFiles',
+      'elapsedMs',
+      'error',
+      'etaConfidence',
+      'etaReason',
+      'etaRemainingMs',
+      'failedFiles',
+      'failureStage',
+      'filesPerSecond',
+      'searchAvailable',
+      'totalFiles',
+      'totalFilesKnown',
+      'unreadableFiles',
+    ]);
+    expect(summary.completedFiles).toBeLessThanOrEqual(summary.totalFiles);
+    expect(summary).not.toHaveProperty('work');
+    expect(summary).not.toHaveProperty('currentFile');
+  });
   it('도달할 수 없는 레거시 상태 이름은 fixture를 만들지 않는다', () => {
     for (const name of [
       'opening',
@@ -84,6 +94,10 @@ describe('합성 lexical 진행 fixture', () => {
     expect(readSnapshot()).toMatchObject({ readiness: 'degraded', indexing: current });
     current = createIndexingPreviewSummary('preparing');
     expect(readSnapshot()).toMatchObject({ readiness: 'preparing', indexing: current });
+    current = createIndexingPreviewSummary('paused');
+    expect(readSnapshot()).toMatchObject({ readiness: 'preparing', indexing: current });
+    current = createIndexingPreviewSummary('paused-existing');
+    expect(readSnapshot()).toMatchObject({ readiness: 'ready', indexing: current });
   });
   it('preparing은 총량 미확인을 유지하고 기존 색인 사용 가능 상태를 구분한다', () => {
     expect(createIndexingPreviewSummary('ready')).toBeNull();
@@ -108,5 +122,82 @@ describe('합성 lexical 진행 fixture', () => {
       searchAvailable: true,
       etaConfidence: 'recent',
     });
+    expect(createIndexingPreviewSummary('paused')).toMatchObject({
+      activity: 'paused',
+      searchAvailable: false,
+      etaRemainingMs: null,
+      filesPerSecond: null,
+    });
+    expect(createIndexingPreviewSummary('paused-existing')).toMatchObject({
+      activity: 'paused',
+      searchAvailable: true,
+      etaRemainingMs: null,
+      filesPerSecond: null,
+    });
+  });
+  it('모든 미리보기 fixture가 공용 compact 표시의 톤·행·숫자 계약을 만든다', () => {
+    setLanguage('en');
+    for (const name of [
+      'preparing',
+      'indexing',
+      'indexing-existing',
+      'paused',
+      'paused-existing',
+      'failed',
+      'failed-missing',
+    ]) {
+      const summary = createIndexingPreviewSummary(name);
+      const display = getSearchIndexingProgressDisplay(summary);
+      const failed = summary.activity === 'failed';
+      const paused = summary.activity === 'paused';
+      expect(display.tone).toBe(failed ? 'danger' : 'neutral');
+      expect(display.headline).toBe(
+        failed
+          ? t('searchSharedFailed')
+          : paused
+            ? t('searchSharedPaused')
+            : summary.activity === 'preparing'
+              ? t('searchSharedPreparing')
+              : summary.searchAvailable
+                ? t('searchSharedIndexingExisting')
+                : t('searchSharedFirstIndex'),
+      );
+      expect(display.rows.some((row) => row.key === 'documents')).toBe(true);
+      expect(display.rows.some((row) => row.key === 'eta')).toBe(true);
+      expect(display.rows.find((row) => row.key === 'unreadable')?.value).toBe(
+        formatNumber(summary.unreadableFiles),
+      );
+      expect(display.rows.filter((row) => row.key === 'failureReason')).toHaveLength(
+        failed ? 1 : 0,
+      );
+      expect(display.rows.filter((row) => row.key === 'failureStage')).toHaveLength(
+        failed ? 1 : 0,
+      );
+      if (paused) {
+        expect(display.rows.find((row) => row.key === 'eta')?.value).toBe(
+          t('searchSharedEtaPaused'),
+        );
+        expect(display.rows.find((row) => row.key === 'recentProgress')?.value).toBe(
+          t('searchSharedRecentProgressPaused'),
+        );
+      }
+      const documents = display.rows.find((row) => row.key === 'documents')?.value;
+      if (summary.totalFilesKnown) {
+        expect(documents).toBe(
+          `${formatNumber(summary.completedFiles)} / ${formatNumber(summary.totalFiles)}`,
+        );
+      } else {
+        expect(documents).toBe(t('searchSharedUnknown'));
+        expect(documents).not.toBe('0 / 0');
+      }
+      if (failed) {
+        expect(display.rows.find((row) => row.key === 'failureReason')?.value).toBe(
+          summary.error ?? t('searchSharedFailureMissing'),
+        );
+        expect(display.rows.find((row) => row.key === 'failureStage')?.value).toBe(
+          summary.failureStage ? t('searchSharedStageIndexing') : t('searchSharedFailureStageMissing'),
+        );
+      }
+    }
   });
 });

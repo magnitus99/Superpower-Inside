@@ -210,7 +210,7 @@ export class Modal {
     document.body.appendChild(this.containerEl);
     const signal = this.abort.signal;
     this.containerEl
-      .querySelector('.modal-close-button')
+      .querySelector('.modal-close-button, .modal-header-button')
       ?.addEventListener('click', () => this.close(), { signal });
     this.containerEl
       .querySelector('.modal-bg')

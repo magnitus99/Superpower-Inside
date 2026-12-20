@@ -31,6 +31,8 @@ describe('헤드리스 Chrome 검수', () => {
         'settings-index-ready-dark-narrow',
         'settings-index-pending-light',
         'settings-index-pending-dark-narrow-en',
+        'settings-update-pending',
+        'settings-update-failure',
         'settings-general-light',
         'settings-general-dark-narrow',
         'settings-general-zoom',
@@ -42,8 +44,19 @@ describe('헤드리스 Chrome 검수', () => {
         'settings-mcp-light',
         'settings-mcp-dark-narrow',
         'settings-reduced-motion',
+        'settings-scope-light',
+        'settings-scope-dark-narrow',
+        'settings-scope-zoom',
         'provider-picker-light',
         'provider-picker-dark-narrow',
+        'quota-parity-settings-light',
+        'quota-parity-settings-dark-narrow',
+        'chat-error-dark',
+        'chat-running-light',
+        'chat-partial-dark',
+        'chat-cancelled-light',
+        'chat-blocked-dark-narrow',
+        'quota-parity-chat-en-dark-narrow',
       ]),
     );
     expect(names).toEqual(
@@ -52,8 +65,35 @@ describe('헤드리스 Chrome 검수', () => {
         'progress-chat-indexing',
         'progress-chat-indexing-existing',
         'progress-search-indexing-existing',
+        'progress-chat-paused',
+        'progress-chat-paused-existing-en',
+        'progress-search-paused-existing',
         'progress-chat-failed',
         'progress-failed-missing-en',
+      ]),
+    );
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'settings-index-paused-light',
+        'settings-index-paused-dark-narrow-en',
+        'settings-index-unreadable-light',
+        'settings-index-unreadable-modal-dark-en',
+      ]),
+    );
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'search-light-narrow',
+        'search-dark-medium',
+        'search-empty-dark',
+        'search-light-320',
+        'search-filters-light-narrow',
+        'search-diagnostics-dark',
+        'search-failed-dark',
+        'search-stale-light',
+        'search-other-dark-narrow',
+        'search-unavailable-light',
+        'search-zoom-light',
+        'search-reduced-motion-dark',
       ]),
     );
     expect(names).not.toEqual(

@@ -1,9 +1,11 @@
 import { SuperpowerInsideSettingTab } from '../../src/settings';
+import { t } from '../../src/i18n';
 
 const defaultSearchStatus = () => ({
   totalCandidates: 12,
   indexedDocuments: 12,
   failedDocuments: 0,
+  unreadableDocuments: 0,
   deferredDocuments: 0,
   lastError: null,
   lastErrorStage: null,
@@ -17,6 +19,10 @@ export function prepareSettingsPlugin(plugin) {
   plugin.resetPluginData ??= async () => {};
   plugin.reconnectMCP ??= async () => [];
   plugin.isSearchIndexing ??= () => false;
+  plugin.isSearchIndexingPaused ??= () => false;
+  plugin.pauseSearchIndexing ??= () => false;
+  plugin.resumeSearchIndexing ??= () => false;
+  plugin.getUnreadableIndexDocuments ??= () => [];
   plugin.getSearchRuntimeState ??= () => ({
     searchStatus: defaultSearchStatus(),
     hasIndexer: true,
@@ -30,6 +36,7 @@ export function prepareSettingsPlugin(plugin) {
       indexedDocuments: 12,
       indexedPassages: 24,
       failedDocuments: 0,
+      unreadableDocuments: 0,
       totalCandidates: 12,
       lastError: null,
       lastErrorStage: null,
@@ -38,7 +45,10 @@ export function prepareSettingsPlugin(plugin) {
       restoreDecision: 'none',
       snapshotBytes: null,
       deferredDocuments: 0,
+      paused: false,
+      active: false,
     }),
+    syncNow: async () => {},
     rebuild: async () => {},
   });
 }
@@ -55,7 +65,9 @@ export async function mountSettingsTab({ app, plugin, params, lang, tabName = 'g
   document.getElementById('preview-leaf').replaceChildren(host);
   tab.display();
   if (tabName !== 'general') {
-    const button = root.querySelector(`#superpower-inside-settings-tab-${tabName}`);
+    const button = root.querySelector(
+      `.superpower-inside-tabs > button.superpower-inside-tab#superpower-inside-settings-tab-${tabName}`,
+    );
     if (!button) throw new Error(`설정 탭을 찾지 못했습니다: ${tabName}`);
     let clickError = null;
     const captureError = (event) => {
@@ -68,7 +80,7 @@ export async function mountSettingsTab({ app, plugin, params, lang, tabName = 'g
   }
   if (params.has('expanded')) {
     root
-      .querySelector('.superpower-inside-provider-disclosure > .superpower-inside-settings-disclosure-button')
+      .querySelector('.superpower-inside-provider-disclosure > .superpower-inside-disclosure-button')
       ?.click();
   }
   await new Promise((done) => setTimeout(done, 160));
@@ -209,15 +221,32 @@ export async function checkSettingsScreen({ root, tabName, params }) {
   check(Boolean(saveState?.getAttribute('data-save-state')), '저장 상태');
   check((saveState?.textContent ?? '').trim().length > 0, '저장 상태 문구');
 
-  const tabs = [...root.querySelectorAll('.superpower-inside-settings-tab')];
+  const tablist = root.querySelector('.superpower-inside-tabs');
+  check(tablist?.getAttribute('role') === 'tablist', '설정 탭 목록');
+  const tabs = [...root.querySelectorAll('.superpower-inside-tab')];
   check(tabs.length === 5, '설정 탭 5개');
+  check(
+    tabs.every(
+      (tab) =>
+        tab.getAttribute('role') === 'tab' &&
+        Boolean(tab.getAttribute('aria-controls')) &&
+        tab.getAttribute('aria-selected') !== null,
+    ),
+    '설정 탭 역할·연결',
+  );
   const activeTab = tabs.find((tab) => tab.classList.contains('is-active'));
   check(activeTab?.id === `superpower-inside-settings-tab-${tabName}`, '활성 설정 탭');
   check(activeTab?.getAttribute('aria-selected') === 'true', '활성 탭 선택 상태');
-  const visiblePanels = [...root.querySelectorAll('.superpower-inside-settings-tab-content')].filter(
-    (panel) => !panel.hidden,
+  const panels = [...root.querySelectorAll('.superpower-inside-tab-panel')];
+  const visiblePanels = panels.filter((panel) => !panel.hidden);
+  check(panels.length === 5 && visiblePanels.length === 1, '단일 활성 패널');
+  const activePanel = visiblePanels[0];
+  check(
+    activePanel?.classList.contains('is-active') &&
+      activePanel?.id === activeTab?.getAttribute('aria-controls') &&
+      activePanel?.getAttribute('role') === 'tabpanel',
+    '활성 패널 연결',
   );
-  check(visiblePanels.length === 1, '단일 활성 패널');
   check(
     tabs.every((tab) => {
       const controls = tab.getAttribute('aria-controls');
@@ -226,39 +255,619 @@ export async function checkSettingsScreen({ root, tabName, params }) {
     '탭과 패널 연결',
   );
 
-  const band = root.querySelector('.superpower-inside-settings-band');
+  const band = root.querySelector('.superpower-inside-status-band');
   check(Boolean(band), '상태 밴드');
-  check(Boolean(band?.querySelector('.superpower-inside-settings-band-mark')), '상태 마크');
+  check(Boolean(band?.querySelector('.superpower-inside-status-band-mark')), '상태 마크');
   check(
-    (band?.querySelector('.superpower-inside-settings-band-headline')?.textContent ?? '').trim()
+    ['neutral', 'success', 'warning', 'danger'].filter((tone) =>
+      band?.classList.contains(`is-${tone}`),
+    ).length === 1,
+    '상태 밴드 톤',
+  );
+  check(
+    (band?.querySelector('.superpower-inside-status-band-headline')?.textContent ?? '').trim()
       .length > 0,
     '상태 헤드라인',
   );
 
   const sectionIcons = root.querySelectorAll(
-    '.superpower-inside-settings-section-icon svg, .superpower-inside-settings-section-action svg',
+    '.superpower-inside-section-icon svg, .superpower-inside-section-action .superpower-inside-icon-button svg',
   );
   check(sectionIcons.length > 0, '섹션 아이콘·헤더 액션');
+  const sectionActions = [
+    ...root.querySelectorAll('.superpower-inside-section-action .superpower-inside-icon-button'),
+  ];
+  if (sectionActions.length > 0) {
+    check(
+      sectionActions.every(
+        (button) =>
+          Boolean(button.getAttribute('aria-label')) && Boolean(button.querySelector('svg')),
+      ),
+      '섹션 헤더 아이콘 버튼',
+    );
+  }
+
+  if (tabName === 'general') {
+    const workspace = root.querySelector(
+      '.superpower-inside-tab-panel.is-active .superpower-inside-settings-workspace',
+    );
+    check(Boolean(workspace), '일반 작업 영역');
+    const sectionTitles = [...root.querySelectorAll(
+      '.superpower-inside-tab-panel.is-active .superpower-inside-section-title',
+    )].map((title) => title.textContent?.trim() ?? '');
+    check(sectionTitles.includes(t('generalBasicsTitle')), '기본 설정 섹션');
+    check(!sectionTitles.includes(t('generalDiagnosticsTitle')), '별도 진단 섹션 없음');
+    const basicsRows = root.querySelectorAll(
+      '.superpower-inside-general-basics-section .setting-item',
+    );
+    check(basicsRows.length === 3, '기본 설정 3행');
+    const band = root.querySelector(
+      '.superpower-inside-general-status-section .superpower-inside-status-band',
+    );
+    check(Boolean(band), '일반 상태 밴드');
+    check(
+      Boolean(
+        band?.querySelector(
+          '.superpower-inside-status-band-extra .superpower-inside-disclosure-button',
+        ),
+      ),
+      '일반 상세 disclosure',
+    );
+    const advanced = root.querySelector('.superpower-inside-general-advanced-section');
+    check(Boolean(advanced), '고급 및 복구 섹션');
+    const advancedTitles = [...(advanced?.querySelectorAll(
+      '.superpower-inside-disclosure-title',
+    ) ?? [])].map((title) => title.textContent?.trim() ?? '');
+    check(
+      advancedTitles.includes(t('generalDiagnosticsDisclosureTitle')),
+      '진단 도구 접힘 통합',
+    );
+    check(
+      advancedTitles.includes(t('generalAutoSaveDisclosureTitle')),
+      '저장 세부 설정 접힘',
+    );
+    check(
+      advancedTitles.includes(t('pluginDataResetTitle')),
+      '플러그인 데이터 초기화 접힘',
+    );
+    check(
+      Boolean(advanced?.querySelector('.superpower-inside-disclosure-button.is-danger')),
+      '초기화 위험 표시',
+    );
+  }
+
+  if (tabName === 'rag') {
+    const activePanel = root.querySelector('.superpower-inside-tab-panel.is-active');
+    check(
+      Boolean(activePanel?.querySelector('.superpower-inside-search-settings-workspace')),
+      '검색 설정 작업 영역',
+    );
+    check(
+      activePanel?.querySelectorAll('.superpower-inside-status-band').length === 1,
+      '검색 상태 밴드 하나',
+    );
+    const searchSections = [
+      ...(activePanel?.querySelectorAll('.superpower-inside-search-settings-section') ?? []),
+    ];
+    check(searchSections.length === 1, '단일 검색 설정 섹션');
+    const searchSection = searchSections[0];
+    check(
+      searchSection?.querySelector('.superpower-inside-section-title')?.textContent?.trim() ===
+        t('searchFoundationTitle'),
+      '검색 설정 섹션 제목',
+    );
+    check(
+      Boolean(searchSection?.querySelector('.superpower-inside-section-icon svg')),
+      '검색 설정 섹션 아이콘',
+    );
+    check(
+      !searchSection?.querySelector('.superpower-inside-section-description'),
+      '자명한 섹션 설명 없음',
+    );
+    const scopeRoot = searchSection?.querySelector('.superpower-inside-search-scope');
+    const scopeButton = scopeRoot?.querySelector('.superpower-inside-disclosure-button');
+    check(
+      Boolean(scopeButton) &&
+        (scopeButton?.textContent ?? '').includes(t('settingsScopeSummary')) &&
+        scopeButton?.getAttribute('aria-expanded') === 'false',
+      '범위와 제외 disclosure',
+    );
+    const scopePanelId = scopeButton?.getAttribute('aria-controls') ?? '';
+    const scopePanel = scopePanelId
+      ? searchSection?.querySelector(`#${CSS.escape(scopePanelId)}`)
+      : null;
+    check(
+      Boolean(scopePanel) &&
+        scopePanel?.classList.contains('superpower-inside-search-scope-panel') &&
+        scopePanel?.classList.contains('is-collapsed'),
+      '범위와 제외 패널 연결·기본 접힘',
+    );
+    check(
+      !activePanel?.querySelector('[class*="superpower-inside-rag-"]'),
+      '레거시 검색 설정 클래스 없음',
+    );
+    check(
+      activePanel?.querySelectorAll('.setting-item').length === 0,
+      '검색 탭 프리미티브 행 사용',
+    );
+  }
+
+  if (tabName === 'mcp') {
+    const statusBody = root.querySelector('.superpower-inside-mcp-status');
+    check(Boolean(statusBody), 'MCP 상태 영역');
+    const mcpBand = statusBody?.querySelector('.superpower-inside-status-band');
+    check(Boolean(mcpBand), 'MCP 상태 밴드');
+    check(
+      (mcpBand?.querySelector('.superpower-inside-status-band-meta')?.textContent ?? '').includes(
+        '/',
+      ),
+      'MCP 연결 수 메타',
+    );
+    const reconnect = mcpBand?.querySelector(
+      '.superpower-inside-status-band-action .superpower-inside-button',
+    );
+    check(
+      Boolean(reconnect) &&
+        reconnect?.getAttribute('aria-label') === t('mcpReconnect') &&
+        reconnect?.getAttribute('type') === 'button' &&
+        Boolean(reconnect?.querySelector('svg')),
+      'MCP 재연결 행동',
+    );
+    check(
+      statusBody?.querySelectorAll('.superpower-inside-row-list, .superpower-inside-row').length ===
+        0,
+      'MCP 상태 목록 중복 없음',
+    );
+
+    const mcpSections = [
+      ...root.querySelectorAll('.superpower-inside-mcp-settings-workspace > .superpower-inside-section'),
+    ];
+    const sectionTitles = mcpSections.map(
+      (section) => section.querySelector('.superpower-inside-section-title')?.textContent?.trim() ?? '',
+    );
+    check(
+      sectionTitles.includes(t('mcpServersSectionTitle')) &&
+        sectionTitles.includes(t('mcpAdvancedSectionTitle')) &&
+        !sectionTitles.includes(t('mcpEnvironmentSectionTitle')),
+      'MCP 서버·고급 섹션 통합',
+    );
+    const serversSection = mcpSections.find(
+      (section) =>
+        section.querySelector('.superpower-inside-section-title')?.textContent?.trim() ===
+        t('mcpServersSectionTitle'),
+    );
+    const addButton = serversSection?.querySelector(
+      '.superpower-inside-section-action .superpower-inside-icon-button',
+    );
+    check(
+      Boolean(addButton) &&
+        addButton?.getAttribute('aria-label') === t('settingsAddServer') &&
+        addButton?.getAttribute('title') === t('settingsAddServer') &&
+        Boolean(addButton?.querySelector('svg')),
+      'MCP 서버 추가 헤더 행동',
+    );
+    const addCandidates = [...root.querySelectorAll('button')].filter(
+      (button) =>
+        button.getAttribute('aria-label') === t('settingsAddServer') ||
+        (button.textContent ?? '').trim() === t('settingsAddServer'),
+    );
+    check(addCandidates.length === 1, 'MCP 서버 추가 버튼 중복 없음');
+
+    const serverRows = [...(serversSection?.querySelectorAll('.superpower-inside-list-row') ?? [])];
+    check(serverRows.length >= 1, 'MCP 서버 목록 행');
+    check(
+      serverRows.every((row) => {
+        const main = row.querySelector('.superpower-inside-list-row-main');
+        const title = main?.querySelector('.superpower-inside-list-row-title')?.textContent?.trim();
+        const subtitle = main
+          ?.querySelector('.superpower-inside-list-row-subtitle')
+          ?.textContent?.trim();
+        const trailing = row.querySelector('.superpower-inside-list-row-trailing');
+        const buttons = [
+          ...row.querySelectorAll(
+            '.superpower-inside-list-row-actions .superpower-inside-icon-button',
+          ),
+        ];
+        return (
+          main?.tagName === 'DIV' &&
+          !main.querySelector('button') &&
+          Boolean(title) &&
+          Boolean(subtitle) &&
+          Boolean(trailing?.textContent?.trim()) &&
+          trailing?.classList.contains('superpower-inside-list-row-status') === true &&
+          ['neutral', 'success', 'warning', 'danger'].filter((tone) =>
+            row.classList.contains(`is-${tone}`),
+          ).length === 1 &&
+          buttons.length === 2 &&
+          buttons.every(
+            (button) =>
+              Boolean(button.getAttribute('aria-label')) &&
+              Boolean(button.getAttribute('title')) &&
+              Boolean(button.querySelector('svg')),
+          ) &&
+          buttons.some(
+            (button) =>
+              button.getAttribute('aria-label') === t('settingsEditServerNamed', { name: title }),
+          ) &&
+          buttons.some(
+            (button) =>
+              button.getAttribute('aria-label') === t('settingsDeleteServerNamed', { name: title }),
+          )
+        );
+      }),
+      'MCP 서버 행·독립 제어',
+    );
+    check(
+      !(root.textContent ?? '').includes(t('settingsMcpApplied')),
+      'MCP 적용 자명 문구 없음',
+    );
+
+    const advanced = mcpSections.find(
+      (section) =>
+        section.querySelector('.superpower-inside-section-title')?.textContent?.trim() ===
+        t('mcpAdvancedSectionTitle'),
+    );
+    check(Boolean(advanced), 'MCP 고급 섹션');
+    const advancedTitles = [...(advanced?.querySelectorAll('.superpower-inside-disclosure-title') ?? [])].map(
+      (title) => title.textContent?.trim() ?? '',
+    );
+    check(
+      advancedTitles.includes(t('settingsMcpJsonTitle')) &&
+        advancedTitles.includes(t('mcpEnvironmentDetailsTitle')),
+      'MCP 고급 disclosure 구성',
+    );
+    check(
+      advanced?.querySelectorAll('.superpower-inside-disclosure-panel.is-collapsed').length === 2,
+      'MCP 고급 기본 접힘',
+    );
+  }
+
+  if (tabName === 'chat') {
+    const activePanel = root.querySelector('.superpower-inside-tab-panel.is-active');
+    const workspace = activePanel?.querySelector('.superpower-inside-chat-settings-workspace');
+    check(Boolean(workspace), '채팅 설정 작업 영역');
+    const sections = [
+      ...(workspace?.querySelectorAll(':scope > .superpower-inside-section') ?? []),
+    ];
+    const sectionTitles = sections.map(
+      (section) =>
+        section.querySelector('.superpower-inside-section-title')?.textContent?.trim() ?? '',
+    );
+    check(
+      sectionTitles.length === 3 &&
+        sectionTitles.includes(t('chatPromptSectionTitle')) &&
+        sectionTitles.includes(t('chatStorageSectionTitle')) &&
+        sectionTitles.includes(t('chatToolsSectionTitle')),
+      '채팅 설정 섹션 구성',
+    );
+    check(
+      sections.every((section) => !section.querySelector('.superpower-inside-section-description')),
+      '채팅 섹션 자명한 설명 없음',
+    );
+    check(
+      activePanel?.querySelectorAll('.setting-item').length === 0 &&
+        activePanel?.querySelectorAll('.superpower-inside-settings-block').length === 0,
+      '채팅 탭 프리미티브 행 사용',
+    );
+    check(
+      [...(activePanel?.querySelectorAll('.superpower-inside-button.is-primary') ?? [])].length <=
+        1 && activePanel?.querySelectorAll('.mod-cta').length === 0,
+      '채팅 탭 주 행동 하나',
+    );
+
+    const chatBand = root.querySelector(
+      '.superpower-inside-chat-status-section .superpower-inside-status-band',
+    );
+    check(
+      chatBand?.classList.contains('is-success') === true &&
+        (chatBand?.querySelector('.superpower-inside-status-band-headline')?.textContent ?? '')
+          .trim()
+          .length > 0 &&
+        (chatBand?.querySelector('.superpower-inside-status-band-headline')?.textContent ?? '')
+          .trim() !== t('chatReadinessModelMissing') &&
+        !chatBand?.querySelector('.superpower-inside-row-list') &&
+        !root.querySelector('.superpower-inside-chat-status-section .superpower-inside-disclosure'),
+      '채팅 모델 준비 상태 밴드',
+    );
+
+    const defaultModel = [...(activePanel?.querySelectorAll('select') ?? [])].find(
+      (select) => select.getAttribute('aria-label') === t('defaultModel'),
+    );
+    check(
+      defaultModel?.closest('.superpower-inside-row') !== null && defaultModel?.disabled === false,
+      '기본 모델 행',
+    );
+
+    const openButton = activePanel?.querySelector('button.superpower-inside-prompt-library-open');
+    check(
+      openButton?.classList.contains('is-secondary') === true &&
+        (openButton?.textContent ?? '').trim() === t('openLabel') &&
+        openButton?.getAttribute('aria-label') === t('promptLibraryOpen'),
+      '프롬프트 보관함 보조 행동',
+    );
+
+    const systemDisclosure = [
+      ...(activePanel?.querySelectorAll('.superpower-inside-chat-prompt-panel') ?? []),
+    ]
+      .map((panel) => panel.closest('.superpower-inside-disclosure'))
+      .find(
+        (disclosure) =>
+          disclosure?.querySelector('.superpower-inside-disclosure-title')?.textContent?.trim() ===
+          t('systemPrompt'),
+      );
+    const systemButton = systemDisclosure?.querySelector('.superpower-inside-disclosure-button');
+    const systemPanel = systemDisclosure?.querySelector('.superpower-inside-disclosure-panel');
+    const promptTextarea = systemPanel?.querySelector(
+      'textarea.superpower-inside-chat-system-prompt',
+    );
+    const promptLabel = promptTextarea?.id
+      ? systemPanel?.querySelector(`label[for="${CSS.escape(promptTextarea.id)}"]`)
+      : null;
+    check(
+      Boolean(systemDisclosure) &&
+        systemButton?.getAttribute('aria-expanded') === 'false' &&
+        systemPanel?.classList.contains('is-collapsed') === true &&
+        (systemButton?.querySelector('.superpower-inside-disclosure-summary')?.textContent ?? '')
+          .trim().length > 0 &&
+        promptTextarea?.getAttribute('aria-label') === t('systemPrompt') &&
+        Boolean(promptLabel) &&
+        Boolean(
+          systemPanel?.querySelector(
+            'button.superpower-inside-button.superpower-inside-chat-prompt-reset',
+          ),
+        ),
+      '시스템 프롬프트 접힘 행',
+    );
+    const shortcutDisclosure = [...(systemPanel?.querySelectorAll('.superpower-inside-disclosure') ?? [])].find(
+      (disclosure) =>
+        disclosure.querySelector('.superpower-inside-disclosure-title')?.textContent?.trim() ===
+        t('chatPromptShortcutsTitle'),
+    );
+    check(
+      Boolean(shortcutDisclosure) &&
+        shortcutDisclosure
+          ?.querySelector('.superpower-inside-disclosure-button')
+          ?.getAttribute('aria-expanded') === 'false',
+      '빠른 시작 프리셋 접힘',
+    );
+
+    const folderControl = activePanel?.querySelector('.superpower-inside-folder-control');
+    const folderInput = folderControl?.querySelector('input');
+    const folderPicker = folderControl?.querySelector('.superpower-inside-folder-picker');
+    const folderSelect = folderPicker?.querySelector('select');
+    const pickerStyle = folderPicker ? getComputedStyle(folderPicker) : null;
+    check(
+      folderInput?.getAttribute('aria-label') === t('chatSaveFolder') &&
+        folderInput?.value === 'Examples' &&
+        folderSelect?.getAttribute('aria-label') === t('settingsChooseFolder') &&
+        pickerStyle?.width === '32px' &&
+        pickerStyle?.height === '32px',
+      '채팅 저장 폴더 단일 컨트롤',
+    );
+
+    const autoSaveToggle = activePanel?.querySelector(
+      `.checkbox-container[role="switch"][aria-label="${t('chatAutoSave')}"]`,
+    );
+    check(autoSaveToggle?.getAttribute('aria-checked') === 'false', '자동 저장 토글');
+    const storageDisclosure = [
+      ...(activePanel?.querySelectorAll('.superpower-inside-disclosure') ?? []),
+    ].find(
+      (disclosure) =>
+        disclosure.querySelector('.superpower-inside-disclosure-title')?.textContent?.trim() ===
+        t('chatStorageDetailsTitle'),
+    );
+    const delayInput = storageDisclosure?.querySelector('input[type="number"]');
+    const dependentReason = storageDisclosure?.querySelector(
+      '.superpower-inside-settings-dependent-reason',
+    );
+    check(
+      storageDisclosure
+        ?.querySelector('.superpower-inside-disclosure-button')
+        ?.getAttribute('aria-expanded') === 'false' &&
+        delayInput?.getAttribute('aria-label') === t('chatAutoSaveDelay') &&
+        delayInput?.disabled === true &&
+        dependentReason?.hidden === false,
+      '저장 세부 조정 종속 입력',
+    );
+
+    const policySelect = [...(activePanel?.querySelectorAll('select') ?? [])].find(
+      (select) => select.getAttribute('aria-label') === t('mcpToolExecutionPolicy'),
+    );
+    const toolWarning = activePanel?.querySelector('.superpower-inside-chat-tool-warning');
+    check(
+      policySelect?.value === 'always-auto' &&
+        policySelect?.options.length === 3 &&
+        toolWarning?.hidden === false,
+      'MCP 도구 실행 정책 경고 조건',
+    );
+    const toolDisclosure = [
+      ...(activePanel?.querySelectorAll('.superpower-inside-disclosure') ?? []),
+    ].find(
+      (disclosure) =>
+        disclosure.querySelector('.superpower-inside-disclosure-title')?.textContent?.trim() ===
+        t('chatToolDetailsTitle'),
+    );
+    check(
+      Boolean(
+        toolDisclosure?.querySelector(
+          `.checkbox-container[role="switch"][aria-label="${t('mcpMentionOnly')}"]`,
+        ),
+      ) && toolDisclosure?.querySelector('.superpower-inside-disclosure-panel.is-collapsed'),
+      '도구 세부 조정 접힘',
+    );
+
+    const advancedDisclosure = [
+      ...(workspace?.querySelectorAll(':scope > .superpower-inside-disclosure') ?? []),
+    ].find(
+      (disclosure) =>
+        disclosure.querySelector('.superpower-inside-disclosure-title')?.textContent?.trim() ===
+        t('settingsChatAdvancedTitle'),
+    );
+    const advancedPanel = advancedDisclosure?.querySelector('.superpower-inside-disclosure-panel');
+    check(
+      advancedDisclosure
+        ?.querySelector('.superpower-inside-disclosure-button')
+        ?.getAttribute('aria-expanded') === 'false' &&
+        advancedPanel?.querySelectorAll('.superpower-inside-section').length === 0 &&
+        Boolean(
+          advancedPanel?.querySelector(
+            `.checkbox-container[role="switch"][aria-label="${t('pluginAwareGeneration')}"]`,
+          ),
+        ) &&
+        advancedPanel?.querySelector('.superpower-inside-advanced-warning')?.hidden === true &&
+        advancedPanel?.querySelector('.superpower-inside-advanced-limit')?.hidden === true,
+      '고급 응답 설정 마지막 접힘',
+    );
+  }
 
   if (tabName === 'providers') {
+    const providerSections = [
+      ...root.querySelectorAll(
+        '.superpower-inside-provider-workspace > .superpower-inside-section',
+      ),
+    ];
+    const sectionTitle = (section) =>
+      section?.querySelector('.superpower-inside-section-title')?.textContent?.trim() ?? '';
+    check(providerSections.length >= 2, '연결 목록·한도 섹션');
+    const connectionsSection = providerSections.find(
+      (section) => sectionTitle(section) === t('providerConnectionsSectionTitle'),
+    );
+    check(Boolean(connectionsSection), '연결 목록 섹션');
+    const addButton = connectionsSection?.querySelector(
+      '.superpower-inside-section-action .superpower-inside-icon-button',
+    );
+    check(
+      Boolean(addButton) &&
+        addButton?.getAttribute('aria-label') === t('settingsAuto268') &&
+        addButton?.getAttribute('title') === t('settingsAuto268') &&
+        Boolean(addButton?.querySelector('svg')),
+      '연결 추가 헤더 행동',
+    );
+    const quotaSection = providerSections.find(
+      (section) => sectionTitle(section) === t('quotaSectionTitle'),
+    );
+    check(Boolean(quotaSection), '한도 조회 섹션');
+    const intervalInput = quotaSection?.querySelector('[data-quota-interval]');
+    check(
+      intervalInput?.tagName === 'INPUT' &&
+        intervalInput?.type === 'number' &&
+        intervalInput?.getAttribute('aria-label') === t('quotaIntervalName'),
+      '한도 확인 간격 입력',
+    );
+    check(
+      quotaSection?.querySelectorAll('.superpower-inside-row').length === 1 &&
+        quotaSection?.querySelectorAll('.setting-item').length === 0,
+      '한도 조회 단일 행',
+    );
     const rows = root.querySelectorAll('.superpower-inside-provider-disclosure');
-    if (rows.length > 0) {
+    const statusBand = root.querySelector(
+      '.superpower-inside-provider-status-section .superpower-inside-status-band',
+    );
+    if (statusBand) {
+      const meta = statusBand.querySelector('.superpower-inside-status-band-meta');
+      check(
+        (meta?.hidden === true || (meta?.textContent ?? '').trim().length > 0) &&
+          !(meta?.textContent ?? '').includes('활성 '),
+        '연결 상태 요약 중복 없음',
+      );
+    }
+    if (rows.length === 0) {
+      check(
+        Boolean(connectionsSection?.querySelector('.superpower-inside-settings-empty')),
+        '빈 연결 목록 안내',
+      );
+    } else {
       check(
         [...rows].every((row) => {
-          const button = row.querySelector('.superpower-inside-settings-disclosure-button');
+          const button = row.querySelector('.superpower-inside-disclosure-button');
+          const contentId = button?.getAttribute('aria-controls');
+          const panel = contentId
+            ? row.querySelector(`#${CSS.escape(contentId)}`)
+            : null;
+          const value = button?.querySelector('.superpower-inside-disclosure-value');
+          const valueContent = value?.querySelector(
+            '.superpower-inside-disclosure-value-content',
+          );
+          const quota = valueContent?.querySelector('.superpower-inside-provider-quota');
+          const status = valueContent?.querySelector(
+            '.superpower-inside-tone-status.superpower-inside-provider-disclosure-status',
+          );
+          const toneClasses = ['neutral', 'success', 'warning', 'danger'].filter((tone) =>
+            status?.classList.contains(`is-${tone}`),
+          );
           return (
-            Boolean(button?.querySelector('.superpower-inside-provider-title-name')) &&
-            Boolean(button?.querySelector('.superpower-inside-provider-quota')) &&
-            Boolean(button?.querySelector('.superpower-inside-provider-disclosure-status')) &&
-            Boolean(button?.querySelector('.superpower-inside-settings-disclosure-icon'))
+            Boolean(button?.querySelector('.superpower-inside-provider-title-name')?.textContent?.trim()) &&
+            Boolean(
+              button?.querySelector('.superpower-inside-disclosure-description')?.textContent?.trim(),
+            ) &&
+            Boolean(quota) &&
+            Boolean(status) &&
+            Boolean(status?.textContent?.trim()) &&
+            Boolean(status?.dataset.providerTone) &&
+            toneClasses.length === 1 &&
+            Boolean(value?.querySelector('.superpower-inside-disclosure-icon svg')) &&
+            button?.getAttribute('aria-expanded') !== null &&
+            Boolean(panel?.classList.contains('superpower-inside-disclosure-panel'))
           );
         }),
-        '연결 행 구성',
+        '연결 행 구성·값 클러스터',
+      );
+      check(
+        [...rows].every((row) => {
+          const panel = row.querySelector('.superpower-inside-disclosure-panel');
+          if (!panel?.classList.contains('superpower-inside-provider-profile-content')) {
+            return false;
+          }
+          const style = getComputedStyle(panel);
+          return (
+            style.boxShadow === 'none' &&
+            style.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+            panel.querySelectorAll('.superpower-inside-section').length === 0
+          );
+        }),
+        '펼친 패널 평면·중첩 카드 없음',
+      );
+      const providerContent = root.querySelector(
+        '.superpower-inside-provider-profile-content',
+      );
+      check(
+        (providerContent?.querySelectorAll(
+          '.superpower-inside-provider-connection-group > .superpower-inside-row',
+        ).length ?? 0) >= 3,
+        '연결 설정 행',
+      );
+      const enabledToggle = providerContent?.querySelector(
+        '.superpower-inside-provider-connection-group .superpower-inside-row .checkbox-container',
+      );
+      check(Boolean(enabledToggle?.getAttribute('aria-label')), '활성 토글 접근 이름');
+      check(
+        Boolean(providerContent?.querySelector('.superpower-inside-provider-model-group')),
+        '채팅 모델 그룹',
       );
       if (params.has('expanded')) {
+        const expanded = root.querySelector('.superpower-inside-provider-disclosure.is-open');
         check(
-          Boolean(root.querySelector('.superpower-inside-provider-disclosure.is-open')),
+          Boolean(
+            expanded?.querySelector('.superpower-inside-disclosure-button[aria-expanded="true"]'),
+          ),
           '펼친 연결',
+        );
+        const panel = expanded?.querySelector('.superpower-inside-disclosure-panel');
+        check(
+          Boolean(panel) && !panel?.classList.contains('is-collapsed') && panel?.inert === false,
+          '펼친 패널 표시',
+        );
+        check(
+          Boolean(expanded?.querySelector('.superpower-inside-provider-model-row')),
+          '모델 목록 행',
+        );
+        check(
+          Boolean(expanded?.querySelector('.superpower-inside-provider-model-format')),
+          '모델 형식 칩',
+        );
+        check(
+          Boolean(expanded?.querySelector('.superpower-inside-disclosure-button.is-danger')),
+          '파괴적 제거 접힘',
         );
       }
     }
@@ -271,7 +880,7 @@ export async function checkSettingsScreen({ root, tabName, params }) {
   );
   check(root.scrollWidth <= root.clientWidth + 1, '설정 가로 넘침 없음');
 
-  const disclosureButton = [...root.querySelectorAll('.superpower-inside-settings-disclosure-button')].find(
+  const disclosureButton = [...root.querySelectorAll('.superpower-inside-disclosure-button')].find(
     (button) =>
       !button.closest('.superpower-inside-provider-disclosure') &&
       button.getClientRects().length > 0 &&
@@ -280,10 +889,13 @@ export async function checkSettingsScreen({ root, tabName, params }) {
   if (disclosureButton) {
     const contentId = disclosureButton.getAttribute('aria-controls');
     const content = contentId ? root.querySelector(`#${CSS.escape(contentId)}`) : null;
+    check(Boolean(contentId) && Boolean(content), '펼침 제어 연결');
     disclosureButton.click();
     check(disclosureButton.getAttribute('aria-expanded') === 'true', '펼침 상태');
     if (content) {
       check(!content.classList.contains('is-collapsed'), '펼친 내용 표시');
+      check(content.inert === false, '펼친 내용 포커스 가능');
+      check(root.scrollWidth <= root.clientWidth + 1, '펼친 내용 가로 넘침 없음');
       if (params.has('reducedMotion')) {
         check(
           getComputedStyle(content).animationName === 'none',
@@ -293,6 +905,10 @@ export async function checkSettingsScreen({ root, tabName, params }) {
     }
     disclosureButton.click();
     check(disclosureButton.getAttribute('aria-expanded') === 'false', '접힘 상태');
+    if (content) {
+      check(content.classList.contains('is-collapsed'), '접힌 내용 숨김');
+      check(content.inert === true, '접힌 내용 포커스 제외');
+    }
   }
 
   if (params.has('reducedMotion')) {
