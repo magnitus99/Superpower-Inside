@@ -1,4 +1,4 @@
-import { t } from '../i18n';
+import { formatNumber, t } from '../i18n';
 import { formatLogError } from '../utils/logger';
 import type { IndexingEtaReason } from './indexing-eta';
 import type {
@@ -13,12 +13,11 @@ export interface SearchIndexingProgressDisplay {
   rows: readonly { key: string; label: string; value: string }[];
 }
 
-const numberFormat = new Intl.NumberFormat('en-US');
 const rateFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 
 function count(value: number | null | undefined, fallback = t('searchSharedUnknown')): string {
   return value !== null && value !== undefined && Number.isFinite(value) && value >= 0
-    ? numberFormat.format(value)
+    ? formatNumber(value)
     : fallback;
 }
 
@@ -30,20 +29,20 @@ function formatDuration(ms: number): string {
   if (hours > 0) {
     return minutes > 0
       ? t('searchSharedDurationHoursMinutes', {
-          hours: numberFormat.format(hours),
-          minutes: numberFormat.format(minutes),
+          hours: formatNumber(hours),
+          minutes: formatNumber(minutes),
         })
-      : t('searchSharedDurationHours', { hours: numberFormat.format(hours) });
+      : t('searchSharedDurationHours', { hours: formatNumber(hours) });
   }
   if (minutes > 0) {
     return seconds > 0
       ? t('searchSharedDurationMinutesSeconds', {
-          minutes: numberFormat.format(minutes),
-          seconds: numberFormat.format(seconds),
+          minutes: formatNumber(minutes),
+          seconds: formatNumber(seconds),
         })
-      : t('searchSharedDurationMinutes', { minutes: numberFormat.format(minutes) });
+      : t('searchSharedDurationMinutes', { minutes: formatNumber(minutes) });
   }
-  return t('searchSharedDurationSeconds', { seconds: numberFormat.format(seconds) });
+  return t('searchSharedDurationSeconds', { seconds: formatNumber(seconds) });
 }
 
 const etaReasonKeys = {
@@ -83,26 +82,42 @@ export function getSearchIndexingProgressDisplay(
   summary: SearchIndexingProgressSummary,
 ): SearchIndexingProgressDisplay {
   const failed = summary.activity === 'failed';
+  const paused = summary.activity === 'paused';
   const headline = failed
     ? t('searchSharedFailed')
-    : summary.activity === 'preparing'
-      ? t('searchSharedPreparing')
-      : summary.searchAvailable
-        ? t('searchSharedIndexingExisting')
-        : t('searchSharedFirstIndex');
+    : paused
+      ? t('searchSharedPaused')
+      : summary.activity === 'preparing'
+        ? t('searchSharedPreparing')
+        : summary.searchAvailable
+          ? t('searchSharedIndexingExisting')
+          : t('searchSharedFirstIndex');
   const detail = failed
     ? t('searchSharedFailedDetail')
-    : summary.searchAvailable
-      ? t('searchSharedServingDetail')
-      : t('searchSharedUnavailableDetail');
+    : paused
+      ? summary.searchAvailable
+        ? t('searchSharedPausedServingDetail')
+        : t('searchSharedPausedUnavailableDetail')
+      : summary.searchAvailable
+        ? t('searchSharedServingDetail')
+        : t('searchSharedUnavailableDetail');
   const completed = summary.totalFilesKnown
     ? t('searchIndexingProgressFilesValue', {
         completed: count(summary.completedFiles),
         total: count(summary.totalFiles),
       })
     : t('searchSharedUnknown');
+  const unreadable = count(summary.unreadableFiles);
   const remaining = summary.totalFilesKnown
-    ? Math.max(0, summary.totalFiles - summary.completedFiles - summary.failedFiles)
+    ? Math.max(
+        0,
+        summary.totalFiles -
+          summary.completedFiles -
+          summary.failedFiles -
+          (Number.isFinite(summary.unreadableFiles) && summary.unreadableFiles > 0
+            ? summary.unreadableFiles
+            : 0),
+      )
     : null;
   const elapsedMs = finiteNonNegative(summary.elapsedMs);
   const etaRemainingMs = finiteNonNegative(summary.etaRemainingMs);
@@ -114,6 +129,9 @@ export function getSearchIndexingProgressDisplay(
   if (failed) {
     etaValue = t('searchSharedEtaUnavailable');
     etaBasis = t('searchSharedEtaUnavailable');
+  } else if (paused) {
+    etaValue = t('searchSharedEtaPaused');
+    etaBasis = t('searchSharedEtaBasisPaused');
   } else if (etaReason === 'complete') {
     etaValue = formatDuration(0);
     etaBasis = t('searchSharedEtaBasisComplete');
@@ -139,11 +157,13 @@ export function getSearchIndexingProgressDisplay(
   }
   const recentProgress = failed
     ? t('searchSharedUnknown')
-    : filesPerSecond === null
-      ? t('searchSharedUnknown')
-      : filesPerSecond <= 0
-        ? t('searchSharedNoRecentProgress')
-        : t('searchSharedRateValue', { rate: rateFormat.format(filesPerSecond) });
+    : paused
+      ? t('searchSharedRecentProgressPaused')
+      : filesPerSecond === null
+        ? t('searchSharedUnknown')
+        : filesPerSecond <= 0
+          ? t('searchSharedNoRecentProgress')
+          : t('searchSharedRateValue', { rate: rateFormat.format(filesPerSecond) });
   return {
     headline,
     detail,
@@ -169,6 +189,11 @@ export function getSearchIndexingProgressDisplay(
         key: 'failed',
         label: t('searchSharedFailedLabel'),
         value: count(summary.failedFiles),
+      },
+      {
+        key: 'unreadable',
+        label: t('searchSharedUnreadableLabel'),
+        value: unreadable,
       },
       {
         key: 'remaining',
@@ -202,7 +227,14 @@ function updateText(element: HTMLElement | null, text: string): void {
 }
 
 const visibleRowKeys = ['failureReason', 'failureStage', 'documents', 'eta'] as const;
-const detailRowKeys = ['failed', 'remaining', 'elapsed', 'recentProgress', 'etaBasis'] as const;
+const detailRowKeys = [
+  'failed',
+  'unreadable',
+  'remaining',
+  'elapsed',
+  'recentProgress',
+  'etaBasis',
+] as const;
 
 /** 고정 DOM을 재사용해 숫자·상태 갱신 동안 펼침과 키보드 포커스를 보존합니다. */
 export function renderSearchIndexingProgress(
@@ -215,6 +247,10 @@ export function renderSearchIndexingProgress(
     root = container.createDiv({ cls: 'superpower-inside-indexing-progress' });
     const header = root.createDiv({ cls: 'superpower-inside-indexing-header' });
     header.createSpan({
+      cls: 'superpower-inside-indexing-mark',
+      attr: { 'aria-hidden': 'true' },
+    });
+    header.createSpan({
       cls: 'superpower-inside-indexing-headline',
       attr: { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' },
     });
@@ -222,7 +258,6 @@ export function renderSearchIndexingProgress(
       cls: 'superpower-inside-indexing-toggle',
       attr: { type: 'button', 'aria-expanded': 'false' },
     });
-    root.createDiv({ cls: 'superpower-inside-indexing-detail' });
     const stageList = root.createEl('dl', { cls: 'superpower-inside-indexing-stage' });
     for (const key of visibleRowKeys) {
       const item = stageList.createDiv({
@@ -251,9 +286,8 @@ export function renderSearchIndexingProgress(
       updateText(button, t(open ? 'searchSharedDetailsHide' : 'searchSharedDetailsShow'));
     });
   }
-  root.className = `superpower-inside-indexing-progress tone-${display.tone}`;
+  root.className = `superpower-inside-indexing-progress is-${display.tone}`;
   updateText(root.querySelector('.superpower-inside-indexing-headline'), display.headline);
-  updateText(root.querySelector('.superpower-inside-indexing-detail'), display.detail);
   const button = root.querySelector<HTMLElement>('.superpower-inside-indexing-toggle');
   updateText(
     button,

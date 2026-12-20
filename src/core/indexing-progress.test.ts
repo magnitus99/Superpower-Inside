@@ -7,6 +7,7 @@ function status(override: Partial<SearchStatusSummary> = {}): SearchStatusSummar
     totalCandidates: 4000,
     indexedDocuments: 3700,
     failedDocuments: 0,
+    unreadableDocuments: 0,
     deferredDocuments: 300,
     lastError: null,
     lastErrorStage: null,
@@ -32,6 +33,53 @@ describe('검색 색인 현황 계산', () => {
         }),
       ),
     ).toBe(1);
+  });
+
+  it('읽을 수 없는 파일은 남은 작업에서 제외하고 최신 상태로 판정한다', () => {
+    expect(
+      getPendingSearchDocuments(
+        status({
+          totalCandidates: 10,
+          indexedDocuments: 8,
+          failedDocuments: 0,
+          unreadableDocuments: 2,
+          deferredDocuments: 0,
+        }),
+      ),
+    ).toBe(0);
+    expect(
+      isSearchStatusUpToDate(
+        status({
+          totalCandidates: 10,
+          indexedDocuments: 8,
+          unreadableDocuments: 2,
+          failedDocuments: 0,
+          deferredDocuments: 0,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isSearchStatusUpToDate(
+        status({
+          totalCandidates: 10,
+          indexedDocuments: 8,
+          unreadableDocuments: 1,
+          failedDocuments: 0,
+          deferredDocuments: 0,
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isSearchStatusUpToDate(
+        status({
+          totalCandidates: 10,
+          indexedDocuments: 8,
+          unreadableDocuments: 1,
+          failedDocuments: 1,
+          deferredDocuments: 0,
+        }),
+      ),
+    ).toBe(false);
   });
 
   it('모든 후보가 실패·대기 없이 색인되었을 때만 최신이다', () => {

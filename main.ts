@@ -47,6 +47,7 @@ import {
 import { CHAT_VIEW_TYPE, ChatView } from './src/chat/view';
 import { SEARCH_VIEW_TYPE, SearchView } from './src/search/view';
 import { LexicalIndexService } from './src/core/lexical-index-service';
+import type { LexicalUnreadableDocument } from './src/core/lexical-index-service';
 import { ObsidianLexicalIndexHost } from './src/core/obsidian-lexical-index-host';
 import { collectLexicalSearchSource } from './src/search/lexical-search-source';
 import { createIndexedSearchPort } from './src/search/engine-adapter';
@@ -322,9 +323,32 @@ export default class SuperpowerInsidePlugin extends Plugin {
   isSearchIndexing(): boolean {
     const status = this.lexicalIndexService?.getStatus();
     if (!status) return false;
-    return (
-      status.state === 'loading' || status.state === 'building' || status.deferredDocuments > 0
-    );
+    return status.active;
+  }
+
+  isSearchIndexingPaused(): boolean {
+    return this.lexicalIndexService?.getStatus().paused ?? false;
+  }
+
+  pauseSearchIndexing(): boolean {
+    const service = this.lexicalIndexService;
+    if (typeof service?.pause !== 'function' || !service.pause()) return false;
+    this.refreshBus?.emit('rag', { status: 'success' });
+    return true;
+  }
+
+  resumeSearchIndexing(): boolean {
+    const service = this.lexicalIndexService;
+    if (typeof service?.resume !== 'function' || !service.resume()) return false;
+    this.refreshBus?.emit('rag', { status: 'success' });
+    return true;
+  }
+
+  getUnreadableIndexDocuments(): LexicalUnreadableDocument[] {
+    const service = this.lexicalIndexService;
+    return typeof service?.getUnreadableDocuments === 'function'
+      ? service.getUnreadableDocuments()
+      : [];
   }
 
   /** 검색 포트와 공유하는 동기 readiness 판정입니다. */
@@ -337,16 +361,12 @@ export default class SuperpowerInsidePlugin extends Plugin {
   getSearchIndexingProgressSummary(): SearchIndexingProgressSummary | null {
     const status = this.lexicalIndexService?.getStatus();
     if (!status) return null;
-    const activity =
-      status.state === 'failed'
-        ? 'failed'
-        : status.state === 'building'
-          ? 'indexing'
-          : status.state === 'ready'
-            ? status.deferredDocuments > 0
-              ? 'indexing'
-              : null
-            : 'preparing';
+    let activity: SearchIndexingProgressSummary['activity'] | null;
+    if (status.state === 'failed') activity = 'failed';
+    else if (status.paused) activity = 'paused';
+    else if (status.state === 'building') activity = 'indexing';
+    else if (status.state === 'loading' || status.state === 'idle') activity = 'preparing';
+    else activity = status.deferredDocuments > 0 || status.active ? 'indexing' : null;
     if (!activity) return null;
     const timing =
       'etaRemainingMs' in status
@@ -364,6 +384,7 @@ export default class SuperpowerInsidePlugin extends Plugin {
       totalFiles: status.totalCandidates,
       totalFilesKnown: status.totalCandidates > 0,
       failedFiles: status.failedDocuments,
+      unreadableFiles: status.unreadableDocuments,
       searchAvailable: status.state === 'ready',
       error: activity === 'failed' ? status.lastError : null,
       failureStage: activity === 'failed' ? status.lastErrorStage : null,
@@ -482,6 +503,7 @@ export default class SuperpowerInsidePlugin extends Plugin {
           totalCandidates: lexicalStatus.totalCandidates,
           indexedDocuments: lexicalStatus.indexedDocuments,
           failedDocuments: lexicalStatus.failedDocuments,
+          unreadableDocuments: lexicalStatus.unreadableDocuments,
           deferredDocuments: lexicalStatus.deferredDocuments,
           lastError: lexicalStatus.lastError,
           lastErrorStage: lexicalStatus.lastErrorStage,

@@ -34,6 +34,7 @@ export interface SettingsOverviewRuntimeState {
   mcpConnectionState: MCPConnectionState;
   mcpServers: readonly SettingsOverviewMcpServerState[];
   retrievalReadiness: ChatRetrievalReadiness;
+  searchIndexingPaused?: boolean;
 }
 
 export function resolveSettingsRetrievalReadiness(
@@ -67,6 +68,8 @@ export interface SettingsOverviewMetric {
   detail: string;
   tone: SettingsOverviewTone;
   target: SettingsOverviewTarget;
+  /** 성공 톤에서도 근거 상세를 행 설명으로 보여 줄지 여부입니다. */
+  showDetail?: boolean;
 }
 
 export interface SettingsOverviewAttentionItem {
@@ -283,6 +286,21 @@ function buildProviderMetric(rows: readonly SettingsOverviewStatusRow[]): Settin
 
 function buildSearchMetric(runtime: SettingsOverviewRuntimeState): SettingsOverviewMetric {
   const status = runtime.searchStatus;
+  if (runtime.searchIndexingPaused) {
+    const hasUsableIndex =
+      runtime.retrievalReadiness === 'ready' && (status?.indexedDocuments ?? 0) > 0;
+    return {
+      id: 'rag',
+      label: t('tabSearch'),
+      value: t('searchSharedPaused'),
+      statusLabel: t('searchSharedPaused'),
+      detail: hasUsableIndex
+        ? t('searchSharedPausedServingDetail')
+        : t('searchSharedPausedUnavailableDetail'),
+      tone: 'neutral',
+      target: 'rag',
+    };
+  }
   if (runtime.retrievalReadiness === 'degraded') {
     return {
       id: 'rag',
@@ -340,7 +358,24 @@ function buildSearchMetric(runtime: SettingsOverviewRuntimeState): SettingsOverv
       target: 'rag',
     };
   }
-  const pendingDocuments = getPendingSearchDocuments(status);
+  const unreadable = status.unreadableDocuments ?? 0;
+  const normalizedStatus =
+    unreadable === status.unreadableDocuments
+      ? status
+      : { ...status, unreadableDocuments: unreadable };
+  if (unreadable > 0 && isSearchStatusUpToDate(normalizedStatus)) {
+    return {
+      id: 'rag',
+      label: t('tabSearch'),
+      value: t('overviewLatest'),
+      statusLabel: t('overviewLatest'),
+      detail: t('searchSharedUnreadableDetail', { count: unreadable }),
+      tone: 'success',
+      target: 'rag',
+      showDetail: true,
+    };
+  }
+  const pendingDocuments = getPendingSearchDocuments(normalizedStatus);
   if (pendingDocuments > 0) {
     return {
       id: 'rag',
@@ -352,7 +387,7 @@ function buildSearchMetric(runtime: SettingsOverviewRuntimeState): SettingsOverv
       target: 'rag',
     };
   }
-  if (!isSearchStatusUpToDate(status)) {
+  if (!isSearchStatusUpToDate(normalizedStatus)) {
     return {
       id: 'rag',
       label: t('tabSearch'),
@@ -546,7 +581,10 @@ function buildAttentionItems(input: {
     });
   }
 
-  if (input.retrievalReadiness === 'degraded') {
+  if (
+    input.retrievalReadiness === 'degraded' &&
+    input.rag.statusLabel !== t('searchSharedPaused')
+  ) {
     items.push({
       id: 'rag-retrieval-degraded',
       label: t('chatReadinessSearchNotReady'),

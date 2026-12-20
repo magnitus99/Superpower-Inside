@@ -64,7 +64,7 @@ export interface LexicalFileRecord {
   mtime: number;
   size: number;
   contentHash: string | null;
-  status: 'ok' | 'empty' | 'partial' | 'failed' | 'excluded';
+  status: 'ok' | 'empty' | 'partial' | 'unreadable' | 'failed' | 'excluded';
   reason?: string;
   title: string;
   headings: string[];
@@ -74,6 +74,11 @@ export interface LexicalFileRecord {
   scripts?: RustScriptProfile;
 }
 
+export interface LexicalUnreadableDocument {
+  path: string;
+  reason: string;
+}
+
 export type LexicalIndexState = 'idle' | 'loading' | 'building' | 'ready' | 'failed';
 
 export interface LexicalIndexStatus {
@@ -81,6 +86,7 @@ export interface LexicalIndexStatus {
   indexedDocuments: number;
   indexedPassages: number;
   failedDocuments: number;
+  unreadableDocuments: number;
   totalCandidates: number;
   lastError: string | null;
   lastErrorStage: SearchIndexingFailureStage | null;
@@ -89,6 +95,8 @@ export interface LexicalIndexStatus {
   restoreDecision: 'none' | 'snapshot' | 'snapshot-rejected' | 'deltas';
   snapshotBytes: number | null;
   deferredDocuments: number;
+  paused: boolean;
+  active: boolean;
   elapsedMs: number | null;
   etaRemainingMs: number | null;
   etaConfidence: IndexingEtaConfidence | null;
@@ -188,6 +196,8 @@ export class LexicalIndexService {
   private progressStartedAt: number | null = null;
   private progressSamples: IndexingEtaSample[] = [];
   private progressTimer: number | null = null;
+  private paused = false;
+  private pauseWaiters: Array<() => void> = [];
 
   constructor(
     private readonly host: LexicalIndexHost,
@@ -205,16 +215,23 @@ export class LexicalIndexService {
     const stats = this.engine?.stats();
     const indexedDocuments = stats?.documents ?? 0;
     const failedDocuments = records.filter((record) => record.status === 'failed').length;
+    const unreadableDocuments = records.filter(
+      (record) => record.status === 'unreadable',
+    ).length;
     const excludedDocuments = records.filter(
       (record) => record.status === 'excluded' && this.candidatePaths.has(record.path),
     ).length;
     const totalCandidates = Math.max(0, this.totalCandidates - excludedDocuments);
-    const eta = this.currentEta(totalCandidates, indexedDocuments + failedDocuments);
+    const eta = this.currentEta(
+      totalCandidates,
+      indexedDocuments + failedDocuments + unreadableDocuments,
+    );
     return {
       state: this.state,
       indexedDocuments,
       indexedPassages: stats?.passages ?? 0,
       failedDocuments,
+      unreadableDocuments,
       totalCandidates,
       lastError: this.lastError,
       lastErrorStage: this.lastErrorStage,
@@ -223,12 +240,43 @@ export class LexicalIndexService {
       restoreDecision: this.restoreDecision,
       snapshotBytes: this.snapshotBytes,
       deferredDocuments: this.deferredPending.size,
+      paused: this.paused,
+      active: this.computeActive(),
       ...eta,
     };
   }
 
   isReady(): boolean {
     return this.state === 'ready';
+  }
+
+  isPaused(): boolean {
+    return this.paused;
+  }
+
+  /** 진행 중이거나 대기 중인 색인 작업을 안전한 파일 경계에서 멈춥니다. */
+  pause(): boolean {
+    if (this.disposed || this.paused || !this.hasPausableWork()) return false;
+    this.paused = true;
+    this.emitStatus();
+    return true;
+  }
+
+  /** 일시정지된 색인 작업을 이어서 진행합니다. */
+  resume(): boolean {
+    if (this.disposed || !this.paused) return false;
+    this.paused = false;
+    this.releasePauseWaiters();
+    this.emitStatus();
+    return true;
+  }
+
+  /** 플러그인이 읽거나 변환하지 못한 파일의 정확한 경로와 이유입니다. */
+  getUnreadableDocuments(): LexicalUnreadableDocument[] {
+    return [...this.records.values()]
+      .filter((record) => record.status === 'unreadable')
+      .map((record) => ({ path: record.path, reason: normalizeStoredReason(record.reason) }))
+      .sort((left, right) => left.path.localeCompare(right.path));
   }
 
   /** 저장된 snapshot+delta를 불러옵니다. snapshot이 있으면 즉시 검색 가능하고 배경 동기화를 시작합니다. */
@@ -316,7 +364,7 @@ export class LexicalIndexService {
 
   getIndexedPaths(): string[] {
     return [...this.records.values()]
-      .filter((record) => record.status !== 'failed' && record.status !== 'excluded')
+      .filter((record) => isIndexedLexicalRecordStatus(record.status))
       .map((record) => record.path)
       .sort();
   }
@@ -332,6 +380,8 @@ export class LexicalIndexService {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.paused = false;
+    this.releasePauseWaiters();
     if (this.pendingTimer !== null) {
       const timerHost = globalThis.window ?? globalThis;
       timerHost.clearTimeout(this.pendingTimer);
@@ -445,6 +495,8 @@ export class LexicalIndexService {
         const next = new Set(this.queuedPaths);
         this.queuedPaths.clear();
         void this.requestSync(next).catch(() => undefined);
+      } else {
+        this.emitStatus();
       }
     });
     this.syncPromise = run;
@@ -459,7 +511,11 @@ export class LexicalIndexService {
   private async runSync(paths?: ReadonlySet<string>): Promise<void> {
     if (this.disposed || !this.engine || !this.db) return;
     const startedAt = performance.now();
+    await this.waitForResume();
+    if (this.disposed || !this.engine || !this.db) return;
     if (this.deferredPromise) await this.deferredPromise.catch(() => undefined);
+    if (this.disposed || !this.engine || !this.db) return;
+    await this.waitForResume();
     if (this.disposed || !this.engine || !this.db) return;
     const scopedPaths = paths && paths.size > 0 ? new Set(paths) : null;
     const wasBuilding = this.state === 'building';
@@ -469,6 +525,8 @@ export class LexicalIndexService {
     }
     try {
       const rawCandidates = await this.host.listCandidates(scopedPaths ?? undefined);
+      if (this.disposed) return;
+      await this.waitForResume();
       if (this.disposed) return;
       const candidates = scopedPaths
         ? rawCandidates.filter((candidate) => scopedPaths.has(candidate.path))
@@ -510,7 +568,8 @@ export class LexicalIndexService {
           existing &&
           unchanged &&
           !missingFromEngine &&
-          (existing.status === 'failed' ||
+          existing.status !== 'failed' &&
+          (existing.status === 'unreadable' ||
             existing.status === 'excluded' ||
             sameMetadata(existing, candidate))
         ) {
@@ -621,6 +680,8 @@ export class LexicalIndexService {
           }
           for (const candidate of outdated) {
             if (this.disposed) break;
+            await this.waitForResume();
+            if (this.disposed) break;
             await acquireSlot();
             const workerIndex = pickWorker();
             const prepareEngine = preparePool[workerIndex];
@@ -630,7 +691,7 @@ export class LexicalIndexService {
               try {
                 read = await this.host.readText(candidate.path);
               } catch (caught) {
-                error = errorMessage(caught, 'read-failed');
+                error = readFailureReason(caught, 'read-failed');
               }
               let bytes: Uint8Array | null = null;
               if (read && read.status !== 'excluded' && !this.disposed && prepareEngine) {
@@ -643,7 +704,7 @@ export class LexicalIndexService {
                   );
                   if (!bytes) error = error ?? 'index-failed';
                 } catch (caught) {
-                  error = errorMessage(caught, 'index-failed');
+                  error = readFailureReason(caught, 'index-failed');
                 }
               } else if (read && read.status === 'excluded') {
                 bytes = null;
@@ -669,12 +730,16 @@ export class LexicalIndexService {
       } else {
         for (const candidate of outdated) {
           if (this.disposed) return;
+          await this.waitForResume();
+          if (this.disposed) return;
           const previous = this.records.get(candidate.path);
           const result = await this.indexOne(candidate, previous);
           await commitResult(candidate, result);
           if (processed % YIELD_EVERY_FILES === 0) await yieldToHost();
         }
       }
+      await this.waitForResume();
+      if (this.disposed) return;
       // 삭제·이름변경으로 후보에서 사라진 파일을 정리합니다.
       const removedPaths = scopedPaths
         ? [...scopedPaths].filter((path) => !this.candidatePaths.has(path))
@@ -703,6 +768,8 @@ export class LexicalIndexService {
       this.totalCandidates = this.candidatePaths.size;
       this.lastError = null;
       this.lastErrorStage = null;
+      await this.waitForResume();
+      if (this.disposed) return;
       if (this.deltaCount >= this.compactThreshold || wasBuilding || !this.compactedSinceBuild) {
         await this.compact();
       }
@@ -742,6 +809,8 @@ export class LexicalIndexService {
     const drain: Promise<void> = this.drainDeferred()
       .then(async () => {
         if (!this.disposed && this.deltaCount > 0) {
+          await this.waitForResume();
+          if (this.disposed) return;
           await this.compact();
         }
       })
@@ -752,6 +821,15 @@ export class LexicalIndexService {
         if (this.deferredPromise === drain) this.deferredPromise = null;
         this.deferredPrepareEngine?.dispose();
         this.deferredPrepareEngine = null;
+        if (
+          this.paused &&
+          !this.disposed &&
+          this.deferredPending.size === 0 &&
+          this.deferredQueue.length === 0
+        ) {
+          this.paused = false;
+          this.releasePauseWaiters();
+        }
         if (
           this.progressActive &&
           this.deferredPending.size === 0 &&
@@ -766,6 +844,8 @@ export class LexicalIndexService {
 
   private async drainDeferred(): Promise<void> {
     while (!this.disposed && this.deferredQueue.length > 0) {
+      await this.waitForResume();
+      if (this.disposed) break;
       const candidate = this.deferredQueue.shift();
       if (!candidate) break;
       try {
@@ -776,6 +856,10 @@ export class LexicalIndexService {
         this.deferredPending.delete(candidate.path);
       }
       this.emitStatus();
+    }
+    if (this.paused && !this.disposed && this.deferredQueue.length === 0) {
+      this.paused = false;
+      this.releasePauseWaiters();
     }
   }
 
@@ -791,7 +875,7 @@ export class LexicalIndexService {
     try {
       read = await this.host.readText(candidate.path);
     } catch (caught) {
-      error = errorMessage(caught, 'read-failed');
+      error = readFailureReason(caught, 'read-failed');
     }
     let bytes: Uint8Array | null = null;
     if (read && read.status !== 'excluded' && !this.disposed) {
@@ -804,7 +888,7 @@ export class LexicalIndexService {
         );
         if (!bytes) error = error ?? 'index-failed';
       } catch (caught) {
-        error = errorMessage(caught, 'index-failed');
+        error = readFailureReason(caught, 'index-failed');
       }
     }
     if (this.disposed) return;
@@ -861,7 +945,7 @@ export class LexicalIndexService {
     try {
       read = await this.host.readText(candidate.path);
     } catch (caught) {
-      error = errorMessage(caught, 'read-failed');
+      error = readFailureReason(caught, 'read-failed');
     }
     if (!read || this.disposed || !this.engine || read.status === 'excluded') {
       return this.recordResult(candidate, read, error, null, previous);
@@ -912,22 +996,30 @@ export class LexicalIndexService {
       };
     }
     if (!read) {
+      const reason = normalizeFailureReason(error, 'read-failed');
+      const previousIndexable = previous !== undefined && isEngineRecordStatus(previous.status);
       return {
-        record: { ...base, status: 'failed', reason: error ?? 'read-failed' },
-        delta: previous ? { path: candidate.path, seq: 0, updatedAt: now, removed: true } : null,
-        removeExisting: Boolean(previous),
+        record: { ...base, status: classifyFailureStatus(reason), reason },
+        delta: previousIndexable
+          ? { path: candidate.path, seq: 0, updatedAt: now, removed: true }
+          : null,
+        removeExisting: previousIndexable,
       };
     }
     if (!bytes) {
+      const reason = normalizeFailureReason(error, 'index-failed');
+      const previousIndexable = previous !== undefined && isEngineRecordStatus(previous.status);
       return {
         record: {
           ...base,
           contentHash: read.contentHash,
-          status: 'failed',
-          reason: error ?? 'index-failed',
+          status: classifyFailureStatus(reason),
+          reason,
         },
-        delta: previous ? { path: candidate.path, seq: 0, updatedAt: now, removed: true } : null,
-        removeExisting: Boolean(previous),
+        delta: previousIndexable
+          ? { path: candidate.path, seq: 0, updatedAt: now, removed: true }
+          : null,
+        removeExisting: previousIndexable,
       };
     }
     const status: LexicalFileRecord['status'] =
@@ -984,6 +1076,7 @@ export class LexicalIndexService {
     this.lastError = message;
     this.lastErrorStage = stage;
     this.state = 'failed';
+    this.clearPausedState();
     this.finishProgressSession();
     this.emitStatus();
   }
@@ -1026,12 +1119,14 @@ export class LexicalIndexService {
 
   private completedFileCount(): number {
     const stats = this.engine?.stats();
-    const failed = [...this.records.values()].filter((record) => record.status === 'failed').length;
-    return (stats?.documents ?? 0) + failed;
+    const settled = [...this.records.values()].filter(
+      (record) => record.status === 'failed' || record.status === 'unreadable',
+    ).length;
+    return (stats?.documents ?? 0) + settled;
   }
 
   private currentEta(totalCandidates: number, completedFiles: number): IndexingEtaResult {
-    if (!this.progressActive || this.progressStartedAt === null) {
+    if (!this.progressActive || this.progressStartedAt === null || this.paused) {
       return {
         elapsedMs: null,
         filesPerSecond: null,
@@ -1058,6 +1153,42 @@ export class LexicalIndexService {
   private emitStatus(): void {
     this.onStatusChange?.(this.getStatus());
   }
+
+  private hasPausableWork(): boolean {
+    if (this.state === 'loading' || this.state === 'building') return true;
+    return (
+      this.progressActive ||
+      this.syncPromise !== null ||
+      this.deferredPromise !== null ||
+      this.deferredPending.size > 0 ||
+      this.deferredQueue.length > 0 ||
+      this.pendingFullSync ||
+      this.queuedPaths.size > 0 ||
+      this.pendingPaths.size > 0
+    );
+  }
+
+  private computeActive(): boolean {
+    if (this.disposed || this.state === 'failed') return false;
+    return this.hasPausableWork() || this.pendingTimer !== null;
+  }
+
+  private waitForResume(): Promise<void> {
+    if (!this.paused || this.disposed) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.pauseWaiters.push(resolve);
+    });
+  }
+
+  private releasePauseWaiters(): void {
+    const waiters = this.pauseWaiters.splice(0, this.pauseWaiters.length);
+    for (const resolve of waiters) resolve();
+  }
+
+  private clearPausedState(): void {
+    this.paused = false;
+    this.releasePauseWaiters();
+  }
 }
 
 function candidateMetadata(candidate: LexicalIndexCandidate): RustLexicalFileMetadata {
@@ -1069,12 +1200,83 @@ function candidateMetadata(candidate: LexicalIndexCandidate): RustLexicalFileMet
   };
 }
 
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
+const UNREADABLE_FAILURE_REASONS = new Set([
+  'binary',
+  'corrupt',
+  'encrypted',
+  'empty',
+  'unsupported',
+  'too-large',
+  'memory-budget',
+  'xml-token-budget',
+  'time-budget',
+  'invalid-text',
+  'ambiguous-encoding',
+  'corrupt-encoding',
+  'frontmatter-unreadable',
+  'frontmatter-unavailable',
+  'invalid-source',
+  'invalid-pdf-wire',
+  'source-policy-unverified',
+  'probe-unavailable',
+  'index-failed',
+  'index-merge-failed',
+  'invalid-preparation',
+  'ocr-required',
+  'ocr-low-confidence',
+  'ocr-empty',
+  'page-error',
+]);
+
+function readFailureReason(error: unknown, fallback: string): string {
+  if (error && typeof error === 'object') {
+    const reason = (error as { reason?: unknown }).reason;
+    if (typeof reason === 'string' && reason.trim().length > 0) return reason.trim();
+  }
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  return normalizeFailureReason(message, fallback);
+}
+
+function normalizeFailureReason(reason: string | null | undefined, fallback: string): string {
+  const trimmed = reason?.trim() ?? '';
+  if (!trimmed) return fallback;
+  const nested = /\(([a-z][a-z0-9-]+)\)\.?\s*$/i.exec(trimmed);
+  const code = nested?.[1]?.toLowerCase();
+  if (code && (UNREADABLE_FAILURE_REASONS.has(code) || TRANSIENT_FAILURE_REASONS.has(code))) {
+    return code;
+  }
+  const direct = trimmed.toLowerCase();
+  if (UNREADABLE_FAILURE_REASONS.has(direct) || TRANSIENT_FAILURE_REASONS.has(direct)) {
+    return direct;
+  }
+  return trimmed;
+}
+
+function normalizeStoredReason(reason: string | undefined): string {
+  const normalized = normalizeFailureReason(reason, 'unreadable');
+  return UNREADABLE_FAILURE_REASONS.has(normalized) ? normalized : normalized || 'unreadable';
+}
+
+function classifyFailureStatus(reason: string): 'unreadable' | 'failed' {
+  return UNREADABLE_FAILURE_REASONS.has(reason) ? 'unreadable' : 'failed';
+}
+
+const TRANSIENT_FAILURE_REASONS = new Set([
+  'read-failed',
+  'missing-file',
+  'source-unavailable',
+  'quota-exceeded',
+  'prepare-worker-unavailable',
+  'source-worker-failed',
+  'aborted',
+]);
+
+export function isIndexedLexicalRecordStatus(status: LexicalFileRecord['status']): boolean {
+  return status === 'ok' || status === 'empty' || status === 'partial';
 }
 
 function isEngineRecordStatus(status: LexicalFileRecord['status']): boolean {
-  return status === 'ok' || status === 'empty' || status === 'partial';
+  return isIndexedLexicalRecordStatus(status);
 }
 
 function sameStringSet(left: readonly string[], right: readonly string[]): boolean {

@@ -1,10 +1,12 @@
 import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
 import { describe, expect, it, vi } from 'vitest';
-import { TFile } from 'obsidian';
+import { Platform, TFile } from 'obsidian';
 import { createFakeSecretStorage } from './src/test/secret-storage';
 import { RefreshBus } from './src/utils/refresh-bus';
-import { DEFAULT_SETTINGS } from './src/settings';
+import { DEFAULT_SETTINGS, type MCPServerConfig } from './src/settings';
+import { MCP_STATUS_CHANGE_EVENT } from './src/mcp/connection-state';
+import { SEARCH_VIEW_TYPE } from './src/search/view';
 
 vi.mock('obsidian', () => {
   class MockTFile {
@@ -278,8 +280,11 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
       state,
       indexedDocuments: 0,
       failedDocuments: 0,
+      unreadableDocuments: 0,
       totalCandidates: 0,
       deferredDocuments: 0,
+      paused: false,
+      active: state === 'loading' || state === 'building',
       lastError: null,
       lastErrorStage: null,
       ...extra,
@@ -320,6 +325,7 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
       indexedDocuments: 3700,
       indexedPassages: 7400,
       failedDocuments: 0,
+      unreadableDocuments: 0,
       totalCandidates: 4000,
       lastError: null,
       lastErrorStage: null,
@@ -328,6 +334,8 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
       restoreDecision: 'snapshot',
       snapshotBytes: null,
       deferredDocuments: 300,
+      paused: false,
+      active: true,
     };
     Object.assign(plugin, {
       lexicalIndexService: { getStatus: () => baseStatus },
@@ -339,6 +347,7 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
       totalFiles: 4000,
       totalFilesKnown: true,
       failedFiles: 0,
+      unreadableFiles: 0,
       searchAvailable: true,
       error: null,
       failureStage: null,
@@ -367,9 +376,30 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
       totalCandidates: 4000,
       indexedDocuments: 3700,
       failedDocuments: 0,
+      unreadableDocuments: 0,
       deferredDocuments: 300,
       lastError: null,
       lastErrorStage: null,
+    });
+
+    Object.assign(plugin, {
+      lexicalIndexService: {
+        getStatus: () => ({
+          ...baseStatus,
+          paused: true,
+          unreadableDocuments: 2,
+        }),
+      },
+    });
+    expect(plugin.isSearchIndexing()).toBe(true);
+    expect(plugin.isSearchIndexingPaused()).toBe(true);
+    expect(plugin.getSearchIndexingProgressSummary()).toMatchObject({
+      activity: 'paused',
+      unreadableFiles: 2,
+      searchAvailable: true,
+    });
+    expect(plugin.getSearchRuntimeState().searchStatus).toMatchObject({
+      unreadableDocuments: 2,
     });
 
     Object.assign(plugin, {
@@ -380,6 +410,7 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
           indexedDocuments: 10,
           totalCandidates: 12,
           failedDocuments: 2,
+          active: false,
           deferredDocuments: 0,
           lastError: 'lexical-snapshot-failed',
           lastErrorStage: 'indexing',
@@ -393,6 +424,7 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
       totalFiles: 12,
       totalFilesKnown: true,
       failedFiles: 2,
+      unreadableFiles: 0,
       searchAvailable: false,
       error: 'lexical-snapshot-failed',
       failureStage: 'indexing',
@@ -404,11 +436,71 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
 
     Object.assign(plugin, {
       lexicalIndexService: {
-        getStatus: () => ({ ...baseStatus, deferredDocuments: 0 }),
+        getStatus: () => ({
+          ...baseStatus,
+          deferredDocuments: 0,
+          active: false,
+          unreadableDocuments: 75,
+        }),
       },
     });
     expect(plugin.isSearchIndexing()).toBe(false);
     expect(plugin.getSearchIndexingProgressSummary()).toBeNull();
+    expect(plugin.getSearchRuntimeState().searchStatus).toMatchObject({
+      indexedDocuments: 3700,
+      unreadableDocuments: 75,
+      totalCandidates: 4000,
+    });
+  });
+
+  it('일시정지·재개 명령은 lexical 서비스에 위임하고 읽을 수 없는 파일 목록을 전달한다', async () => {
+    const { plugin } = await createPlugin();
+    const service = {
+      paused: false,
+      getStatus() {
+        return { paused: this.paused };
+      },
+      pause: vi.fn(function (this: { paused: boolean }) {
+        if (this.paused) return false;
+        this.paused = true;
+        return true;
+      }),
+      resume: vi.fn(function (this: { paused: boolean }) {
+        if (!this.paused) return false;
+        this.paused = false;
+        return true;
+      }),
+      isPaused: vi.fn(function (this: { paused: boolean }) {
+        return this.paused;
+      }),
+      getUnreadableDocuments: vi.fn(() => [
+        { path: 'broken.docx', reason: 'corrupt' },
+        { path: 'legacy.mkd', reason: 'corrupt-encoding' },
+      ]),
+    };
+    Object.assign(plugin, {
+      lexicalIndexService: service,
+    });
+    const emit = vi.spyOn(plugin.refreshBus, 'emit');
+    expect(plugin.isSearchIndexingPaused()).toBe(false);
+    expect(plugin.pauseSearchIndexing()).toBe(true);
+    expect(plugin.pauseSearchIndexing()).toBe(false);
+    expect(plugin.isSearchIndexingPaused()).toBe(true);
+    expect(service.pause).toHaveBeenCalledTimes(2);
+    expect(emit).toHaveBeenCalledWith('rag', { status: 'success' });
+    expect(plugin.resumeSearchIndexing()).toBe(true);
+    expect(plugin.resumeSearchIndexing()).toBe(false);
+    expect(plugin.isSearchIndexingPaused()).toBe(false);
+    expect(service.resume).toHaveBeenCalledTimes(2);
+    expect(plugin.getUnreadableIndexDocuments()).toEqual([
+      { path: 'broken.docx', reason: 'corrupt' },
+      { path: 'legacy.mkd', reason: 'corrupt-encoding' },
+    ]);
+
+    Object.assign(plugin, { lexicalIndexService: null });
+    expect(plugin.pauseSearchIndexing()).toBe(false);
+    expect(plugin.resumeSearchIndexing()).toBe(false);
+    expect(plugin.getUnreadableIndexDocuments()).toEqual([]);
   });
 
   it('검색 포트는 lexical 서비스 검색을 사용한다', async () => {
@@ -896,3 +988,191 @@ function createChatPlacementLeaf(options: { root: unknown; parent: unknown; view
     detach: vi.fn(),
   };
 }
+
+describe('SuperpowerInsidePlugin lifecycle and MCP connection runs', () => {
+  function pluginLogger() {
+    return {
+      trace: vi.fn(),
+      debug: vi.fn(),
+      info: vi.fn(),
+      notice: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+      fatal: vi.fn(),
+    };
+  }
+
+  const server: MCPServerConfig = {
+    name: 'local',
+    command: 'node',
+    args: ['server.js'],
+    env: {},
+    transport: 'stdio',
+  };
+
+  it('desktop가 아닌 플랫폼에서는 MCP 연결을 시도하지 않고 활성 서버별 오류를 기록한다', async () => {
+    const { plugin } = await createPlugin();
+    plugin.settings.mcpServers = [server];
+    const logger = pluginLogger();
+    const connect = vi.fn();
+    Object.assign(plugin, {
+      getLogger: () => logger,
+      connectMcpServers: connect,
+      mcpConnectionRunId: 0,
+    });
+    const previous = Platform.isDesktopApp;
+    Platform.isDesktopApp = false;
+    try {
+      const errors = await (
+        plugin as unknown as {
+          runMcpConnections(options: { retryFailed: boolean }): Promise<string[]>;
+        }
+      ).runMcpConnections({ retryFailed: true });
+      expect(errors).toHaveLength(1);
+      expect(errors[0]?.startsWith('local: ')).toBe(true);
+      expect(connect).not.toHaveBeenCalled();
+      expect(plugin.mcpRegistry?.getConnectionStatus('local')).toBe('error');
+      expect(plugin.mcpConnectionState).toBe('error');
+      expect(plugin.app.workspace.trigger).toHaveBeenCalledWith(
+        MCP_STATUS_CHANGE_EVENT,
+        expect.objectContaining({ state: expect.any(String), errors: expect.any(Array) }),
+      );
+    } finally {
+      Platform.isDesktopApp = previous;
+    }
+  });
+
+  it('초기 MCP 연결은 실패한 서버를 상한 내 자동 재시도하고 성공 상태로 갱신한다', async () => {
+    const { plugin } = await createPlugin();
+    plugin.settings.mcpServers = [server];
+    const logger = pluginLogger();
+    const connect = vi.fn(async (servers: MCPServerConfig[]) => {
+      const registry = plugin.mcpRegistry;
+      if (!registry) return [];
+      if (connect.mock.calls.length === 1) {
+        for (const item of servers) registry.setConnectionStatus(item.name, 'error', 'first failure');
+        return ['local: first failure'];
+      }
+      for (const item of servers) registry.setConnectionStatus(item.name, 'connected');
+      return [];
+    });
+    const sleep = vi.fn(async () => true);
+    Object.assign(plugin, {
+      getLogger: () => logger,
+      connectMcpServers: connect,
+      sleepForMcpRetry: sleep,
+      mcpConnectionRunId: 0,
+    });
+
+    const errors = await (
+      plugin as unknown as {
+        runMcpConnections(options: { retryFailed: boolean }): Promise<string[]>;
+      }
+    ).runMcpConnections({ retryFailed: true });
+
+    expect(errors).toEqual([]);
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect(sleep).toHaveBeenCalledOnce();
+    expect(plugin.mcpRegistry?.getConnectionStatus('local')).toBe('connected');
+    expect(plugin.mcpConnectionState).toBe('connected');
+    expect(plugin.mcpRetryTimers.size).toBe(0);
+  });
+
+  it('수동 reconnectMCP는 자동 재시도·대기 없이 한 번만 연결하고 실패를 반환한다', async () => {
+    const { plugin } = await createPlugin();
+    plugin.settings.mcpServers = [server];
+    const logger = pluginLogger();
+    const connect = vi.fn(async (servers: MCPServerConfig[]) => {
+      for (const item of servers) {
+        plugin.mcpRegistry?.setConnectionStatus(item.name, 'error', 'manual failure');
+      }
+      return ['local: manual failure'];
+    });
+    const sleep = vi.fn(async () => true);
+    Object.assign(plugin, {
+      getLogger: () => logger,
+      connectMcpServers: connect,
+      sleepForMcpRetry: sleep,
+      mcpConnectionRunId: 0,
+    });
+
+    const errors = await plugin.reconnectMCP();
+
+    expect(errors).toEqual(['local: manual failure']);
+    expect(connect).toHaveBeenCalledOnce();
+    expect(sleep).not.toHaveBeenCalled();
+    expect(plugin.mcpConnectionState).toBe('error');
+    expect(plugin.mcpLastErrors).toEqual(['local: manual failure']);
+  });
+
+  it('onunload은 색인·MCP·업데이트·한도·타이머·이벤트 버스를 모두 정리하고 재진입을 막는다', async () => {
+    const { plugin } = await createPlugin();
+    const logger = pluginLogger();
+    const cleanup = vi.fn();
+    const disposeService = vi.fn();
+    const disconnectAll = vi.fn().mockResolvedValue(undefined);
+    const disposeUpdate = vi.fn();
+    const disposeQuota = vi.fn();
+    const cancelRetry = vi.fn();
+    const destroyBus = vi.spyOn(plugin.refreshBus, 'destroy');
+    Object.assign(plugin, {
+      getLogger: () => logger,
+      lexicalIndexEventCleanup: cleanup,
+      lexicalIndexService: { dispose: disposeService },
+      mcpRegistry: { disconnectAll },
+      mcpConnectionRunId: 4,
+      updateChecker: { dispose: disposeUpdate },
+      providerQuota: { dispose: disposeQuota },
+    });
+    plugin.mcpRetryTimers.set(42, cancelRetry);
+
+    vi.useFakeTimers();
+    try {
+      plugin.onunload();
+      await Promise.resolve();
+      expect(plugin.unloaded).toBe(true);
+      expect(cleanup).toHaveBeenCalledOnce();
+      expect(disposeService).toHaveBeenCalledOnce();
+      expect(plugin.lexicalIndexService).toBeNull();
+      expect(disconnectAll).toHaveBeenCalledOnce();
+      expect(plugin.mcpConnectionRunId).toBe(5);
+      expect(disposeUpdate).toHaveBeenCalledOnce();
+      expect(plugin.updateChecker).toBeNull();
+      expect(disposeQuota).toHaveBeenCalledOnce();
+      expect(plugin.providerQuota).toBeNull();
+      expect(cancelRetry).toHaveBeenCalledOnce();
+      expect(plugin.mcpRetryTimers.size).toBe(0);
+      expect(destroyBus).toHaveBeenCalledOnce();
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+
+  it('검색 화면 열기는 기존 검색 leaf를 재사용하고 없으면 탭 leaf를 만든다', async () => {
+    const { plugin } = await createPlugin();
+    const existing = createChatPlacementLeaf({ root: {}, parent: {}, view: {} });
+    const workspace = {
+      getLeavesOfType: vi.fn(() => [existing]),
+      revealLeaf: vi.fn(),
+      getLeaf: vi.fn(),
+    };
+    plugin.app = { workspace } as unknown as typeof plugin.app;
+    await (plugin as unknown as { openSearchView(): Promise<void> }).openSearchView();
+    expect(workspace.getLeavesOfType).toHaveBeenCalledWith(SEARCH_VIEW_TYPE);
+    expect(workspace.revealLeaf).toHaveBeenCalledWith(existing);
+    expect(workspace.getLeaf).not.toHaveBeenCalled();
+
+    const created = createChatPlacementLeaf({ root: {}, parent: {}, view: {} });
+    const emptyWorkspace = {
+      getLeavesOfType: vi.fn(() => []),
+      revealLeaf: vi.fn(),
+      getLeaf: vi.fn(() => created),
+    };
+    plugin.app = { workspace: emptyWorkspace } as unknown as typeof plugin.app;
+    await (plugin as unknown as { openSearchView(): Promise<void> }).openSearchView();
+    expect(emptyWorkspace.getLeaf).toHaveBeenCalledWith('tab');
+    expect(created.setViewState).toHaveBeenCalledWith({ type: SEARCH_VIEW_TYPE, active: true });
+    expect(emptyWorkspace.revealLeaf).toHaveBeenCalledWith(created);
+  });
+});

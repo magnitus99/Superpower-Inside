@@ -6,6 +6,7 @@ import type {
   IndexedVaultCorpus,
 } from '../agent/indexed-vault-review';
 import { createContentHash } from '../core/hash';
+import { isIndexedLexicalRecordStatus } from '../core/lexical-index-service';
 import type { LexicalFileRecord, LexicalIndexService } from '../core/lexical-index-service';
 import { isFastTextFile } from '../core/obsidian-lexical-index-host';
 import {
@@ -172,7 +173,12 @@ export async function collectLexicalSearchSource(
   const inventory: IndexedEvidenceInventory = {
     indexedCount: scopedPaths.length,
     unreviewedCount: 0,
-    notIndexedCount: Math.max(0, serviceStatus.failedDocuments + serviceStatus.deferredDocuments),
+    notIndexedCount: Math.max(
+      0,
+      serviceStatus.failedDocuments +
+        serviceStatus.unreadableDocuments +
+        serviceStatus.deferredDocuments,
+    ),
   };
   const corpus = createLexicalVaultCorpus(app, service, records, sourceReader);
   appLogger.debug('Lexical search source collected.', {
@@ -222,7 +228,7 @@ function buildQueryExpansionScope(
   let documentCount = 0;
   for (const path of scopedPaths) {
     const record = records.get(path);
-    if (!record || record.status === 'failed' || record.status === 'excluded') continue;
+    if (!record || !isIndexedLexicalRecordStatus(record.status)) continue;
     documentCount += 1;
     if (!record.scripts) continue;
     for (const script of ['latin', 'hangul', 'han', 'other'] as const) {
@@ -521,7 +527,7 @@ function createLexicalVaultCorpus(
 
   const loadEntries = async (path: string): Promise<PassageEntry[]> => {
     const record = records.get(path);
-    if (!record || record.status === 'failed' || record.status === 'excluded') return [];
+    if (!record || !isIndexedLexicalRecordStatus(record.status)) return [];
     const snapshot = await sourceReader(path);
     if (snapshot.text === null) return [];
     const contentHash = snapshot.contentHash ?? createContentHash(snapshot.text);
@@ -554,13 +560,13 @@ function createLexicalVaultCorpus(
     getIndexedFilePaths: () =>
       Promise.resolve(
         [...records.values()]
-          .filter((record) => record.status !== 'failed' && record.status !== 'excluded')
+          .filter((record) => isIndexedLexicalRecordStatus(record.status))
           .map((record) => record.path),
       ),
     getFileIndexRecords: () => {
       recordCache ??= Promise.resolve(
         [...records.values()]
-          .filter((record) => record.status !== 'failed' && record.status !== 'excluded')
+          .filter((record) => isIndexedLexicalRecordStatus(record.status))
           .map((record) => ({
             filePath: record.path,
             sourceMtime: record.mtime,

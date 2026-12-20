@@ -56,6 +56,7 @@ function buildSearchStatus(override: Partial<SearchStatusSummary> = {}): SearchS
     totalCandidates: 12,
     indexedDocuments: 12,
     failedDocuments: 0,
+    unreadableDocuments: 0,
     deferredDocuments: 0,
     lastError: null,
     lastErrorStage: null,
@@ -415,6 +416,96 @@ describe('설정 Overview snapshot', () => {
       detail: t('overviewNoIndexingTargetFiles'),
       tone: 'warning',
     });
+  });
+
+  it('읽을 수 없는 파일만 남아 종료되면 최신 성공으로 요약하고 경고 항목을 만들지 않는다', () => {
+    const snapshot = buildSettingsOverviewSnapshot({
+      settings: buildSettings(),
+      runtime: buildRuntime({
+        searchStatus: buildSearchStatus({
+          totalCandidates: 12,
+          indexedDocuments: 9,
+          unreadableDocuments: 3,
+        }),
+      }),
+    });
+    expect(snapshot.rag).toMatchObject({
+      value: t('overviewLatest'),
+      statusLabel: t('overviewLatest'),
+      detail: t('searchSharedUnreadableDetail', { count: 3 }),
+      tone: 'success',
+      showDetail: true,
+    });
+    expect(snapshot.attentionItems.map((item) => item.id)).not.toContain('rag-update-required');
+  });
+
+  it('읽을 수 없는 파일이 있어도 실패 문서가 남으면 확인 필요 경고를 유지한다', () => {
+    const snapshot = buildSettingsOverviewSnapshot({
+      settings: buildSettings(),
+      runtime: buildRuntime({
+        searchStatus: buildSearchStatus({
+          totalCandidates: 12,
+          indexedDocuments: 8,
+          failedDocuments: 1,
+          unreadableDocuments: 3,
+        }),
+      }),
+    });
+    expect(snapshot.rag).toMatchObject({
+      value: t('overviewFailedCount', { count: 1 }),
+      statusLabel: t('overviewCheckRequired'),
+      detail: t('overviewSearchFailedDetail', { count: 1 }),
+      tone: 'warning',
+    });
+    expect(snapshot.attentionItems.map((item) => item.id)).toContain('rag-update-required');
+  });
+
+  it('일시정지는 준비·제한 상태보다 우선해 중립으로 표시한다', () => {
+    const readyPaused = buildSettingsOverviewSnapshot({
+      settings: buildSettings(),
+      runtime: buildRuntime({
+        searchStatus: buildSearchStatus(),
+        retrievalReadiness: 'ready',
+        searchIndexingPaused: true,
+      }),
+    });
+    expect(readyPaused.rag).toMatchObject({
+      value: t('searchSharedPaused'),
+      statusLabel: t('searchSharedPaused'),
+      detail: t('searchSharedPausedServingDetail'),
+      tone: 'neutral',
+    });
+
+    const preparingPaused = buildSettingsOverviewSnapshot({
+      settings: buildSettings(),
+      runtime: buildRuntime({
+        searchStatus: buildSearchStatus({ totalCandidates: 12, indexedDocuments: 4 }),
+        retrievalReadiness: 'preparing',
+        searchIndexingPaused: true,
+      }),
+    });
+    expect(preparingPaused.rag).toMatchObject({
+      value: t('searchSharedPaused'),
+      statusLabel: t('searchSharedPaused'),
+      detail: t('searchSharedPausedUnavailableDetail'),
+      tone: 'neutral',
+    });
+
+    const degradedPaused = buildSettingsOverviewSnapshot({
+      settings: buildSettings(),
+      runtime: buildRuntime({
+        searchStatus: buildSearchStatus({ indexedDocuments: 10, failedDocuments: 2 }),
+        retrievalReadiness: 'degraded',
+        searchIndexingPaused: true,
+      }),
+    });
+    expect(degradedPaused.rag).toMatchObject({
+      value: t('searchSharedPaused'),
+      tone: 'neutral',
+    });
+    expect(degradedPaused.attentionItems.map((item) => item.id)).not.toContain(
+      'rag-retrieval-degraded',
+    );
   });
 
   it('선택할 채팅 모델이 없는 첫 사용은 연결 설정으로 안내한다', () => {

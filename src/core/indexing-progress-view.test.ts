@@ -13,6 +13,7 @@ const summary: SearchIndexingProgressSummary = {
   totalFiles: 4000,
   totalFilesKnown: true,
   failedFiles: 12,
+  unreadableFiles: 0,
   searchAvailable: false,
   error: null,
   failureStage: null,
@@ -172,6 +173,55 @@ describe('공유 색인 표시 — DOM 없이 상태와 관측값을 포맷한�
     },
   );
 
+  it('읽을 수 없는 파일을 남은 문서에서 제외하고 상세 행에 같은 라벨로 표시한다', () => {
+    const withUnreadable = display({ unreadableFiles: 3 });
+    expect(withUnreadable.rows.find((row) => row.key === 'unreadable')).toEqual({
+      key: 'unreadable',
+      label: t('searchSharedUnreadableLabel'),
+      value: '3',
+    });
+    expect(withUnreadable.rows.find((row) => row.key === 'remaining')?.value).toBe('2,785');
+    expect(display({ unreadableFiles: 0 }).rows.find((row) => row.key === 'unreadable')?.value).toBe(
+      '0',
+    );
+  });
+
+  it.each(['ko', 'en'] as const)(
+    '일시정지 상태는 재개 안내와 멈춘 추정 기준을 표시한다 (%s)',
+    (lang) => {
+      setLanguage(lang);
+      const unavailable = display({
+        activity: 'paused',
+        searchAvailable: false,
+        unreadableFiles: 3,
+      });
+      expect(unavailable.headline).toBe(t('searchSharedPaused'));
+      expect(unavailable.detail).toBe(t('searchSharedPausedUnavailableDetail'));
+      expect(unavailable.tone).toBe('neutral');
+      expect(unavailable.rows.find((row) => row.key === 'eta')?.value).toBe(
+        t('searchSharedEtaPaused'),
+      );
+      expect(unavailable.rows.find((row) => row.key === 'etaBasis')?.value).toBe(
+        t('searchSharedEtaBasisPaused'),
+      );
+      expect(unavailable.rows.find((row) => row.key === 'recentProgress')?.value).toBe(
+        t('searchSharedRecentProgressPaused'),
+      );
+      expect(unavailable.rows.find((row) => row.key === 'remaining')?.value).toBe('2,785');
+
+      const serving = display({
+        activity: 'paused',
+        searchAvailable: true,
+        completedFiles: 3600,
+        failedFiles: 0,
+        unreadableFiles: 0,
+      });
+      expect(serving.detail).toBe(t('searchSharedPausedServingDetail'));
+      expect(serving.tone).toBe('neutral');
+      expect(serving.headline).not.toBe(t('searchOverviewReady'));
+    },
+  );
+
   it('진행 부족·최근 진행 없음·전체 수 미확인은 수치 ETA를 만들지 않는다', () => {
     const collecting = display({ elapsedMs: 2000, etaReason: 'collecting' });
     expect(collecting.rows.find((row) => row.key === 'eta')?.value).toBe(
@@ -288,6 +338,10 @@ class Element {
 }
 
 describe('공유 renderer DOM 갱신', () => {
+  const walk = (element: Element): Element[] => [
+    element,
+    ...element.children.flatMap((child) => walk(child)),
+  ];
   const renderIn = (container: Element, patch: Partial<SearchIndexingProgressSummary> = {}) =>
     renderSearchIndexingProgress(container as unknown as HTMLElement, { ...summary, ...patch });
 
@@ -300,17 +354,37 @@ describe('공유 renderer DOM 갱신', () => {
     const panel = root.querySelector('.superpower-inside-indexing-details')!;
     const documents = root.querySelector('.superpower-inside-indexing-value-documents')!;
     const eta = root.querySelector('.superpower-inside-indexing-value-eta')!;
+    expect(root.className).toContain('is-neutral');
+    expect(root.className).not.toContain('tone-');
+    expect(root.querySelector('.superpower-inside-indexing-mark')?.getAttribute('aria-hidden')).toBe(
+      'true',
+    );
+    expect(root.querySelector('.superpower-inside-indexing-detail')).toBeNull();
     expect(toggle.getAttribute('type')).toBe('button');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(toggle.getAttribute('aria-controls')).toBe(panel.getAttribute('id'));
+    expect(toggle.textContent).toBe(t('searchSharedDetailsShow'));
+    expect(headline.getAttribute('role')).toBe('status');
     expect(headline.getAttribute('aria-live')).toBe('polite');
+    expect(headline.getAttribute('aria-atomic')).toBe('true');
+    expect(walk(root).filter((element) => element.getAttribute('aria-live') !== null)).toEqual([
+      headline,
+    ]);
     expect(panel.getAttribute('aria-live')).toBeNull();
+    expect(panel.className).toContain('superpower-inside-hidden');
+    expect(
+      root
+        .querySelector('.superpower-inside-indexing-stage')
+        ?.querySelector('.superpower-inside-indexing-value-documents'),
+    ).toBe(documents);
     expect(root.querySelector('dl')).not.toBeNull();
     expect(eta.textContent).toBe(t('searchSharedEtaCollecting'));
     const writes = headline.writes;
     toggle.focus();
     toggle.listeners.get('click')!();
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.textContent).toBe(t('searchSharedDetailsHide'));
+    expect(panel.className).not.toContain('superpower-inside-hidden');
     renderIn(container, { completedFiles: 1201 });
     expect(container.querySelector('button')).toBe(toggle);
     expect(container.ownerDocument.activeElement).toBe(toggle);
@@ -318,6 +392,7 @@ describe('공유 renderer DOM 갱신', () => {
     expect(root.querySelector('.superpower-inside-indexing-value-documents')).toBe(documents);
     expect(documents.textContent).toBe('1,201 / 4,000');
     expect(headline.writes).toBe(writes);
+    expect(root.className).toContain('is-neutral');
     const valueWrites = documents.writes;
     renderIn(container, { completedFiles: 1201 });
     expect(documents.writes).toBe(valueWrites);
@@ -328,12 +403,16 @@ describe('공유 renderer DOM 갱신', () => {
     });
     expect(container.querySelector('button')).toBe(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(root.className).toContain('is-danger');
+    expect(root.className).not.toContain('is-neutral');
     expect(headline.textContent).toBe(t('searchSharedFailed'));
     expect(root.querySelector('.superpower-inside-indexing-value-failureReason')?.textContent).toBe(
       'synthetic failure',
     );
     toggle.listeners.get('click')!();
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toBe(t('searchSharedDetailsShow'));
+    expect(panel.className).toContain('superpower-inside-hidden');
   });
 
   it('여러 호스트의 controls ID를 분리한다', () => {
@@ -344,6 +423,45 @@ describe('공유 renderer DOM 갱신', () => {
     expect(a.querySelector('button')?.getAttribute('aria-controls')).not.toBe(
       b.querySelector('button')?.getAttribute('aria-controls'),
     );
+  });
+
+  it('일시정지와 읽을 수 없는 파일 행을 같은 DOM에서 갱신하고 펼침을 보존한다', () => {
+    const container = new Element();
+    renderIn(container, {
+      activity: 'paused',
+      searchAvailable: true,
+      unreadableFiles: 4,
+      completedFiles: 1200,
+      failedFiles: 12,
+    });
+    const root = container.querySelector('.superpower-inside-indexing-progress')!;
+    const headline = root.querySelector('.superpower-inside-indexing-headline')!;
+    const row = root.querySelector('.superpower-inside-indexing-row-unreadable')!;
+    const valueEl = root.querySelector('.superpower-inside-indexing-value-unreadable')!;
+    const eta = root.querySelector('.superpower-inside-indexing-value-eta')!;
+    const recentProgress = root.querySelector('.superpower-inside-indexing-value-recentProgress')!;
+    expect(root.className).toContain('is-neutral');
+    expect(headline.textContent).toBe(t('searchSharedPaused'));
+    expect(root.querySelector('.superpower-inside-indexing-details')?.querySelector('.superpower-inside-indexing-value-unreadable')).toBe(
+      valueEl,
+    );
+    expect(valueEl.textContent).toBe('4');
+    expect(root.querySelector('.superpower-inside-indexing-value-remaining')?.textContent).toBe(
+      '2,784',
+    );
+    expect(eta.textContent).toBe(t('searchSharedEtaPaused'));
+    expect(recentProgress.textContent).toBe(t('searchSharedRecentProgressPaused'));
+    renderIn(container, {
+      activity: 'paused',
+      searchAvailable: true,
+      unreadableFiles: 0,
+      completedFiles: 3600,
+      failedFiles: 0,
+    });
+    expect(root.querySelector('.superpower-inside-indexing-row-unreadable')).toBe(row);
+    expect(root.querySelector('.superpower-inside-indexing-value-unreadable')).toBe(valueEl);
+    expect(valueEl.textContent).toBe('0');
+    expect(headline.textContent).toBe(t('searchSharedPaused'));
   });
 });
 
@@ -363,20 +481,27 @@ describe('실패 진단 기본 표시', () => {
     const reason = stage.querySelector('.superpower-inside-indexing-value-failureReason')!;
     const panel = root.querySelector('.superpower-inside-indexing-details')!;
     const button = root.querySelector('button')!;
+    expect(root.className).toContain('is-danger');
+    expect(button.textContent).toBe(t('searchSharedDetailsShow'));
     expect(reasonRow.className).not.toContain('superpower-inside-hidden');
     expect(reason.textContent).toBe('<synthetic> first failure');
     expect(panel.querySelector('.superpower-inside-indexing-value-failureReason')).toBeNull();
     expect(button.getAttribute('aria-expanded')).toBe('false');
     button.focus();
     button.listeners.get('click')!();
+    expect(button.textContent).toBe(t('searchSharedDetailsHide'));
+    expect(panel.className).not.toContain('superpower-inside-hidden');
     render({ activity: 'preparing', completedFiles: 0, totalFiles: 0, totalFilesKnown: false });
     expect(reasonRow.className).toContain('superpower-inside-hidden');
     expect(reason.textContent).toBe('');
+    expect(root.className).toContain('is-neutral');
+    expect(root.className).not.toContain('is-danger');
     render({
       activity: 'failed',
       error: '<synthetic> second failure',
       failureStage: null,
     });
+    expect(root.className).toContain('is-danger');
     expect(stage.querySelector('.superpower-inside-indexing-value-failureReason')).toBe(reason);
     expect(reason.textContent).toBe('<synthetic> second failure');
     expect(reasonRow.className).not.toContain('superpower-inside-hidden');
@@ -385,6 +510,7 @@ describe('실패 진단 기본 표시', () => {
     );
     expect(root.querySelector('button')).toBe(button);
     expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(button.textContent).toBe(t('searchSharedDetailsHide'));
     expect(container.ownerDocument.activeElement).toBe(button);
     render({ activity: 'failed', error: null, failureStage: null });
     expect(reason.textContent).toBe(t('searchSharedFailureMissing'));
@@ -401,6 +527,9 @@ describe('실패 진단 기본 표시', () => {
       failedFiles: 0,
     });
     const root = container.querySelector('.superpower-inside-indexing-progress')!;
+    expect(root.className).toContain('is-neutral');
+    expect(root.querySelector('.superpower-inside-indexing-mark')).not.toBeNull();
+    expect(root.querySelector('.superpower-inside-indexing-detail')).toBeNull();
     expect(root.querySelector('.superpower-inside-indexing-value-documents')?.textContent).toBe(
       t('searchSharedUnknown'),
     );

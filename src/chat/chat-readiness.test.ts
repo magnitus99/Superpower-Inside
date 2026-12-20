@@ -12,6 +12,7 @@ function progress(
     totalFiles: 40,
     totalFilesKnown: true,
     failedFiles: 0,
+    unreadableFiles: 0,
     searchAvailable: false,
     error: null,
     failureStage: null,
@@ -197,6 +198,41 @@ describe('검색 준비 상태 요약', () => {
     );
   });
 
+  it('일시정지 진행은 재개 안내를 표시하고 검색 가능 상태를 막지 않는다', () => {
+    const serving = createChatReadinessSnapshot({
+      enabledProviderCount: 1,
+      availableModelCount: 1,
+      selectedModel: 'model-a',
+      retrieval: 'ready',
+      indexing: progress({ activity: 'paused', searchAvailable: true }),
+    });
+    expect(serving).toMatchObject({ status: 'ready', blocksSend: false });
+    expect(serving.items[0]).toEqual(
+      expect.objectContaining({
+        kind: 'rag',
+        tone: 'neutral',
+        label: t('searchSharedPaused'),
+        detail: t('searchSharedPausedServingDetail'),
+      }),
+    );
+
+    const unavailable = createChatReadinessSnapshot({
+      enabledProviderCount: 1,
+      availableModelCount: 1,
+      selectedModel: 'model-a',
+      retrieval: 'preparing',
+      indexing: progress({ activity: 'paused', searchAvailable: false }),
+    });
+    expect(unavailable.items[0]).toEqual(
+      expect.objectContaining({
+        kind: 'rag',
+        tone: 'neutral',
+        label: t('searchSharedPaused'),
+        detail: t('searchSharedPausedUnavailableDetail'),
+      }),
+    );
+  });
+
   it('실패 안내는 danger로 표시하고 오류를 전달한다', () => {
     const snapshot = createChatReadinessSnapshot({
       enabledProviderCount: 1,
@@ -263,7 +299,7 @@ describe('준비 중에도 연결·모델 차단을 우선한다', () => {
     ).toEqual(['model']);
   });
   it('어떤 진행 activity도 ready 검색과 전송을 막지 않는다', () => {
-    for (const activity of ['preparing', 'indexing', 'failed'] as const) {
+    for (const activity of ['preparing', 'indexing', 'paused', 'failed'] as const) {
       const snapshot = createChatReadinessSnapshot({
         ...input,
         indexing: { ...indexing, activity },

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { t } from '../i18n';
 import { ChatView } from './view';
 import type { SearchIndexingProgressSummary } from '../core/indexing-progress';
 
@@ -90,6 +91,7 @@ function harness(useSnapshot = true) {
     totalFiles: 4000,
     totalFilesKnown: true,
     failedFiles: 0,
+    unreadableFiles: 0,
     searchAvailable: true,
     error: null,
     failureStage: null,
@@ -136,11 +138,24 @@ describe('composer 위 공유 안내 DOM', () => {
     expect(root.classList.contains('superpower-inside-hidden')).toBe(false);
     const toggle = root.querySelector('.superpower-inside-indexing-toggle')!;
     const headline = root.querySelector('.superpower-inside-indexing-headline')!;
+    const widget = root.querySelector('.superpower-inside-indexing-progress')!;
+    const panel = root.querySelector('.superpower-inside-indexing-details')!;
     const originalHeadline = headline.textContent;
+    expect(widget.className).toContain('is-neutral');
+    expect(root.querySelector('.superpower-inside-indexing-mark')?.getAttribute('aria-hidden')).toBe(
+      'true',
+    );
+    expect(root.querySelector('.superpower-inside-indexing-detail')).toBeNull();
+    expect(panel.className).toContain('superpower-inside-hidden');
     expect(root.getAttribute('aria-live')).toBeNull();
+    expect(headline.getAttribute('role')).toBe('status');
+    expect(headline.getAttribute('aria-atomic')).toBe('true');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toBe(t('searchSharedDetailsShow'));
     toggle.focus();
     toggle.listeners.get('click')!();
+    expect(toggle.textContent).toBe(t('searchSharedDetailsHide'));
+    expect(panel.className).not.toContain('superpower-inside-hidden');
     state.indexing = { ...state.indexing!, completedFiles: 1201 };
     vi.advanceTimersByTime(1000);
     expect(root.querySelector('.superpower-inside-indexing-toggle')).toBe(toggle);
@@ -157,6 +172,7 @@ describe('composer 위 공유 안내 DOM', () => {
       failureStage: 'indexing',
     };
     view.renderChatReadiness();
+    expect(widget.className).toContain('is-danger');
     expect(root.querySelector('.superpower-inside-indexing-toggle')).toBe(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(root.querySelector('.superpower-inside-indexing-value-failureReason')?.textContent).toBe(
@@ -177,6 +193,14 @@ describe('composer 위 공유 안내 DOM', () => {
     state.indexing = { ...base, completedFiles: 10, totalFiles: 40 };
     view.renderChatReadiness();
     const button = root.querySelector('button')!;
+    const widget = root.querySelector('.superpower-inside-indexing-progress')!;
+    expect(widget.className).toContain('is-neutral');
+    expect(root.querySelector('.superpower-inside-indexing-detail')).toBeNull();
+    expect(
+      root
+        .querySelector('.superpower-inside-indexing-details')
+        ?.classList.contains('superpower-inside-hidden'),
+    ).toBe(true);
     button.focus();
     expect(root.querySelector('.superpower-inside-indexing-value-documents')?.textContent).toBe(
       '10 / 40',
@@ -196,6 +220,32 @@ describe('composer 위 공유 안내 DOM', () => {
     expect(aliases.indexing).toHaveBeenCalledTimes(1);
     expect(aliases.retrieval).toHaveBeenCalledTimes(1);
     expect(root.querySelector('.superpower-inside-indexing-progress')).not.toBeNull();
+    expect(root.querySelector('.superpower-inside-indexing-detail')).toBeNull();
+    expect(root.querySelector('.superpower-inside-indexing-mark')).not.toBeNull();
+  });
+  it('일시정지 진행은 재개 안내와 읽을 수 없는 파일 행을 보여 주고 전송을 막지 않는다', () => {
+    const { view, root, state, send } = harness();
+    state.indexing = {
+      ...state.indexing!,
+      activity: 'paused',
+      completedFiles: 1200,
+      totalFiles: 4000,
+      unreadableFiles: 3,
+    };
+    view.renderChatReadiness();
+    expect(root.querySelector('.superpower-inside-indexing-headline')?.textContent).toBe(
+      t('searchSharedPaused'),
+    );
+    expect(root.querySelector('.superpower-inside-indexing-progress')?.className).toContain(
+      'is-neutral',
+    );
+    expect(root.querySelector('.superpower-inside-indexing-value-unreadable')?.textContent).toBe(
+      '3',
+    );
+    expect(root.querySelector('.superpower-inside-indexing-value-eta')?.textContent).toBe(
+      t('searchSharedEtaPaused'),
+    );
+    expect(send.disabled).toBe(false);
   });
   it('provider/model 차단은 유지하고 모델 상태 갱신 때 action 노드도 재사용한다', () => {
     const { view, root, send, state } = harness();

@@ -12,7 +12,10 @@ import { collectIndexedSearchSource } from './indexed-search-deps';
 import type { SuperpowerInsideSettings } from '../settings';
 
 class MemoryHost implements LexicalIndexHost {
-  private readonly files = new Map<string, { candidate: LexicalIndexCandidate; content: string }>();
+  private readonly files = new Map<
+    string,
+    { candidate: LexicalIndexCandidate; content: string; reason?: string }
+  >();
 
   constructor(readonly dbName: string) {}
 
@@ -31,6 +34,22 @@ class MemoryHost implements LexicalIndexHost {
     });
   }
 
+  fail(path: string, reason: string): void {
+    this.files.set(path, {
+      candidate: {
+        path,
+        mtime: 1,
+        size: 1,
+        title: path,
+        headings: [],
+        tags: [],
+        aliases: [],
+      },
+      content: '',
+      reason,
+    });
+  }
+
   listCandidates(): Promise<readonly LexicalIndexCandidate[]> {
     return Promise.resolve([...this.files.values()].map((file) => file.candidate));
   }
@@ -38,6 +57,9 @@ class MemoryHost implements LexicalIndexHost {
   readText(path: string): Promise<LexicalIndexReadResult> {
     const file = this.files.get(path);
     if (!file) return Promise.reject(new Error('missing-file'));
+    if (file.reason) {
+      return Promise.reject(Object.assign(new Error(file.reason), { reason: file.reason }));
+    }
     return Promise.resolve({
       text: file.content,
       contentHash: `hash:${file.content.length}`,
@@ -89,6 +111,46 @@ describe('collectLexicalSearchSource', () => {
         new AbortController().signal,
       );
       expect(followup).toEqual([['b.md']]);
+    } finally {
+      service.dispose();
+    }
+  });
+
+  it('excludes terminal unreadable files from indexed paths, records, and review candidates', async () => {
+    const host = new MemoryHost(`lexical-source-${crypto.randomUUID()}`);
+    host.put('ok.md', 'Alpha usable evidence.\n');
+    host.fail('broken.docx', 'corrupt');
+    host.fail('legacy.mkd', 'corrupt-encoding');
+    const service = new LexicalIndexService(host);
+    try {
+      expect(await service.whenReady()).toBe(true);
+      expect(service.getStatus()).toMatchObject({
+        indexedDocuments: 1,
+        unreadableDocuments: 2,
+        failedDocuments: 0,
+        totalCandidates: 3,
+      });
+      const source = await collectLexicalSearchSource({
+        app: {} as App,
+        service,
+        settings,
+        question: 'alpha',
+        query: 'alpha',
+      });
+      expect(source).not.toBeNull();
+      expect(await source?.getIndexedPaths()).toEqual(['ok.md']);
+      expect((await source?.corpus.getFileIndexRecords())?.map((record) => record.filePath)).toEqual(
+        ['ok.md'],
+      );
+      expect(source?.candidates?.map((candidate) => candidate.path)).toEqual(['ok.md']);
+      expect(source?.inventory).toMatchObject({
+        indexedCount: 1,
+        unreviewedCount: 0,
+        notIndexedCount: 2,
+      });
+      expect(
+        await source?.corpus.getEntriesByFilePaths(['broken.docx', 'legacy.mkd']),
+      ).toEqual([]);
     } finally {
       service.dispose();
     }

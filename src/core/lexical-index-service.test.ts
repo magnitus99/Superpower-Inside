@@ -12,7 +12,7 @@ import { tokenizeRust } from './rust-core';
 interface FakeFile {
   candidate: LexicalIndexCandidate;
   content?: string;
-  failure?: string;
+  failure?: string | (Error & { reason?: string });
   deleted?: boolean;
   excluded?: boolean;
 }
@@ -21,6 +21,7 @@ class FakeHost implements LexicalIndexHost {
   readonly files = new Map<string, FakeFile>();
   readCount = 0;
   deferredRead: Promise<void> | null = null;
+  readGate: Promise<void> | null = null;
 
   constructor(readonly dbName: string) {}
 
@@ -55,8 +56,19 @@ class FakeHost implements LexicalIndexHost {
 
   async readText(path: string): Promise<LexicalIndexReadResult> {
     this.readCount++;
+    if (this.readGate) {
+      const gate = this.readGate;
+      this.readGate = null;
+      await gate;
+    }
     const file = this.files.get(path);
-    if (!file || file.failure) throw new Error(file?.failure ?? 'missing-file');
+    if (!file || file.failure) {
+      if (file && file.failure) {
+        if (typeof file.failure === 'string') throw new Error(file.failure);
+        throw file.failure;
+      }
+      throw new Error('missing-file');
+    }
     if (file.excluded) {
       return { text: '', contentHash: '', status: 'excluded', reason: 'policy-excluded' };
     }
@@ -427,6 +439,298 @@ describe('LexicalIndexService', () => {
       expect(service.getRecord('a.md')?.title).toBe('a');
     } finally {
       service.dispose();
+    }
+  });
+
+  it('pauses at a file boundary during the initial build and resumes to completion', async () => {
+    const dbName = `lexical-service-${crypto.randomUUID()}`;
+    const host = new FakeHost(dbName);
+    host.put('a.md', 'Alpha content.\n');
+    host.put('b.md', 'Beta content.\n');
+    host.put('c.md', 'Gamma content.\n');
+    let release!: () => void;
+    host.readGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const statuses: Array<ReturnType<LexicalIndexService['getStatus']>> = [];
+    const service = new LexicalIndexService(host, {
+      onStatusChange: (status) => statuses.push(status),
+    });
+    try {
+      expect(service.pause()).toBe(false);
+      expect(service.resume()).toBe(false);
+      void service.initialize();
+      await waitFor(() => host.readCount === 1);
+      expect(service.pause()).toBe(true);
+      expect(service.pause()).toBe(false);
+      expect(service.getStatus()).toMatchObject({ paused: true, active: true });
+      expect(statuses.some((status) => status.paused)).toBe(true);
+
+      release();
+      await waitFor(() => service.getStatus().indexedDocuments === 1);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(host.readCount).toBe(1);
+      expect(service.getStatus().state).not.toBe('ready');
+      expect(service.getStatus().paused).toBe(true);
+
+      expect(service.resume()).toBe(true);
+      expect(service.resume()).toBe(false);
+      expect(await service.whenReady()).toBe(true);
+      expect(service.getStatus()).toMatchObject({
+        indexedDocuments: 3,
+        paused: false,
+        active: false,
+      });
+    } finally {
+      service.dispose();
+    }
+  });
+
+  it('pauses an incremental update while keeping the existing ready index searchable', async () => {
+    const dbName = `lexical-service-${crypto.randomUUID()}`;
+    const host = new FakeHost(dbName);
+    host.put('a.md', 'Balance alpha.\n');
+    host.put('b.md', 'Balance beta.\n');
+    let release!: () => void;
+    const service = new LexicalIndexService(host, { compactThreshold: 100 });
+    try {
+      expect(await service.whenReady()).toBe(true);
+      await service.compactNow();
+      host.readCount = 0;
+      host.put('a.md', 'Freshword alpha updated.\n', 2);
+      host.put('b.md', 'Secondword beta updated.\n', 2);
+      host.readGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const sync = service.syncNow();
+      await waitFor(() => host.readCount === 1);
+      expect(service.pause()).toBe(true);
+      expect(service.getStatus()).toMatchObject({ state: 'ready', paused: true, active: true });
+      release();
+      await waitFor(() => service.getRecord('a.md')?.mtime === 2);
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(host.readCount).toBe(1);
+      expect(
+        (await searchTerm(service, 'balance'))?.documents.map((document) => document.path),
+      ).toEqual(['b.md']);
+
+      expect(service.resume()).toBe(true);
+      await sync;
+      expect(host.readCount).toBe(2);
+      expect(service.getStatus()).toMatchObject({ paused: false, active: false, state: 'ready' });
+      expect(
+        (await searchTerm(service, 'secondword'))?.documents.map((document) => document.path),
+      ).toEqual(['b.md']);
+    } finally {
+      service.dispose();
+    }
+  });
+
+  it('pauses deferred background extraction without dropping queued documents', async () => {
+    const dbName = `lexical-service-${crypto.randomUUID()}`;
+    const host = new FakeHost(dbName);
+    host.put('note.md', 'Fast note content.\n');
+    host.put('first.pdf', 'Extracted first report.\n');
+    host.put('second.pdf', 'Extracted second report.\n');
+    for (const path of ['first.pdf', 'second.pdf']) {
+      const file = host.files.get(path);
+      if (file) file.candidate = { ...file.candidate, deferred: true };
+    }
+    let release!: () => void;
+    host.deferredRead = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const service = new LexicalIndexService(host);
+    try {
+      expect(await service.whenReady()).toBe(true);
+      expect(service.getStatus().deferredDocuments).toBe(2);
+      expect(service.pause()).toBe(true);
+      release();
+      await waitFor(
+        () =>
+          service.getStatus().deferredDocuments === 1 &&
+          service.getStatus().indexedDocuments === 2,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(service.getStatus()).toMatchObject({ paused: true, deferredDocuments: 1 });
+      expect(service.getRecord('second.pdf')).toBeUndefined();
+
+      expect(service.resume()).toBe(true);
+      await waitFor(
+        () =>
+          service.getStatus().deferredDocuments === 0 &&
+          service.getStatus().indexedDocuments === 3,
+      );
+      await waitFor(() => service.getStatus().active === false);
+      expect(service.getStatus()).toMatchObject({ paused: false, active: false, state: 'ready' });
+    } finally {
+      service.dispose();
+    }
+  });
+
+  it('classifies deterministic read failures as terminal unreadable files and retries only transient failures', async () => {
+    const dbName = `lexical-service-${crypto.randomUUID()}`;
+    const host = new FakeHost(dbName);
+    host.put('ok.md', 'Stable content.\n');
+    host.files.set('broken.docx', {
+      candidate: {
+        path: 'broken.docx',
+        mtime: 1,
+        size: 10,
+        title: 'broken',
+        headings: [],
+        tags: [],
+        aliases: [],
+      },
+      failure: Object.assign(new Error('Source text extraction failed (corrupt).'), {
+        reason: 'corrupt',
+      }),
+    });
+    host.files.set('legacy.mkd', {
+      candidate: {
+        path: 'legacy.mkd',
+        mtime: 1,
+        size: 10,
+        title: 'legacy',
+        headings: [],
+        tags: [],
+        aliases: [],
+      },
+      failure: 'Source byte decoding failed / Source text extraction failed (corrupt-encoding).',
+    });
+    host.files.set('broken.pdf', {
+      candidate: {
+        path: 'broken.pdf',
+        mtime: 1,
+        size: 10,
+        title: 'broken',
+        headings: [],
+        tags: [],
+        aliases: [],
+      },
+      failure: Object.assign(new Error('Source text extraction failed (ocr-required).'), {
+        reason: 'ocr-required',
+      }),
+    });
+    host.files.set('transient.md', {
+      candidate: {
+        path: 'transient.md',
+        mtime: 1,
+        size: 10,
+        title: 'transient',
+        headings: [],
+        tags: [],
+        aliases: [],
+      },
+      failure: 'read-failed',
+    });
+    const service = new LexicalIndexService(host);
+    try {
+      expect(await service.whenReady()).toBe(true);
+      expect(service.getStatus()).toMatchObject({
+        indexedDocuments: 1,
+        failedDocuments: 1,
+        unreadableDocuments: 3,
+        totalCandidates: 5,
+        state: 'ready',
+      });
+      expect(service.getIndexedPaths()).toEqual(['ok.md']);
+      expect(service.getUnreadableDocuments()).toEqual([
+        { path: 'broken.docx', reason: 'corrupt' },
+        { path: 'broken.pdf', reason: 'ocr-required' },
+        { path: 'legacy.mkd', reason: 'corrupt-encoding' },
+      ]);
+      expect(service.getRecord('broken.docx')).toMatchObject({
+        status: 'unreadable',
+        reason: 'corrupt',
+      });
+      expect(service.getRecord('legacy.mkd')).toMatchObject({
+        status: 'unreadable',
+        reason: 'corrupt-encoding',
+      });
+      expect(service.getRecord('transient.md')).toMatchObject({
+        status: 'failed',
+        reason: 'read-failed',
+      });
+
+      host.readCount = 0;
+      await service.syncNow();
+      expect(host.readCount).toBe(1);
+      expect(service.getStatus()).toMatchObject({ failedDocuments: 1, unreadableDocuments: 3 });
+
+      host.put('broken.docx', 'Recovered content.\n', 2);
+      host.put('transient.md', 'Transient content recovered.\n', 2);
+      host.readCount = 0;
+      await service.syncNow();
+      expect(host.readCount).toBe(2);
+      expect(service.getStatus()).toMatchObject({
+        indexedDocuments: 3,
+        failedDocuments: 0,
+        unreadableDocuments: 2,
+      });
+      expect(service.getUnreadableDocuments()).toEqual([
+        { path: 'broken.pdf', reason: 'ocr-required' },
+        { path: 'legacy.mkd', reason: 'corrupt-encoding' },
+      ]);
+    } finally {
+      service.dispose();
+    }
+  });
+
+  it('keeps terminal unreadable records across snapshot reload without rereading them', async () => {
+    const dbName = `lexical-service-${crypto.randomUUID()}`;
+    const host = new FakeHost(dbName);
+    host.put('ok.md', 'Stable content.\n');
+    host.files.set('bad.mkd', {
+      candidate: {
+        path: 'bad.mkd',
+        mtime: 1,
+        size: 10,
+        title: 'bad',
+        headings: [],
+        tags: [],
+        aliases: [],
+      },
+      failure: 'invalid-text',
+    });
+    const service = new LexicalIndexService(host);
+    try {
+      expect(await service.whenReady()).toBe(true);
+      await service.compactNow();
+    } finally {
+      service.dispose();
+    }
+
+    const reloadHost = new FakeHost(dbName);
+    reloadHost.put('ok.md', 'Stable content.\n');
+    reloadHost.files.set('bad.mkd', {
+      candidate: {
+        path: 'bad.mkd',
+        mtime: 1,
+        size: 10,
+        title: 'bad',
+        headings: [],
+        tags: [],
+        aliases: [],
+      },
+      failure: 'invalid-text',
+    });
+    const reloaded = new LexicalIndexService(reloadHost);
+    try {
+      await reloaded.initialize();
+      await reloaded.syncNow();
+      expect(reloadHost.readCount).toBe(0);
+      expect(reloaded.getStatus()).toMatchObject({
+        indexedDocuments: 1,
+        unreadableDocuments: 1,
+        totalCandidates: 2,
+        state: 'ready',
+      });
+      expect(reloaded.getUnreadableDocuments()).toEqual([
+        { path: 'bad.mkd', reason: 'invalid-text' },
+      ]);
+    } finally {
+      reloaded.dispose();
     }
   });
 });

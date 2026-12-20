@@ -1,6 +1,6 @@
 import type { IndexingEtaConfidence, IndexingEtaReason } from './indexing-eta';
 
-export type SearchIndexingActivity = 'preparing' | 'indexing' | 'failed';
+export type SearchIndexingActivity = 'preparing' | 'indexing' | 'paused' | 'failed';
 
 export type SearchIndexingFailureStage = 'preparing' | 'indexing';
 
@@ -11,6 +11,7 @@ export interface SearchIndexingProgressSummary {
   totalFiles: number;
   totalFilesKnown: boolean;
   failedFiles: number;
+  unreadableFiles: number;
   /** 기존 색인으로 검색할 수 있는지 여부입니다. */
   searchAvailable: boolean;
   error: string | null;

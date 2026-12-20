@@ -244,6 +244,7 @@ function fakeLexicalService(
       indexedDocuments: paths.length,
       indexedPassages: documents.length,
       failedDocuments: 0,
+      unreadableDocuments: 0,
       totalCandidates: paths.length,
       lastError: null,
       lastInitializeMs: null,
