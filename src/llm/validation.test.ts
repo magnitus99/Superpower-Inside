@@ -724,7 +724,11 @@ describe('provider validation', () => {
     ).toMatchObject({ valid: true });
     expect(requestAt(0)).toMatchObject({
       url: 'https://api.commandcode.ai/provider/v1/chat/completions',
-      headers: { authorization: 'Bearer stored-key', 'content-type': 'application/json' },
+      headers: {
+        authorization: 'Bearer stored-key',
+        'content-type': 'application/json',
+        'commandcode-session-id': 'command-code',
+      },
     });
     expect(parsedBody(requestAt(0))).toMatchObject({
       model: 'deepseek/deepseek-v4-flash-fast',
@@ -747,6 +751,7 @@ describe('provider validation', () => {
         authorization: 'Bearer stored-key',
         'content-type': 'application/json',
         accept: 'text/event-stream',
+        'commandcode-session-id': 'command-code',
       },
     });
     expect(requestAt(0).headers).not.toHaveProperty('accept');
@@ -775,6 +780,7 @@ describe('provider validation', () => {
         'x-api-key': 'stored-key',
         'anthropic-version': '2023-06-01',
         'content-type': 'application/json',
+        'commandcode-session-id': 'command-code',
       },
     });
     expect(parsedBody(requestAt(2))).toMatchObject({

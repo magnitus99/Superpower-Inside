@@ -10,6 +10,7 @@ import {
   type ChatOptions,
   type LLMProvider,
   type StreamChunk,
+  type TokenUsage,
   type ToolDefinition,
 } from './providers';
 import {
@@ -66,7 +67,9 @@ interface GeminiStreamChunk {
   }>;
   toolCallCount?: number;
   error?: boolean;
+  errorMessage?: string;
   finishReason?: string;
+  usage?: TokenUsage;
 }
 
 /** Gemini 네이티브 GenerateContent 연결. 공개 API와 Code Assist를 같은 매핑으로 다룬다. */
@@ -175,12 +178,21 @@ export class GeminiProvider implements LLMProvider {
         response.status,
       );
     }
-    const result = planGeminiRust<{ content?: string; model?: string; error?: boolean }>({
+    const result = planGeminiRust<{
+      content?: string;
+      model?: string;
+      error?: boolean;
+      errorMessage?: string;
+      usage?: TokenUsage;
+    }>({
       operation: 'response',
       text: response.text,
     });
-    if (!result || result.error) throw new Error(t('geminiResponseInvalid'));
+    if (!result || result.error) {
+      throw new Error(result?.errorMessage?.trim() || t('geminiResponseInvalid'));
+    }
     this.observedModel = result.model ?? this.observedModel;
+    if (result.usage) options?.onUsage?.(result.usage);
     throwIfAborted(options?.signal);
     return result.content ?? '';
   }
@@ -221,14 +233,18 @@ export class GeminiProvider implements LLMProvider {
           data,
           toolCallIndexBase: nextToolIndex,
         });
-        if (!chunk || chunk.error) throw new Error(t('geminiResponseInvalid'));
+        if (!chunk || chunk.error) {
+          throw new Error(chunk?.errorMessage?.trim() || t('geminiResponseInvalid'));
+        }
         nextToolIndex += chunk.toolCallCount ?? 0;
-        if (chunk.content || chunk.reasoning || chunk.toolCalls?.length) {
+        if (chunk.usage) options?.onUsage?.(chunk.usage);
+        if (chunk.content || chunk.reasoning || chunk.toolCalls?.length || chunk.usage) {
           onChunk({
             content: chunk.content ?? '',
             done: false,
             ...(chunk.reasoning ? { reasoning: chunk.reasoning } : {}),
             ...(chunk.toolCalls?.length ? { toolCalls: chunk.toolCalls } : {}),
+            ...(chunk.usage ? { usage: chunk.usage } : {}),
           });
         }
         return chunk.done;

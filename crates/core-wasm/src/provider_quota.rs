@@ -230,6 +230,46 @@ fn opencode(payload: &Value, windows: &mut Vec<Value>) {
     }
 }
 
+/// Command Code의 실제 5시간·주간 사용 창과 남은 USD 크레딧만 정규화합니다.
+fn command_code(payload: &Value, windows: &mut Vec<Value>, credits: &mut Vec<Value>) {
+    if let Some(limits) = payload.get("windowLimits") {
+        for (key, id, duration) in [
+            ("fiveHour", "five-hour", 18_000.0),
+            ("weekly", "weekly", 604_800.0),
+        ] {
+            let Some(source) = limits.get(key) else {
+                continue;
+            };
+            let (Some(used), Some(cap)) = (
+                source.get("used").and_then(nonnegative),
+                source.get("cap").and_then(nonnegative),
+            ) else {
+                continue;
+            };
+            if cap <= 0.0 {
+                continue;
+            }
+            let remaining = ((cap - used) / cap * 100.0).clamp(0.0, 100.0);
+            let mut output = window(id, remaining);
+            put(&mut output, "durationSeconds", json!(duration));
+            windows.push(output);
+        }
+    }
+    if let Some(source) = payload.get("credits") {
+        let credits_source = (
+            source.get("monthlyCredits").and_then(nonnegative),
+            source.get("purchasedCredits").and_then(nonnegative),
+            source.get("freeCredits").and_then(nonnegative),
+        );
+        if let (Some(monthly), Some(purchased), Some(free)) = credits_source {
+            let remaining = monthly + purchased + free;
+            if remaining.is_finite() {
+                credits.extend(credit(Some(remaining), "USD", None));
+            }
+        }
+    }
+}
+
 /// Ollama의 포함 월 한도와 별도 구매 달러를 혼동하지 않습니다.
 fn ollama(payload: &Value, windows: &mut Vec<Value>, credits: &mut Vec<Value>) {
     if let Some(included) = payload.get("included") {
@@ -291,6 +331,7 @@ fn normalize(format: &str, payload: &Value) -> Option<Value> {
         "chatgpt" => chatgpt(payload, &mut windows, &mut credits),
         "gemini" => gemini(payload, &mut windows, &mut credits),
         "opencode-go" => opencode(payload, &mut windows),
+        "command-code" => command_code(payload, &mut windows, &mut credits),
         "ollama-cloud" => ollama(payload, &mut windows, &mut credits),
         "openrouter" => openrouter(payload, &mut credits),
         _ => return None,
@@ -757,6 +798,130 @@ mod tests {
     }
 
     #[test]
+    fn provider_quota_command_code_windows_and_credit_balance() {
+        let result = normalize(
+            "command-code",
+            &json!({
+                "credits":{"monthlyCredits":7.69,"purchasedCredits":1,"freeCredits":0.31},
+                "windowLimits":{
+                    "limited":true,
+                    "fiveHour":{"used":3,"cap":14,"exceeded":false,"resetAt":0},
+                    "weekly":{"used":5,"cap":35,"exceeded":false,"resetAt":1_797_683_379_006i64}
+                }
+            }),
+        );
+        let five_hour = result.pointer("/windows/0").cloned().unwrap_or(Value::Null);
+        assert_eq!(five_hour.get("id"), Some(&json!("five-hour")));
+        assert_eq!(
+            five_hour.get("durationSeconds"),
+            Some(&json!(18_000.0)),
+            "필드 이름이 명시한 5시간 창입니다"
+        );
+        assert!(
+            five_hour
+                .get("remainingPercent")
+                .and_then(Value::as_f64)
+                .is_some_and(|value| (value - 100.0 * 11.0 / 14.0).abs() < 1e-9),
+            "사용량과 상한의 실제 비율만 계산합니다"
+        );
+        assert!(
+            five_hour.get("resetsAt").is_none(),
+            "epoch 밀리초를 꾸며내지 않습니다"
+        );
+        let weekly = result.pointer("/windows/1").cloned().unwrap_or(Value::Null);
+        assert_eq!(weekly.get("id"), Some(&json!("weekly")));
+        assert_eq!(weekly.get("durationSeconds"), Some(&json!(604_800.0)));
+        assert!(
+            weekly
+                .get("remainingPercent")
+                .and_then(Value::as_f64)
+                .is_some_and(|value| (value - 100.0 * 30.0 / 35.0).abs() < 1e-9)
+        );
+        assert_eq!(
+            result.pointer("/credits/0/unit"),
+            Some(&json!("USD")),
+            "월간·구매·무료 크레딧을 USD로 합산합니다"
+        );
+        assert!(
+            result
+                .pointer("/credits/0/remaining")
+                .and_then(Value::as_f64)
+                .is_some_and(|value| (value - 9.0).abs() < 1e-9),
+            "남은 크레딧 합계를 보존합니다"
+        );
+        let summary = call(&json!({"op":"summarize","snapshot":result}));
+        assert_eq!(
+            summary
+                .pointer("/window/id")
+                .cloned()
+                .unwrap_or(Value::Null),
+            "five-hour",
+            "최소 잔여 창은 5시간 창입니다"
+        );
+        assert_eq!(
+            summary.get("duration"),
+            Some(&json!({"value":5.0,"unit":"hour"})),
+            "5시간 창의 실제 기간을 사용합니다"
+        );
+    }
+
+    #[test]
+    fn provider_quota_command_code_rejects_unknown_and_preserves_zero() {
+        let result = normalize(
+            "command-code",
+            &json!({
+                "windowLimits":{
+                    "fiveHour":{"used":20,"cap":14},
+                    "weekly":{"used":0,"cap":0},
+                    "monthly":{"used":5,"cap":35}
+                },
+                "credits":{"monthlyCredits":0,"purchasedCredits":0,"freeCredits":0}
+            }),
+        );
+        assert_eq!(
+            result.pointer("/windows").cloned().unwrap_or(Value::Null),
+            json!([{"id":"five-hour","remainingPercent":0.0,"durationSeconds":18_000.0}]),
+            "상한 초과는 소진이고 상한 0인 창은 미확인입니다"
+        );
+        assert_eq!(
+            result.pointer("/credits").cloned().unwrap_or(Value::Null),
+            json!([{"unit":"USD","remaining":0.0}]),
+            "명시된 0 잔액은 유효합니다"
+        );
+        for credits in [
+            json!({"monthlyCredits":1,"purchasedCredits":1}),
+            json!({"monthlyCredits":1,"purchasedCredits":-1,"freeCredits":0}),
+            json!({"monthlyCredits":"1","purchasedCredits":0,"freeCredits":0}),
+            json!({}),
+        ] {
+            assert_eq!(
+                normalize("command-code", &json!({"credits":credits}))
+                    .pointer("/credits")
+                    .cloned()
+                    .unwrap_or(Value::Null),
+                json!([]),
+                "일부만 있는 잔액을 총액으로 만들지 않습니다"
+            );
+        }
+        for window in [
+            json!({"used":-1,"cap":14}),
+            json!({"used":"1","cap":14}),
+            json!({"used":1,"cap":"14"}),
+            json!({"used":1}),
+            json!({"cap":14}),
+        ] {
+            assert_eq!(
+                normalize("command-code", &json!({"windowLimits":{"fiveHour":window}}))
+                    .pointer("/windows")
+                    .cloned()
+                    .unwrap_or(Value::Null),
+                json!([]),
+                "숫자가 아닌 사용량·상한을 거부합니다"
+            );
+        }
+    }
+
+    #[test]
     fn provider_quota_ollama_monthly_legacy_and_zero_allowance() {
         let result = normalize(
             "ollama-cloud",
@@ -890,6 +1055,7 @@ mod tests {
             "chatgpt",
             "gemini",
             "opencode-go",
+            "command-code",
             "ollama-cloud",
             "openrouter",
         ] {

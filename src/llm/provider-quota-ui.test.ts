@@ -7,36 +7,37 @@ const field = vi.hoisted(() => ({
 }));
 vi.mock('obsidian', () => ({
   App: class {},
+  DropdownComponent: class {},
   Modal: class {},
   Notice: class {},
   Platform: { isDesktopApp: true },
   Plugin: class {},
   PluginSettingTab: class {},
-  Setting: class {
-    setName() {
+  Setting: class {},
+  TextComponent: class {
+    inputEl = field.input;
+    setValue(value: string) {
+      field.value = value;
       return this;
     }
-    setDesc() {
-      return this;
-    }
-    addText(callback: (text: unknown) => void) {
-      const text = {
-        inputEl: field.input,
-        setValue(value: string) {
-          field.value = value;
-          return text;
-        },
-        onChange(callback: (value: string) => void) {
-          field.change = callback;
-          return text;
-        },
-      };
-      callback(text);
+    onChange(callback: (value: string) => void) {
+      field.change = callback;
       return this;
     }
   },
+  ToggleComponent: class {},
 }));
 import { DEFAULT_SETTINGS, SuperpowerInsideSettingTab } from '../settings';
+
+function fakeNode(): {
+  createDiv(): unknown;
+  createSpan(): unknown;
+} {
+  return {
+    createDiv: () => fakeNode(),
+    createSpan: () => fakeNode(),
+  };
+}
 
 describe('한도 화면 연결 회귀', () => {
   it('설정 입력란은 기본 30초를 보이며 정수 범위만 가벼운 저장으로 연결한다', () => {
@@ -48,7 +49,7 @@ describe('한도 화면 연결 회귀', () => {
       showNumericInputValidation(): void;
       debouncedSave(): void;
     };
-    vi.spyOn(target, 'createSettingsSection').mockReturnValue({ body: {} });
+    vi.spyOn(target, 'createSettingsSection').mockReturnValue({ body: fakeNode() });
     vi.spyOn(target, 'showNumericInputValidation').mockImplementation(() => {});
     const save = vi.spyOn(target, 'debouncedSave').mockImplementation(() => {});
     target.buildProviderQuotaSection({} as HTMLElement);

@@ -2,12 +2,31 @@ import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectTestChatGPT, completedChatGPTResponse } from '../test/chatgpt';
+import {
+  ALL_PROVIDER_STRATEGIES,
+  PROVIDER_WIRE_CASES,
+  PROVIDER_WIRE_FORMATS,
+  type ProviderWireFormat as WireFormat,
+} from '../test/provider-strategy-coverage';
 import type { ProviderApiFormat, ProviderStrategyKey } from '../settings';
 import { resolveAutomaticProviderApiFormat } from './provider-api-format';
 import { createProviderForStrategy, ResponsesStreamError, type StreamChunk } from './providers';
 
 const route = vi.hoisted(() => ({ url: '' }));
-vi.mock('obsidian', () => ({ requestUrl: vi.fn() }));
+vi.mock('obsidian', () => ({
+  App: class {},
+  ItemView: class {},
+  Menu: class {},
+  Modal: class {},
+  Notice: class {},
+  Platform: { isDesktopApp: true },
+  Plugin: class {},
+  PluginSettingTab: class {},
+  Setting: class {},
+  TFile: class {},
+  TFolder: class {},
+  requestUrl: vi.fn(),
+}));
 vi.mock('../utils/desktop-stream', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../utils/desktop-stream')>();
   // API 원점만 로컬 fixture로 바꾸고 실제 provider와 Node 소켓 경로를 모두 실행한다.
@@ -32,8 +51,6 @@ afterEach(async () => {
   );
 });
 
-type WireFormat = 'chat' | 'responses' | 'messages' | 'gemini' | 'ollama';
-
 interface StreamCase {
   name: string;
   strategy: ProviderStrategyKey;
@@ -41,39 +58,20 @@ interface StreamCase {
   apiFormat?: ProviderApiFormat;
 }
 
-function streamCase(
-  strategy: ProviderStrategyKey,
-  format: WireFormat,
-  apiFormat?: ProviderApiFormat,
-): StreamCase {
-  return {
-    name: `${strategy}·${format}`,
-    strategy,
-    format,
-    ...(apiFormat ? { apiFormat } : {}),
-  };
-}
+const MULTI_FORMAT_STRATEGIES = new Set<ProviderStrategyKey>([
+  'openAICompatible',
+  'opencode',
+  'commandCode',
+]);
 
-const cases: StreamCase[] = [
-  streamCase('openai', 'chat'),
-  streamCase('openRouter', 'chat'),
-  streamCase('openAICompatible', 'chat', 'chat'),
-  streamCase('openAICompatible', 'responses', 'responses'),
-  streamCase('openAICompatible', 'messages', 'messages'),
-  streamCase('openAICompatible', 'gemini', 'gemini'),
-  streamCase('claude', 'messages'),
-  streamCase('ollama', 'ollama'),
-  streamCase('ollamaCloud', 'ollama'),
-  streamCase('openAIChatGPT', 'responses'),
-  streamCase('gemini', 'gemini'),
-  streamCase('opencode', 'responses', 'responses'),
-  streamCase('opencode', 'chat', 'chat'),
-  streamCase('opencode', 'messages', 'messages'),
-  streamCase('opencode', 'gemini', 'gemini'),
-  streamCase('commandCode', 'chat', 'chat'),
-  streamCase('commandCode', 'responses', 'responses'),
-  streamCase('commandCode', 'messages', 'messages'),
-];
+const cases: StreamCase[] = PROVIDER_WIRE_CASES.map((testCase) => ({
+  name: testCase.name,
+  strategy: testCase.strategy,
+  format: testCase.format,
+  ...(MULTI_FORMAT_STRATEGIES.has(testCase.strategy) && testCase.format !== 'ollama'
+    ? { apiFormat: testCase.format }
+    : {}),
+}));
 
 async function serve(handler: (response: ServerResponse) => void): Promise<void> {
   requestedPaths.length = 0;
@@ -159,9 +157,26 @@ function errorBody(format: WireFormat): string {
   return `data: ${JSON.stringify(event)}\n\n`;
 }
 
-const chatGPT = streamCase('openAIChatGPT', 'responses');
+function streamCaseFor(strategy: ProviderStrategyKey, format: WireFormat): StreamCase {
+  const found = cases.find(
+    (testCase) => testCase.strategy === strategy && testCase.format === format,
+  );
+  if (!found) throw new Error(`스트림 케이스가 없습니다: ${strategy}·${format}`);
+  return found;
+}
+
+const chatGPT = streamCaseFor('openAIChatGPT', 'responses');
 
 describe('모든 채팅 provider의 실제 스트림 경로', () => {
+  it('스트림 케이스 목록이 모든 전략과 wire 형식을 포함한다', () => {
+    expect(new Set(cases.map((testCase) => testCase.strategy))).toEqual(
+      new Set(ALL_PROVIDER_STRATEGIES),
+    );
+    expect(new Set(cases.map((testCase) => testCase.format))).toEqual(
+      new Set(PROVIDER_WIRE_FORMATS),
+    );
+  });
+
   it('ChatGPT는 출력 전 EOF만 한 번 재시도하고 반복 실패는 그대로 반환한다', async () => {
     let requests = 0;
     await serve((response) => {
@@ -297,17 +312,15 @@ describe('모든 채팅 provider의 실제 스트림 경로', () => {
     },
   );
 
-  it.each(
-    cases
-      .filter((testCase) => testCase.format !== 'gemini')
-      .map((testCase) => [testCase.name, testCase] as const),
-  )('%s 스트림 안의 오류 메시지를 제공자 메시지 그대로 전달한다', async (_name, testCase) => {
+  it.each(cases.map((testCase) => [testCase.name, testCase] as const))(
+    '%s 스트림 안의 오류 메시지를 제공자 메시지 그대로 전달한다',
+    async (_name, testCase) => {
     await serve((response) => response.end(errorBody(testCase.format)));
     await expect(provider(testCase).streamChat([], () => {})).rejects.toThrow('synthetic failure');
   });
 
   it('Command Code Responses는 [DONE] 종료에서도 스트리밍된 출력을 한 번만 완료한다', async () => {
-    const responses = streamCase('commandCode', 'responses', 'responses');
+    const responses = streamCaseFor('commandCode', 'responses');
     await serve((response) => response.end(`${frames('responses')[0]}data: [DONE]\n\n`));
     const chunks: StreamChunk[] = [];
     await provider(responses).streamChat([{ role: 'user', content: 'synthetic query' }], (chunk) =>
@@ -330,7 +343,7 @@ describe('모든 채팅 provider의 실제 스트림 경로', () => {
   });
 
   it('Command Code Responses는 response.failed와 error 이벤트의 제공자 메시지를 보존한다', async () => {
-    const responses = streamCase('commandCode', 'responses', 'responses');
+    const responses = streamCaseFor('commandCode', 'responses');
     await serve((response) =>
       response.end(
         'data: {"type":"response.failed","response":{"error":{"message":"provider quota exhausted","code":"quota"}}}\n\n',
@@ -353,7 +366,7 @@ describe('모든 채팅 provider의 실제 스트림 경로', () => {
   });
 
   it('Command Code Responses는 출력 뒤 response.incomplete를 incomplete 오류로 보존한다', async () => {
-    const responses = streamCase('commandCode', 'responses', 'responses');
+    const responses = streamCaseFor('commandCode', 'responses');
     await serve((response) =>
       response.end(
         'data: {"type":"response.output_text.delta","delta":"partial"}\n\n' +

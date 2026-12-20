@@ -4898,7 +4898,7 @@ export function validateExcludeExtensionInputRust(
 
 /** 공식 응답의 결정적 정규화는 Rust에만 위임하고 wire 실패는 null로 닫습니다. */
 export function normalizeProviderQuotaRust(
-  format: 'chatgpt' | 'gemini' | 'opencode-go' | 'ollama-cloud' | 'openrouter',
+  format: 'chatgpt' | 'gemini' | 'opencode-go' | 'command-code' | 'ollama-cloud' | 'openrouter',
   payload: unknown,
 ): ProviderQuotaSnapshot | null {
   const parsed = providerQuotaWire({ op: 'normalize', format, payload });

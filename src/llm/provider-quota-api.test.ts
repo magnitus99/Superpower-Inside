@@ -43,6 +43,7 @@ function response(json: unknown, status = 200, headers: Record<string, string> =
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.request.mockReset();
   mocks.chatCredentials.mockResolvedValue({
     accessToken: 'synthetic-token',
     accountId: 'synthetic-account',
@@ -261,7 +262,121 @@ describe('공식 제공자 한도 조회 어댑터', () => {
       expect(mocks.request).not.toHaveBeenCalled();
     },
   );
-  it.each(['openai', 'claude', 'gemini', 'opencode', 'commandCode'] as const)(
+  it('Command Code 한도는 기존 API 키로 읽기 전용 조회하고 응답 창·크레딧만 정규화한다', async () => {
+    mocks.request.mockResolvedValue(
+      response({
+        credits: { monthlyCredits: 7.69, purchasedCredits: 1, freeCredits: 0.31 },
+        windowLimits: {
+          limited: true,
+          fiveHour: { used: 3, cap: 14, exceeded: false, resetAt: 0 },
+          weekly: { used: 5, cap: 35, exceeded: false, resetAt: 1797683379006 },
+        },
+      }),
+    );
+    const result = await fetchProviderQuota(
+      profile('commandCode', 'https://api.commandcode.ai/provider/v1'),
+    );
+    expect(result.status).toBe('ready');
+    if (result.status !== 'ready') throw new Error('Command Code 한도가 준비되지 않았습니다');
+    expect(result.snapshot.windows).toMatchObject([
+      { id: 'five-hour', durationSeconds: 18000 },
+      { id: 'weekly', durationSeconds: 604800 },
+    ]);
+    expect(result.snapshot.credits).toHaveLength(1);
+    expect(result.snapshot.credits[0]).toMatchObject({ unit: 'USD' });
+    expect(result.snapshot.credits[0]?.remaining).toBeCloseTo(9, 9);
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+    expect(mocks.request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'https://api.commandcode.ai/v1/billing/credits',
+        method: 'GET',
+        headers: { Authorization: 'Bearer synthetic-key', Accept: 'application/json' },
+      }),
+    );
+  });
+  it('Command Code 구형 alpha 경로만 있으면 404 뒤 한 번만 폴백한다', async () => {
+    mocks.request.mockResolvedValueOnce(response({}, 404)).mockResolvedValueOnce(
+      response({
+        credits: { monthlyCredits: 2, purchasedCredits: 0, freeCredits: 0 },
+        windowLimits: { fiveHour: { used: 1, cap: 2 } },
+      }),
+    );
+    expect(await fetchProviderQuota(profile('commandCode'))).toMatchObject({
+      status: 'ready',
+      snapshot: {
+        windows: [{ id: 'five-hour', remainingPercent: 50 }],
+        credits: [{ unit: 'USD', remaining: 2 }],
+      },
+    });
+    expect(
+      mocks.request.mock.calls.map((call: unknown[]) => (call[0] as { url?: string }).url),
+    ).toEqual([
+      'https://api.commandcode.ai/v1/billing/credits',
+      'https://api.commandcode.ai/alpha/billing/credits',
+    ]);
+  });
+  it('Command Code 두 경로가 모두 없으면 조회 불가로 닫고 반복 폴백을 만들지 않는다', async () => {
+    mocks.request.mockResolvedValue(response({}, 404));
+    expect(await fetchProviderQuota(profile('commandCode'))).toEqual({
+      status: 'unavailable',
+      reason: 'not-exposed',
+    });
+    expect(mocks.request).toHaveBeenCalledTimes(2);
+  });
+  it('Command Code 401·403·429를 다른 제공자와 같은 사유로 분류한다', async () => {
+    mocks.request.mockResolvedValueOnce(response({}, 401));
+    expect(await fetchProviderQuota(profile('commandCode'))).toEqual({
+      status: 'unavailable',
+      reason: 'authentication',
+    });
+    mocks.request.mockResolvedValueOnce(response({}, 403));
+    expect(await fetchProviderQuota(profile('commandCode'))).toEqual({
+      status: 'unavailable',
+      reason: 'permission',
+    });
+    mocks.request.mockResolvedValueOnce(response({}, 429, { 'retry-after': '90' }));
+    expect(await fetchProviderQuota(profile('commandCode'))).toEqual({
+      status: 'unavailable',
+      reason: 'rate-limited',
+      retryAfterMs: 90000,
+    });
+  });
+  it('Command Code 사용자 지정 주소에는 키를 보내지 않고 공식 주소만 허용한다', async () => {
+    expect(await fetchProviderQuota(profile('commandCode', 'https://example.invalid/v1'))).toEqual({
+      status: 'unavailable',
+      reason: 'endpoint',
+    });
+    expect(mocks.request).not.toHaveBeenCalled();
+    mocks.request.mockResolvedValue(
+      response({ credits: { monthlyCredits: 1, purchasedCredits: 0, freeCredits: 0 } }),
+    );
+    for (const baseUrl of [
+      undefined,
+      'https://api.commandcode.ai',
+      'https://api.commandcode.ai/provider/v1',
+      'https://api.commandcode.ai/provider/v1/chat/completions',
+    ]) {
+      expect(await fetchProviderQuota(profile('commandCode', baseUrl))).toMatchObject({
+        status: 'ready',
+      });
+    }
+  });
+  it('Command Code 키가 없거나 응답에 한도가 없으면 값을 만들지 않는다', async () => {
+    const config = profile('commandCode');
+    config.apiKey = '';
+    expect(await fetchProviderQuota(config)).toEqual({
+      status: 'unavailable',
+      reason: 'authentication',
+    });
+    expect(mocks.request).not.toHaveBeenCalled();
+    mocks.request.mockResolvedValue(response({ credits: { monthlyCredits: 1 }, windowLimits: {} }));
+    expect(await fetchProviderQuota(profile('commandCode'))).toEqual({
+      status: 'unavailable',
+      reason: 'invalid-response',
+    });
+  });
+
+  it.each(['openai', 'claude', 'gemini', 'opencode'] as const)(
     '%s의 공개 조회 미지원은 모델 실패로 바꾸지 않는다',
     async (strategy) => {
       expect(await fetchProviderQuota(profile(strategy))).toEqual({

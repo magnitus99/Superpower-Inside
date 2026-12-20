@@ -14,11 +14,13 @@ export function buildChatGPTLoginSettings(
     cls: 'setting-item-description',
     attr: { role: 'status', 'aria-live': 'polite' },
   });
+  status.classList.add('superpower-inside-provider-login-status');
   const link = containerEl.createEl('a', {
     cls: 'superpower-inside-chatgpt-auth-link is-hidden',
     text: t('chatGPTOAuthOpenBrowser'),
     attr: { target: '_blank', rel: 'noopener noreferrer' },
   });
+  link.classList.add('superpower-inside-provider-login-link');
   let cancelLogin: (() => void) | undefined;
   let actionButton: ButtonComponent;
   let cancelButton: ButtonComponent;

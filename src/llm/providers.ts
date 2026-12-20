@@ -17,6 +17,7 @@ import type {
 import {
   COMMAND_CODE_DEFAULT_BASE_URL,
   buildCommandCodeEndpoint,
+  buildCommandCodeSessionHeaders,
   buildOpenCodeEndpoint,
   buildOpenCodeSessionHeaders,
   buildProviderApiEndpoint,
@@ -678,12 +679,14 @@ class OpenAIResponsesProvider implements LLMProvider {
     const hasResult =
       (result.content?.length ?? 0) > 0 ||
       (result.reasoning?.length ?? 0) > 0 ||
-      (result.toolCalls?.length ?? 0) > 0;
+      (result.toolCalls?.length ?? 0) > 0 ||
+      result.usage !== undefined;
     if (!hasEmitted && !hasResult) {
       throw new ResponsesStreamError('Responses stream returned no output', 'reconcile');
     }
     this.observedModel = result.model ?? this.observedModel;
-    if (result.content || result.reasoning || (result.toolCalls?.length ?? 0) > 0) {
+    if (result.usage) options?.onUsage?.(result.usage);
+    if (result.content || result.reasoning || (result.toolCalls?.length ?? 0) > 0 || result.usage) {
       onChunk({ ...result, done: false });
     }
     onChunk({ content: '', done: true });
@@ -934,7 +937,7 @@ class OllamaProvider implements LLMProvider {
       },
       stream: false,
     };
-    if (this.capability.toolCalling && tools && tools.length > 0) {
+    if (this.capability.toolCalling && tools && tools.length > 0 && options?.toolChoice !== 'none') {
       body.tools = tools;
     }
     const res = await requestUrl({
@@ -982,7 +985,7 @@ class OllamaProvider implements LLMProvider {
       think: true,
     };
     onChunk = createStreamingReasoningSink(onChunk);
-    if (this.capability.toolCalling && tools && tools.length > 0) {
+    if (this.capability.toolCalling && tools && tools.length > 0 && options?.toolChoice !== 'none') {
       body.tools = tools;
     }
     const res = await requestProviderStream(targetUrl, this.buildHeaders(), body, options?.signal);
@@ -1095,14 +1098,19 @@ function buildCompatAnthropicHeaders(config: ProviderConfig): Record<string, str
 }
 
 function createOpenCodeProvider(
-  config: ProviderConfig,
+  config: ProviderConfig & { capabilityOverrides?: ProviderCapabilityOverrides },
   modelOverride: string | undefined,
   profileId: string,
+  sessionId?: string,
 ): LLMProvider {
   const format = normalizeProviderApiFormat(config.apiFormat) ?? 'responses';
   const model = modelOverride ?? config.models[0] ?? '';
-  const capability = resolveProviderCapability({ providerKey: 'opencode', model });
-  const sessionHeaders = buildOpenCodeSessionHeaders(profileId);
+  const capability = resolveProviderCapability({
+    providerKey: 'opencode',
+    model,
+    overrides: config.capabilityOverrides,
+  });
+  const sessionHeaders = buildOpenCodeSessionHeaders(sessionId ?? profileId);
   if (format === 'messages') {
     return new AnthropicMessagesProvider(
       config,
@@ -1195,11 +1203,15 @@ function createCustomProviderWithFormat(
 
 export function createProvider(
   key: ProviderKey,
-  config: ProviderConfig,
+  config: ProviderConfig & { capabilityOverrides?: ProviderCapabilityOverrides },
   modelOverride?: string,
 ): LLMProvider {
   const model = modelOverride ?? config.models[0] ?? '';
-  const capability = resolveProviderCapability({ providerKey: key, model });
+  const capability = resolveProviderCapability({
+    providerKey: key,
+    model,
+    overrides: config.capabilityOverrides,
+  });
   switch (key) {
     case 'openai':
       return new OpenAICompatibleProvider(
@@ -1254,6 +1266,8 @@ export function createProvider(
 function createCommandCodeProvider(
   config: ProviderConfig & { capabilityOverrides?: ProviderCapabilityOverrides },
   modelOverride: string | undefined,
+  profileId: string,
+  sessionId?: string,
 ): LLMProvider {
   const model = modelOverride ?? config.models[0] ?? '';
   const format =
@@ -1266,11 +1280,12 @@ function createCommandCodeProvider(
     model,
     overrides: config.capabilityOverrides,
   });
+  const sessionHeaders = buildCommandCodeSessionHeaders(sessionId ?? profileId);
   if (format === 'messages') {
     return new AnthropicMessagesProvider(
       config,
       buildCommandCodeEndpoint(baseUrl, 'messages', model),
-      buildCompatAnthropicHeaders(config),
+      { ...buildCompatAnthropicHeaders(config), ...sessionHeaders },
       modelOverride,
       capability,
     );
@@ -1281,6 +1296,7 @@ function createCommandCodeProvider(
       buildCommandCodeEndpoint(baseUrl, 'responses', model),
       modelOverride,
       capability,
+      sessionHeaders,
     );
   }
   return new OpenAICompatibleProvider(
@@ -1290,6 +1306,7 @@ function createCommandCodeProvider(
     REASONING_EXTRACTORS.openRouter,
     false,
     capability,
+    sessionHeaders,
   );
 }
 
@@ -1309,6 +1326,7 @@ export function createProviderForStrategy(
   config: ProviderConfig & Partial<CustomOpenAIProviderConfig>,
   modelOverride?: string,
   profileId = 'profile',
+  sessionId?: string,
 ): LLMProvider {
   if (key === 'openAIChatGPT') {
     return new ChatGPTProvider(
@@ -1318,14 +1336,18 @@ export function createProviderForStrategy(
     );
   }
   if (key === 'opencode') {
-    return createOpenCodeProvider(config, modelOverride, config.id ?? profileId);
+    return createOpenCodeProvider(config, modelOverride, config.id ?? profileId, sessionId);
   }
   if (key === 'commandCode') {
-    return createCommandCodeProvider(config, modelOverride);
+    return createCommandCodeProvider(config, modelOverride, config.id ?? profileId, sessionId);
   }
   if (key === 'gemini') {
     const model = modelOverride ?? config.models[0] ?? '';
-    const capability = resolveProviderCapability({ providerKey: 'gemini', model });
+    const capability = resolveProviderCapability({
+      providerKey: 'gemini',
+      model,
+      overrides: config.capabilityOverrides,
+    });
     return config.geminiAuthMode === 'oauth'
       ? createGeminiOAuthProvider(model, config.id ?? profileId, capability)
       : createGeminiApiKeyProvider(model, config.apiKey, capability, config.baseUrl);

@@ -8,7 +8,8 @@ const wire = vi.hoisted(() => ({
 
 // 정상 경로는 생성된 실제 WASM을 사용하고, 손상 wire·초기화 실패만 합성합니다.
 vi.mock('../../.local/generated/core-wasm/core_wasm.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../.local/generated/core-wasm/core_wasm.js')>();
+  const actual =
+    await importOriginal<typeof import('../../.local/generated/core-wasm/core_wasm.js')>();
   wire.plan.mockImplementation(actual.plan_provider_quota_json);
   return {
     ...actual,
@@ -216,6 +217,35 @@ describe('공식 quota 실제 WASM 연동 · 독립 합성 응답', () => {
     });
     if (!snapshot) throw new Error('합성 스냅샷 정규화 실패');
     expect(summarizeProviderQuotaRust(snapshot)?.window?.id).toBe('weekly');
+  });
+
+  it('Command Code 5시간·주간 창과 USD 크레딧을 실제 WASM에서 정규화한다', () => {
+    const snapshot = normalizeProviderQuotaRust('command-code', {
+      credits: { monthlyCredits: 7.69, purchasedCredits: 1, freeCredits: 0.31 },
+      windowLimits: {
+        limited: true,
+        fiveHour: { used: 3, cap: 14, exceeded: false, resetAt: 0 },
+        weekly: { used: 5, cap: 35, exceeded: false, resetAt: 1_797_683_379_006 },
+      },
+    });
+    expect(snapshot?.windows).toHaveLength(2);
+    expect(snapshot?.windows[0]).toMatchObject({
+      id: 'five-hour',
+      durationSeconds: 18000,
+    });
+    expect(snapshot?.windows[0]?.remainingPercent).toBeCloseTo((100 * 11) / 14, 9);
+    expect(snapshot?.windows[1]).toMatchObject({
+      id: 'weekly',
+      durationSeconds: 604800,
+    });
+    expect(snapshot?.credits).toHaveLength(1);
+    expect(snapshot?.credits[0]).toMatchObject({ unit: 'USD' });
+    expect(snapshot?.credits[0]?.remaining).toBeCloseTo(9, 9);
+    expect(
+      normalizeProviderQuotaRust('command-code', {
+        windowLimits: { weekly: { used: 0, cap: 0 } },
+      }),
+    ).toEqual({ windows: [], credits: [] });
   });
 
   it('Ollama 월 포함량·구형 창·구매 잔액 0을 분리한다', () => {

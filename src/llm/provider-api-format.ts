@@ -3,6 +3,8 @@ import type { ProviderApiFormat, ProviderModelConfig, ProviderStrategyKey } from
 export const OPENCODE_DEFAULT_BASE_URL = 'https://opencode.ai/inference';
 export const OPENCODE_GO_BASE_URL = 'https://opencode.ai/inference/go';
 export const COMMAND_CODE_DEFAULT_BASE_URL = 'https://api.commandcode.ai/provider/v1';
+export const COMMAND_CODE_SESSION_HEADER = 'CommandCode-Session-Id';
+const MAX_PROVIDER_SESSION_ID_LENGTH = 256;
 
 const API_FORMAT_PRIORITY: Record<ProviderApiFormat, number> = {
   responses: 0,
@@ -25,7 +27,42 @@ export function normalizeProviderApiFormat(value: unknown): ProviderApiFormat | 
     : undefined;
 }
 
-/** OpenCode는 보조 요청까지 안정적인 대화 세션 ID를 요구합니다. */
+/** 제공자 세션 헤더는 출력 가능한 ASCII 256자 이내만 사용합니다. */
+export function normalizeProviderSessionId(value?: string): string {
+  const cleaned = (value ?? '')
+    .replace(/[^\x20-\x7E]/g, '')
+    .trim()
+    .slice(0, MAX_PROVIDER_SESSION_ID_LENGTH);
+  return cleaned || 'superpower-inside';
+}
+
+function hashConversationPath(filePath: string): string {
+  let first = 0x811c9dc5;
+  let second = 0x9e3779b9;
+  for (const char of filePath) {
+    const code = char.codePointAt(0) ?? 0;
+    first = Math.imul(first ^ code, 0x01000193) >>> 0;
+    second = Math.imul(second ^ ((code + first) & 0xff), 0x85ebca6b) >>> 0;
+  }
+  return `${first.toString(16).padStart(8, '0')}${second.toString(16).padStart(8, '0')}`;
+}
+
+/** 대화별 세션 ID는 저장된 경로에서 결정적으로 파생하고 새 대화는 새 값을 만듭니다. */
+export function deriveProviderSessionId(filePath?: string): string {
+  if (filePath) return `spi-chat-${hashConversationPath(filePath)}`;
+  const random =
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  return normalizeProviderSessionId(`spi-${random}`);
+}
+
+/** Command Code는 대화마다 하나의 세션 ID를 모든 요청에 유지해야 합니다. */
+export function buildCommandCodeSessionHeaders(sessionId?: string): Record<string, string> {
+  return { [COMMAND_CODE_SESSION_HEADER]: normalizeProviderSessionId(sessionId) };
+}
+
+/** OpenCode는 대화별 세션 ID 헤더를 요구하며 보조 조회에는 안정적인 프로필 ID를 씁니다. */
 export function buildOpenCodeSessionHeaders(profileId?: string): Record<string, string> {
   const session =
     (profileId ?? 'profile').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 96) || 'profile';

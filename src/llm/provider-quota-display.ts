@@ -1,13 +1,30 @@
-import { getLanguage, t } from '../i18n';
+import { formatNumber, getLanguage, t } from '../i18n';
 import { summarizeProviderQuotaRust } from '../core/rust-core';
 import type { ProviderProfileConfig } from '../settings';
 import type { ProviderQuotaState } from './provider-quota-service';
 import type { ProviderQuotaSummary } from './provider-quota-types';
 
+/** 설정 연결 행과 채팅 모델 선택 옆이 공유하는 한도 표시 클래스입니다. */
+export const PROVIDER_QUOTA_DISPLAY_CLASS = 'superpower-inside-provider-quota';
+
 interface QuotaDisplay {
   text: string;
   description: string;
   status: 'loading' | 'ready' | 'unavailable' | 'unsupported' | 'disabled' | 'not-applicable';
+}
+
+/** 천 단위 구분자를 유지하면서 부동소수 잔차와 표시 자릿수를 정리합니다. */
+function formatQuotaNumber(
+  value: number,
+  options: { minimumFractionDigits?: number; maximumFractionDigits?: number } = {},
+): string {
+  if (!Number.isFinite(value)) return formatNumber(value);
+  const maximum = options.maximumFractionDigits ?? 2;
+  const minimum = options.minimumFractionDigits ?? 0;
+  const rounded = Number(value.toFixed(maximum));
+  const [integer, fraction = ''] = formatNumber(Math.abs(rounded)).split('.');
+  const padded = fraction.padEnd(minimum, '0');
+  return `${rounded < 0 ? '-' : ''}${integer}${padded ? `.${padded}` : ''}`;
 }
 
 function periodText(summary: ProviderQuotaSummary): string {
@@ -38,6 +55,8 @@ export function getProviderQuotaDisplay(
   profile: ProviderProfileConfig,
   state: ProviderQuotaState | undefined,
 ): QuotaDisplay {
+  if (!profile.enabled || state?.status === 'disabled')
+    return { text: t('quotaDisabled'), description: t('quotaDisabled'), status: 'disabled' };
   if (
     profile.strategy === 'openAICompatible' ||
     state?.status === 'unsupported' ||
@@ -49,8 +68,6 @@ export function getProviderQuotaDisplay(
       status: 'unsupported',
     };
   }
-  if (!profile.enabled || state?.status === 'disabled')
-    return { text: t('quotaDisabled'), description: t('quotaDisabled'), status: 'disabled' };
   if (state?.status === 'not-applicable')
     return {
       text: t('quotaNotApplicable'),
@@ -67,9 +84,7 @@ export function getProviderQuotaDisplay(
         parts.push(
           t('quotaRemaining', {
             period: periodText(summary),
-            remaining: new Intl.NumberFormat(getLanguage(), { maximumFractionDigits: 2 }).format(
-              summary.window.remainingPercent,
-            ),
+            remaining: formatQuotaNumber(summary.window.remainingPercent),
           }),
         );
       for (const credit of summary.credits) {
@@ -77,10 +92,13 @@ export function getProviderQuotaDisplay(
         else if (credit.remaining !== undefined)
           parts.push(
             t(credit.unit === 'USD' ? 'quotaCreditsUsd' : 'quotaCreditsCount', {
-              remaining: new Intl.NumberFormat('en-US', {
-                minimumFractionDigits: credit.unit === 'USD' ? 2 : 0,
-                maximumFractionDigits: 2,
-              }).format(credit.remaining),
+              remaining:
+                credit.unit === 'USD'
+                  ? formatQuotaNumber(credit.remaining, {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })
+                  : formatQuotaNumber(credit.remaining),
             }),
           );
       }
@@ -96,6 +114,14 @@ export function getProviderQuotaDisplay(
         : t('quotaUnavailable'),
     status: 'unavailable',
   };
+}
+
+/** 두 화면이 같은 클래스·live 계약으로 한도 표시 요소를 만듭니다. */
+export function createProviderQuotaDisplay(parent: HTMLElement): HTMLElement {
+  return parent.createSpan({
+    cls: PROVIDER_QUOTA_DISPLAY_CLASS,
+    attr: { 'aria-live': 'polite', 'aria-atomic': 'true' },
+  });
 }
 
 export function renderProviderQuota(

@@ -688,6 +688,112 @@ describe('Gemini 네이티브 연결', () => {
     });
   });
 
+  it('API 키 버퍼 응답의 usageMetadata를 공통 사용량으로 전달한다', async () => {
+    requestUrlMock.mockResolvedValueOnce({
+      status: 200,
+      text: JSON.stringify({
+        candidates: [{ content: { parts: [{ text: 'gemini answer' }] } }],
+        usageMetadata: {
+          promptTokenCount: 20,
+          candidatesTokenCount: 8,
+          totalTokenCount: 28,
+        },
+      }),
+      json: {},
+      headers: {},
+      arrayBuffer: new ArrayBuffer(0),
+    });
+    const onUsage = vi.fn();
+    const provider = createProviderForStrategy(
+      'gemini',
+      {
+        apiKey: 'gemini-key',
+        geminiAuthMode: 'apiKey',
+        enabled: true,
+        models: ['gemini-test'],
+      },
+      'gemini-test',
+      'gemini-profile',
+    );
+    expect(
+      await provider.chat([{ role: 'user', content: 'hello' }], 0.2, undefined, { onUsage }),
+    ).toBe('gemini answer');
+    expect(onUsage).toHaveBeenCalledExactlyOnceWith({
+      inputTokens: 20,
+      outputTokens: 8,
+      totalTokens: 28,
+    });
+  });
+
+  it('Google OAuth 스트림의 usageMetadata를 청크와 공통 사용량으로 전달한다', async () => {
+    connectTestGemini('gemini-oauth-profile');
+    requestUrlMock.mockResolvedValueOnce({
+      status: 200,
+      text:
+        'data: {"response":{"candidates":[{"content":{"parts":[{"text":"answer"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":20,"candidatesTokenCount":8,"totalTokenCount":28}}}\n\n',
+      json: {},
+      headers: {},
+      arrayBuffer: new ArrayBuffer(0),
+    });
+    const onUsage = vi.fn();
+    const provider = createProviderForStrategy(
+      'gemini',
+      {
+        apiKey: '',
+        geminiAuthMode: 'oauth',
+        enabled: true,
+        models: ['gemini-test'],
+      },
+      'gemini-test',
+      'gemini-oauth-profile',
+    );
+    const chunks: import('./providers').StreamChunk[] = [];
+    await provider.streamChat(
+      [{ role: 'user', content: 'hello' }],
+      (chunk) => chunks.push(chunk),
+      0.2,
+      undefined,
+      { onUsage },
+    );
+    expect(onUsage).toHaveBeenCalledExactlyOnceWith({
+      inputTokens: 20,
+      outputTokens: 8,
+      totalTokens: 28,
+    });
+    expect(chunks).toContainEqual(
+      expect.objectContaining({
+        content: 'answer',
+        usage: { inputTokens: 20, outputTokens: 8, totalTokens: 28 },
+      }),
+    );
+  });
+
+  it('Gemini 버퍼 응답의 제공자 오류 메시지를 손실하지 않는다', async () => {
+    requestUrlMock.mockResolvedValueOnce({
+      status: 200,
+      text: JSON.stringify({
+        error: { message: 'synthetic gemini quota exceeded' },
+      }),
+      json: {},
+      headers: {},
+      arrayBuffer: new ArrayBuffer(0),
+    });
+    const provider = createProviderForStrategy(
+      'gemini',
+      {
+        apiKey: 'gemini-key',
+        geminiAuthMode: 'apiKey',
+        enabled: true,
+        models: ['gemini-test'],
+      },
+      'gemini-test',
+      'gemini-profile',
+    );
+    await expect(provider.chat([{ role: 'user', content: 'hello' }])).rejects.toThrow(
+      'synthetic gemini quota exceeded',
+    );
+  });
+
   it('Google OAuth 모드는 Code Assist envelope과 스트리밍을 사용한다', async () => {
     connectTestGemini('gemini-oauth-profile');
     requestUrlMock.mockResolvedValueOnce({
@@ -1203,6 +1309,100 @@ describe('provider capability matrix', () => {
     );
     expect(parseRequestUrlBody().tools).toBeUndefined();
     expect(chunks.map((chunk) => chunk.content).join('')).toBe('ok');
+  });
+});
+
+describe('대화 세션 헤더', () => {
+  it.each([
+    [
+      'chat',
+      'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n',
+      'deepseek/deepseek-v4-flash',
+    ],
+    [
+      'responses',
+      completedChatGPTResponse([
+        { type: 'message', content: [{ type: 'output_text', text: 'ok' }] },
+      ]),
+      'gpt-synthetic',
+    ],
+    [
+      'messages',
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}\n\ndata: {"type":"message_stop"}\n\n',
+      'claude-synthetic',
+    ],
+  ] as const)(
+    'Command Code %s는 한 대화에서 같은 세션 ID를 유지하고 새 대화에 새 ID를 보낸다',
+    async (format, text, model) => {
+      requestUrlMock.mockResolvedValue({
+        status: 200,
+        text,
+        json: {},
+        headers: {},
+        arrayBuffer: new ArrayBuffer(0),
+      });
+      const config = {
+        id: 'command-code',
+        name: 'Command Code',
+        apiKey: 'cmd_test',
+        baseUrl: 'https://api.commandcode.ai/provider/v1',
+        apiFormat: format,
+        enabled: true,
+        models: [model],
+      };
+      const provider = createProviderForStrategy(
+        'commandCode',
+        config,
+        model,
+        'command-code',
+        'conversation-a',
+      );
+      await provider.streamChat([{ role: 'user', content: 'first' }], () => {});
+      await provider.streamChat([{ role: 'user', content: 'second' }], () => {});
+      const nextConversation = createProviderForStrategy(
+        'commandCode',
+        config,
+        model,
+        'command-code',
+        'conversation-b',
+      );
+      await nextConversation.streamChat([{ role: 'user', content: 'next' }], () => {});
+      const headers = requestUrlMock.mock.calls.map(([request]) =>
+        typeof request === 'string' ? undefined : request.headers,
+      );
+      expect(headers[0]).toMatchObject({ 'commandcode-session-id': 'conversation-a' });
+      expect(headers[1]).toMatchObject({ 'commandcode-session-id': 'conversation-a' });
+      expect(headers[2]).toMatchObject({ 'commandcode-session-id': 'conversation-b' });
+      requestUrlMock.mockReset();
+    },
+  );
+
+  it('OpenCode는 대화 세션 ID가 있으면 프로필 ID 대신 대화 헤더에 쓴다', async () => {
+    requestUrlMock.mockResolvedValueOnce({
+      status: 200,
+      text: 'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n',
+      json: {},
+      headers: {},
+      arrayBuffer: new ArrayBuffer(0),
+    });
+    const provider = createProviderForStrategy(
+      'opencode',
+      {
+        id: 'profile-a',
+        apiKey: 'oc_sk_test',
+        apiFormat: 'chat',
+        enabled: true,
+        models: ['chat-synthetic'],
+        baseUrl: 'https://opencode.ai/inference',
+      },
+      'chat-synthetic',
+      'profile-a',
+      'conversation-a',
+    );
+    await provider.streamChat([{ role: 'user', content: 'hello' }], () => {});
+    const call = requestUrlMock.mock.calls[0]?.[0];
+    if (typeof call === 'string' || call === undefined) throw new Error('request missing');
+    expect(call.headers).toMatchObject({ 'x-opencode-session': 'ses_conversation-a' });
   });
 });
 

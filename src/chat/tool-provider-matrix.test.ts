@@ -1,6 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('obsidian', () => ({ requestUrl: vi.fn() }));
+vi.mock('obsidian', () => ({
+  App: class {},
+  ItemView: class {},
+  Menu: class {},
+  Modal: class {},
+  Notice: class {},
+  Platform: { isDesktopApp: true },
+  Plugin: class {},
+  PluginSettingTab: class {},
+  Setting: class {},
+  TFile: class {},
+  TFolder: class {},
+  requestUrl: vi.fn(),
+}));
 vi.mock('../utils/desktop-stream', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../utils/desktop-stream')>();
   const { providerStreamFixture } = await import('../test/provider-stream-fixture');
@@ -16,6 +29,7 @@ import {
   type ToolDefinition,
 } from '../llm/providers';
 import type { ProviderStrategyKey } from '../settings';
+import { ALL_PROVIDER_STRATEGIES } from '../test/provider-strategy-coverage';
 import { planNativeToolCompatibilityFallbackRust } from '../core/rust-core';
 import { createToolEvidencePrompt, parseCompatibilityToolTurn } from './tool-protocol';
 import { appendAssistantToolRound } from './tool-execution';
@@ -117,9 +131,7 @@ function responseCall(strategy: ProviderStrategyKey) {
         candidates: [
           {
             content: {
-              parts: [
-                { functionCall: { name: 'read_plan', args: { project: 'alpha' } } },
-              ],
+              parts: [{ functionCall: { name: 'read_plan', args: { project: 'alpha' } } }],
             },
             finishReason: 'STOP',
           },
@@ -193,6 +205,12 @@ function lastBody(): string {
     throw new Error('요청 본문 없음');
   return request.body;
 }
+
+describe('도구 계약 커버리지', () => {
+  it('테스트 목록이 모든 프로바이더 전략을 포함한다', () => {
+    expect(new Set(strategies)).toEqual(new Set(ALL_PROVIDER_STRATEGIES));
+  });
+});
 
 describe.each(strategies)('도구 계약 점수: %s', (strategy) => {
   it('01 네이티브 호출의 이름과 인자를 손실 없이 받는다', async () => {

@@ -22,8 +22,9 @@ import { resolveAutomaticProviderApiFormat } from './provider-api-format';
 export async function prepareChatProviderForModel(
   settings: SuperpowerInsideSettings,
   modelRef: string,
+  sessionId?: string,
 ): Promise<ResolvedChatProvider | null> {
-  const resolved = createChatProviderForModel(settings, modelRef);
+  const resolved = createChatProviderForModel(settings, modelRef, sessionId);
   if (!resolved) return null;
   const profile = resolveUsableProviderModelRef(settings, modelRef);
   const parsed = parseProviderModelRef(modelRef);
@@ -61,6 +62,7 @@ export interface ResolvedChatProvider {
 export function createChatProviderForModel(
   settings: SuperpowerInsideSettings,
   modelRef: string,
+  sessionId?: string,
 ): ResolvedChatProvider | null {
   const normalizedModelRef = modelRef.trim();
   const compatibleProfileRef = resolveProviderModelRef(settings, normalizedModelRef);
@@ -87,6 +89,7 @@ export function createChatProviderForModel(
         },
         modelId,
         profile.id,
+        sessionId,
       ),
       providerKey: `profile:${profile.id}`,
       providerLabel: getProviderProfileDisplayName(profile),

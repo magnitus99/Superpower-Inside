@@ -3,6 +3,13 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectTestChatGPT, completedChatGPTResponse } from '../test/chatgpt';
 import {
+  ALL_PROVIDER_STRATEGIES,
+  PROVIDER_WIRE_CASES as cases,
+  PROVIDER_WIRE_FORMATS,
+  type ProviderWireCase as E2ECase,
+  type ProviderWireFormat as WireFormat,
+} from '../test/provider-strategy-coverage';
+import {
   buildProviderModelRef,
   DEFAULT_SETTINGS,
   migrateLegacyProviderProfiles,
@@ -10,8 +17,6 @@ import {
   resolveProviderModelVerification,
   resolveProviderProfileState,
   resolveUsableProviderModelRef,
-  type ProviderApiFormat,
-  type ProviderStrategyKey,
   type SuperpowerInsideSettings,
 } from '../settings';
 import { createChatProviderForModel, prepareChatProviderForModel } from './provider-resolution';
@@ -79,90 +84,6 @@ vi.mock('../utils/desktop-stream', async (importOriginal) => {
     },
   };
 });
-
-type WireFormat = 'chat' | 'responses' | 'messages' | 'gemini' | 'ollama';
-
-interface E2ECase {
-  name: string;
-  strategy: ProviderStrategyKey;
-  format: WireFormat;
-  model: string;
-  apiKey: string;
-  baseUrl?: string;
-  supportedFormats?: ProviderApiFormat[];
-}
-
-function caseEntry(
-  strategy: ProviderStrategyKey,
-  format: WireFormat,
-  model: string,
-  apiKey: string,
-  options: { baseUrl?: string; supportedFormats?: ProviderApiFormat[] } = {},
-): E2ECase {
-  return {
-    name: `${strategy}·${format}`,
-    strategy,
-    format,
-    model,
-    apiKey,
-    ...options,
-  };
-}
-
-const COMMAND_CODE_BASE_URL = 'https://api.commandcode.ai/provider/v1';
-
-const cases: E2ECase[] = [
-  caseEntry('openai', 'chat', 'gpt-synthetic', 'test-key', { baseUrl: 'https://api.openai.com' }),
-  caseEntry('openRouter', 'chat', 'openrouter/auto', 'test-key', {
-    baseUrl: 'https://openrouter.ai/api',
-  }),
-  caseEntry('claude', 'messages', 'claude-synthetic', 'test-key', {
-    baseUrl: 'https://api.anthropic.com',
-  }),
-  caseEntry('ollama', 'ollama', 'llama-synthetic', '', { baseUrl: 'http://localhost:11434' }),
-  caseEntry('openAIChatGPT', 'responses', 'chatgpt-synthetic', ''),
-  caseEntry('gemini', 'gemini', 'gemini-synthetic', 'AIza-test', {
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-  }),
-  caseEntry('commandCode', 'chat', 'deepseek/deepseek-v4-flash-fast', 'user_test', {
-    baseUrl: COMMAND_CODE_BASE_URL,
-    supportedFormats: ['chat'],
-  }),
-  caseEntry('commandCode', 'responses', 'gpt-6-sol', 'user_test', {
-    baseUrl: COMMAND_CODE_BASE_URL,
-    supportedFormats: ['responses'],
-  }),
-  caseEntry('commandCode', 'messages', 'claude-sonnet-5-5', 'user_test', {
-    baseUrl: COMMAND_CODE_BASE_URL,
-    supportedFormats: ['messages'],
-  }),
-  caseEntry('opencode', 'responses', 'gpt-opencode', 'oc_test', {
-    supportedFormats: ['responses'],
-  }),
-  caseEntry('opencode', 'chat', 'chat-opencode', 'oc_test', { supportedFormats: ['chat'] }),
-  caseEntry('opencode', 'messages', 'claude-opencode', 'oc_test', {
-    supportedFormats: ['messages'],
-  }),
-  caseEntry('opencode', 'gemini', 'gemini-opencode', 'oc_test', {
-    supportedFormats: ['gemini'],
-  }),
-  caseEntry('openAICompatible', 'chat', 'custom-chat', 'gateway-key', {
-    baseUrl: 'https://gateway.example/v1',
-    supportedFormats: ['chat'],
-  }),
-  caseEntry('openAICompatible', 'responses', 'custom-responses', 'gateway-key', {
-    baseUrl: 'https://gateway.example/v1',
-    supportedFormats: ['responses'],
-  }),
-  caseEntry('openAICompatible', 'messages', 'custom-messages', 'gateway-key', {
-    baseUrl: 'https://gateway.example/v1',
-    supportedFormats: ['messages'],
-  }),
-  caseEntry('openAICompatible', 'gemini', 'gemini-custom', 'gateway-key', {
-    baseUrl: 'https://gateway.example/v1beta',
-    supportedFormats: ['gemini'],
-  }),
-];
 
 interface CapturedRequest {
   method: string;
@@ -247,7 +168,7 @@ function modelListResponse(testCase: E2ECase): MockResponse {
       }),
     };
   }
-  if (strategy === 'ollama') {
+  if (strategy === 'ollama' || strategy === 'ollamaCloud') {
     return { body: JSON.stringify({ models: [{ name: model }] }) };
   }
   if (strategy === 'gemini' || (strategy === 'openAICompatible' && format === 'gemini')) {
@@ -326,7 +247,7 @@ function detailResponse(testCase: E2ECase): MockResponse | null {
       }),
     };
   }
-  if (strategy === 'ollama') {
+  if (strategy === 'ollama' || strategy === 'ollamaCloud') {
     return {
       body: JSON.stringify({
         model_info: { 'general.architecture': 'llama', 'llama.context_length': 128000 },
@@ -343,7 +264,10 @@ function respondFor(testCase: E2ECase, request: CapturedRequest): MockResponse {
     }
     return modelListResponse(testCase);
   }
-  if (testCase.strategy === 'ollama' && request.pathname.endsWith('/api/show')) {
+  if (
+    (testCase.strategy === 'ollama' || testCase.strategy === 'ollamaCloud') &&
+    request.pathname.endsWith('/api/show')
+  ) {
     return detailResponse(testCase) ?? modelListResponse(testCase);
   }
   return { contentType: 'text/event-stream', body: streamBody(testCase.format) };
@@ -386,6 +310,8 @@ function expectedModelListPath(testCase: E2ECase): string {
       return '/v1/models';
     case 'ollama':
       return '/api/tags';
+    case 'ollamaCloud':
+      return '/api/tags';
     case 'openRouter':
       return '/api/v1/models';
     case 'openAIChatGPT':
@@ -399,7 +325,7 @@ function expectedModelListPath(testCase: E2ECase): string {
     case 'openAICompatible':
       return testCase.format === 'gemini' ? '/v1beta/models' : '/v1/models';
     default:
-      throw new Error(`지원하지 않는 strategy: ${testCase.strategy}`);
+      throw new Error('지원하지 않는 strategy');
   }
 }
 
@@ -412,6 +338,8 @@ function expectedStreamPath(testCase: E2ECase): string {
     case 'claude':
       return '/v1/messages';
     case 'ollama':
+      return '/api/chat';
+    case 'ollamaCloud':
       return '/api/chat';
     case 'openAIChatGPT':
       return '/backend-api/codex/responses';
@@ -432,11 +360,15 @@ function expectedStreamPath(testCase: E2ECase): string {
       if (testCase.format === 'messages') return '/v1/messages';
       return `/v1beta/models/${testCase.model}:streamGenerateContent`;
     default:
-      throw new Error(`지원하지 않는 strategy: ${testCase.strategy}`);
+      throw new Error('지원하지 않는 strategy');
   }
 }
 
-function expectAuth(headers: IncomingMessage['headers'], testCase: E2ECase): void {
+function expectAuth(
+  headers: IncomingMessage['headers'],
+  testCase: E2ECase,
+  options: { sessionId?: string } = {},
+): void {
   switch (testCase.strategy) {
     case 'gemini':
       expect(headers['x-goog-api-key']).toBe(testCase.apiKey);
@@ -446,6 +378,9 @@ function expectAuth(headers: IncomingMessage['headers'], testCase: E2ECase): voi
       return;
     case 'ollama':
       expect(headers.authorization).toBeUndefined();
+      return;
+    case 'ollamaCloud':
+      expect(headers.authorization).toBe(`Bearer ${testCase.apiKey}`);
       return;
     case 'openAIChatGPT':
       expect(headers.authorization).toBe('Bearer oauth-access');
@@ -464,7 +399,12 @@ function expectAuth(headers: IncomingMessage['headers'], testCase: E2ECase): voi
     default:
       expect(headers.authorization).toBe(`Bearer ${testCase.apiKey}`);
       if (testCase.strategy === 'opencode') {
-        expect(headers['x-opencode-session']).toBe('ses_profile');
+        expect(headers['x-opencode-session']).toBe(
+          options.sessionId ? `ses_${options.sessionId}` : 'ses_profile',
+        );
+      }
+      if (testCase.strategy === 'commandCode') {
+        expect(headers['commandcode-session-id']).toBe(options.sessionId ?? 'profile');
       }
   }
 }
@@ -492,6 +432,17 @@ function makeSettings(testCase: E2ECase): SuperpowerInsideSettings {
   });
   return settings;
 }
+
+describe('모든 프로바이더 설정-채팅 통합 커버리지', () => {
+  it('케이스 목록이 모든 전략과 wire 형식을 포함한다', () => {
+    expect(new Set(cases.map((testCase) => testCase.strategy))).toEqual(
+      new Set(ALL_PROVIDER_STRATEGIES),
+    );
+    expect(new Set(cases.map((testCase) => testCase.format))).toEqual(
+      new Set(PROVIDER_WIRE_FORMATS),
+    );
+  });
+});
 
 describe.each(cases.map((testCase) => [testCase.name, testCase] as const))(
   '설정 테스트부터 채팅 스트리밍까지: %s',
@@ -568,7 +519,11 @@ describe.each(cases.map((testCase) => [testCase.name, testCase] as const))(
       expect(resolveChatModelPlan(settings).options.map((option) => option.value)).toContain(ref);
       expect(createChatProviderForModel(settings, ref)).not.toBeNull();
 
-      const prepared = await prepareChatProviderForModel(settings, ref);
+      const conversationSession =
+        testCase.strategy === 'commandCode' || testCase.strategy === 'opencode'
+          ? 'conversation-a'
+          : undefined;
+      const prepared = await prepareChatProviderForModel(settings, ref, conversationSession);
       if (!prepared) throw new Error('채팅 provider를 준비하지 못했습니다');
       expect(prepared.model).toBe(testCase.model);
       expect(prepared.provider.contextBudget?.contextTokens).toBeGreaterThan(0);
@@ -586,11 +541,43 @@ describe.each(cases.map((testCase) => [testCase.name, testCase] as const))(
       if (testCase.format === 'gemini') {
         expect(chatRequest.search).toBe('?alt=sse');
       }
-      expectAuth(chatRequest.headers, testCase);
+      expectAuth(chatRequest.headers, testCase, { sessionId: conversationSession });
       expect(chatRequest.body).toContain('질문');
       if (testCase.format !== 'gemini') {
         expect(chatRequest.body).toContain(testCase.model);
       }
+      if (conversationSession) {
+        const headerName =
+          testCase.strategy === 'commandCode' ? 'commandcode-session-id' : 'x-opencode-session';
+        const expected =
+          testCase.strategy === 'commandCode' ? conversationSession : `ses_${conversationSession}`;
+        chunks.length = 0;
+        await prepared.provider.streamChat([{ role: 'user', content: '두 번째 질문' }], (chunk) =>
+          chunks.push(chunk),
+        );
+        expectMockResponse(chunks);
+        const repeatRequest = requests.at(-1);
+        if (!repeatRequest) throw new Error('두 번째 채팅 요청이 없습니다');
+        expect(repeatRequest.headers[headerName]).toBe(expected);
+
+        const next = await prepareChatProviderForModel(settings, ref, 'conversation-b');
+        if (!next) throw new Error('다음 대화 provider를 준비하지 못했습니다');
+        chunks.length = 0;
+        await next.provider.streamChat([{ role: 'user', content: '다음 대화' }], (chunk) =>
+          chunks.push(chunk),
+        );
+        expectMockResponse(chunks);
+        const nextRequest = requests.at(-1);
+        if (!nextRequest) throw new Error('다음 대화 요청이 없습니다');
+        expect(nextRequest.headers[headerName]).toBe(
+          testCase.strategy === 'commandCode' ? 'conversation-b' : 'ses_conversation-b',
+        );
+      }
     });
   },
 );
+
+function expectMockResponse(chunks: StreamChunk[]): void {
+  expect(chunks.map((chunk) => chunk.content).join('')).toBe('모의 응답');
+  expect(chunks.filter((chunk) => chunk.done)).toHaveLength(1);
+}

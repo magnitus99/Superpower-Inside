@@ -243,8 +243,15 @@ fn tool_call(part: &Value, index: usize) -> Option<Value> {
 /// SSE 이벤트 하나를 공통 `StreamChunk`로 바꾼다.
 fn stream_payload(event: &Value, index_base: usize) -> Value {
     let payload = event.get("response").unwrap_or(event);
-    if event.get("error").is_some() || payload.get("error").is_some() {
-        return json!({ "content": "", "done": true, "error": true });
+    if let Some(error) = event.get("error").or_else(|| payload.get("error")) {
+        let mut output = Map::new();
+        output.insert("content".to_owned(), json!(""));
+        output.insert("done".to_owned(), json!(true));
+        output.insert("error".to_owned(), json!(true));
+        if let Some(message) = error_message(error) {
+            output.insert("errorMessage".to_owned(), json!(message));
+        }
+        return json!(output);
     }
     let candidate = payload.pointer("/candidates/0");
     let mut content = String::new();
@@ -289,7 +296,20 @@ fn stream_payload(event: &Value, index_base: usize) -> Value {
     if let Some(finish) = finish {
         output.insert("finishReason".to_owned(), json!(finish));
     }
+    if let Some(usage) = crate::provider_usage::normalize("gemini", payload) {
+        output.insert("usage".to_owned(), usage);
+    }
     json!(output)
+}
+
+/// 공급자 오류 본문에서 안전한 메시지만 추출한다.
+fn error_message(error: &Value) -> Option<String> {
+    error
+        .get("message")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|message| !message.is_empty())
+        .map(str::to_owned)
 }
 
 /// SSE `data` 문자열을 파싱해 `StreamChunk`를 만든다.
@@ -307,8 +327,13 @@ fn stream_event(input: &Value) -> Option<Value> {
 fn response(input: &Value) -> Option<Value> {
     let payload: Value = serde_json::from_str(text(input, "text")?).ok()?;
     let payload = payload.get("response").unwrap_or(&payload);
-    if payload.get("error").is_some() {
-        return Some(json!({ "error": true }));
+    if let Some(error) = payload.get("error") {
+        let mut output = Map::new();
+        output.insert("error".to_owned(), json!(true));
+        if let Some(message) = error_message(error) {
+            output.insert("errorMessage".to_owned(), json!(message));
+        }
+        return Some(Value::Object(output));
     }
     let candidate = payload.pointer("/candidates/0");
     let mut content = String::new();
@@ -339,12 +364,18 @@ fn response(input: &Value) -> Option<Value> {
     {
         return Some(json!({ "error": true }));
     }
-    Some(json!({
+    let mut output = json!({
         "content": content,
         "reasoning": reasoning,
         "toolCalls": calls,
         "model": payload.get("modelVersion").and_then(Value::as_str),
-    }))
+    });
+    if let Some(usage) = crate::provider_usage::normalize("gemini", payload)
+        && let Some(object) = output.as_object_mut()
+    {
+        object.insert("usage".to_owned(), usage);
+    }
+    Some(output)
 }
 
 /// 저장된 Google OAuth 자격 증명의 필수 필드를 검증한다.
@@ -508,6 +539,51 @@ mod tests {
     }
 
     #[test]
+    fn stream_and_response_preserve_gemini_usage() {
+        let usage = json!({
+            "promptTokenCount": 10,
+            "candidatesTokenCount": 8,
+            "thoughtsTokenCount": 3,
+            "totalTokenCount": 21
+        });
+        let chunk = plan(&json!({"operation": "stream-event", "data": json!({
+            "response": {
+                "candidates": [{"content": {"parts": [{"text": "answer"}]}, "finishReason": "STOP"}],
+                "usageMetadata": usage
+            }
+        }).to_string()}))
+        .unwrap_or_default();
+        assert_eq!(
+            chunk.get("usage"),
+            Some(&json!({
+                "inputTokens": 10,
+                "outputTokens": 11,
+                "reasoningTokens": 3,
+                "totalTokens": 21
+            }))
+        );
+        let body = plan(&json!({"operation": "response", "text": json!({
+            "candidates": [{"content": {"parts": [{"text": "answer"}]}}],
+            "usageMetadata": usage
+        }).to_string()}))
+        .unwrap_or_default();
+        assert_eq!(
+            body.get("usage"),
+            Some(&json!({
+                "inputTokens": 10,
+                "outputTokens": 11,
+                "reasoningTokens": 3,
+                "totalTokens": 21
+            }))
+        );
+        let without = plan(&json!({"operation": "response", "text": json!({
+            "candidates": [{"content": {"parts": [{"text": "answer"}]}}]
+        }).to_string()}))
+        .unwrap_or_default();
+        assert!(without.get("usage").is_none());
+    }
+
+    #[test]
     fn response_reads_public_payload_and_rejects_blocked_prompts() {
         let body = plan(&json!({"operation": "response", "text": json!({
             "candidates": [{"content": {"parts": [{"text": "answer"}]}}]
@@ -519,6 +595,37 @@ mod tests {
         }).to_string()}))
         .unwrap_or_default();
         assert_eq!(blocked.get("error"), Some(&json!(true)));
+    }
+
+    #[test]
+    fn stream_and_response_preserve_provider_error_message() {
+        let stream = plan(&json!({
+            "operation": "stream-event",
+            "data": json!({"error": {"message": "synthetic gemini failure"}}).to_string()
+        }))
+        .unwrap_or_default();
+        assert_eq!(stream.get("error"), Some(&json!(true)));
+        assert_eq!(
+            text(&stream, "/errorMessage").as_deref(),
+            Some("synthetic gemini failure")
+        );
+        let response = plan(&json!({
+            "operation": "response",
+            "text": json!({"response": {"error": {"message": "buffered gemini failure"}}}).to_string()
+        }))
+        .unwrap_or_default();
+        assert_eq!(response.get("error"), Some(&json!(true)));
+        assert_eq!(
+            text(&response, "/errorMessage").as_deref(),
+            Some("buffered gemini failure")
+        );
+        let blank = plan(&json!({
+            "operation": "stream-event",
+            "data": json!({"error": {"message": "  "}}).to_string()
+        }))
+        .unwrap_or_default();
+        assert_eq!(blank.get("error"), Some(&json!(true)));
+        assert!(blank.get("errorMessage").is_none());
     }
 
     #[test]

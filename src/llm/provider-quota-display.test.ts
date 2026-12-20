@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLanguage } from '../i18n';
 import type { ProviderProfileConfig } from '../settings';
-import { getProviderQuotaDisplay, renderProviderQuota } from './provider-quota-display';
+import {
+  createProviderQuotaDisplay,
+  getProviderQuotaDisplay,
+  PROVIDER_QUOTA_DISPLAY_CLASS,
+  renderProviderQuota,
+} from './provider-quota-display';
 
 const profile: ProviderProfileConfig = {
   id: 'sample',
@@ -67,6 +72,38 @@ describe('공통 한도 표시', () => {
         snapshot: { windows: [], credits: [{ unit: 'credits', unlimited: true }] },
       }).text,
     ).toBe('크레딧 무제한');
+  });
+  it('비활성 연결은 전략과 관계없이 비활성 상태를 우선 표시한다', () => {
+    for (const strategy of [
+      'openAICompatible',
+      'ollama',
+      'commandCode',
+      'openAIChatGPT',
+    ] as const) {
+      const disabled = { ...profile, strategy, enabled: false };
+      expect(getProviderQuotaDisplay(disabled, undefined).text).toBe('연결 비활성');
+      expect(getProviderQuotaDisplay(disabled, { status: 'unsupported' }).text).toBe('연결 비활성');
+      expect(getProviderQuotaDisplay(disabled, { status: 'not-applicable' }).text).toBe(
+        '연결 비활성',
+      );
+    }
+  });
+  it('Command Code 실제 창과 크레딧을 다른 제공자와 같은 형식으로 표시한다', () => {
+    const result = getProviderQuotaDisplay(
+      { ...profile, strategy: 'commandCode' },
+      {
+        status: 'ready',
+        snapshot: {
+          windows: [
+            { id: 'five-hour', remainingPercent: 30, durationSeconds: 18000 },
+            { id: 'weekly', remainingPercent: 80, durationSeconds: 604800 },
+          ],
+          credits: [{ unit: 'USD', remaining: 8.69 }],
+        },
+      },
+    );
+    expect(result.text).toBe('5시간 · 30% 남음 · 크레딧 $8.69 남음');
+    expect(result.status).toBe('ready');
   });
   it('조회 불가·대기·미지원·비활성을 정직하게 표시한다', () => {
     expect(getProviderQuotaDisplay(profile, undefined).text).toBe('한도 조회 중…');
@@ -138,6 +175,36 @@ describe('공통 한도 표시', () => {
       }).text,
     ).toBe('1 week · 2% left');
   });
+  it('천 단위 구분자와 표시 자릿수를 유지한다', () => {
+    const credits = getProviderQuotaDisplay(
+      { ...profile, strategy: 'openRouter' },
+      { status: 'ready', snapshot: { windows: [], credits: [{ unit: 'USD', remaining: 1234.5 }] } },
+    );
+    expect(credits.text).toBe('크레딧 $1,234.50 남음');
+    const count = getProviderQuotaDisplay(profile, {
+      status: 'ready',
+      snapshot: { windows: [], credits: [{ unit: 'credits', remaining: 1234.4 }] },
+    });
+    expect(count.text).toBe('크레딧 1,234.4 남음');
+  });
+
+  it('두 화면이 쓰는 한도 표시 요소는 같은 클래스·live 계약을 가진다', () => {
+    const created: Array<{ cls?: string; attr?: Record<string, string> }> = [];
+    const parent = {
+      createSpan(options: { cls?: string; attr?: Record<string, string> }) {
+        created.push(options);
+        return options;
+      },
+    };
+    const element = createProviderQuotaDisplay(parent as unknown as HTMLElement);
+    expect(element).toMatchObject({
+      cls: PROVIDER_QUOTA_DISPLAY_CLASS,
+      attr: { 'aria-live': 'polite', 'aria-atomic': 'true' },
+    });
+    expect(PROVIDER_QUOTA_DISPLAY_CLASS).toBe('superpower-inside-provider-quota');
+    expect(created).toHaveLength(1);
+  });
+
   it('표시 갱신은 내용이 바뀔 때만 DOM을 쓰며 상태와 설명을 함께 유지한다', () => {
     const attrs = new Map<string, string>();
     let writes = 0;

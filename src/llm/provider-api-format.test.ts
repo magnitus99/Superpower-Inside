@@ -3,13 +3,17 @@ import type { ProviderModelConfig } from '../settings';
 import {
   buildCommandCodeEndpoint,
   buildCommandCodeModelsUrl,
+  buildCommandCodeSessionHeaders,
   buildOpenCodeEndpoint,
   buildOpenCodeModelsUrl,
+  buildOpenCodeSessionHeaders,
   buildProviderApiEndpoint,
   COMMAND_CODE_DEFAULT_BASE_URL,
+  deriveProviderSessionId,
   inferCommandCodeApiFormat,
   inferProviderApiFormatFromBaseUrl,
   normalizeOpenCodeBaseUrl,
+  normalizeProviderSessionId,
   resolveAutomaticProviderApiFormat,
   resolveOpenCodePlan,
   normalizeProviderApiRoot,
@@ -120,6 +124,26 @@ describe('provider API 형식과 endpoint 정규화', () => {
     expect(inferCommandCodeApiFormat('anthropic/claude-sonnet-5-5')).toBe('messages');
     expect(inferCommandCodeApiFormat('gpt-6-sol')).toBe('chat');
     expect(inferCommandCodeApiFormat('deepseek/deepseek-v4-flash')).toBe('chat');
+  });
+
+  it('대화 세션 ID를 출력 가능한 ASCII로 정규화하고 제공자 헤더에 반영한다', () => {
+    expect(normalizeProviderSessionId('  a\u0000b\n유니코드  ')).toBe('ab');
+    expect(normalizeProviderSessionId('x'.repeat(300))).toHaveLength(256);
+    expect(normalizeProviderSessionId('   ')).toBe('superpower-inside');
+    expect(buildCommandCodeSessionHeaders('conv-1')).toEqual({
+      'CommandCode-Session-Id': 'conv-1',
+    });
+    expect(buildOpenCodeSessionHeaders('conv-1')).toEqual({
+      'x-opencode-session': 'ses_conv-1',
+    });
+    const stored = deriveProviderSessionId('Chats/one.md');
+    expect(stored).toMatch(/^spi-chat-[0-9a-f]{16}$/);
+    expect(deriveProviderSessionId('Chats/one.md')).toBe(stored);
+    expect(deriveProviderSessionId('Chats/two.md')).not.toBe(stored);
+    expect(deriveProviderSessionId('Chats/한글.md')).toMatch(/^spi-chat-[0-9a-f]{16}$/);
+    const fresh = deriveProviderSessionId();
+    expect(fresh).toMatch(/^spi-[A-Za-z0-9-]+$/);
+    expect(deriveProviderSessionId()).not.toBe(fresh);
   });
 
   it('provider와 모델 선언으로 API 형식을 자동 선택한다', () => {

@@ -25,11 +25,24 @@ export type ProviderQuotaResult =
   | { status: 'unavailable'; reason: ProviderQuotaUnavailableReason; retryAfterMs?: number }
   | { status: 'unsupported' | 'not-applicable' | 'disabled' };
 
+const COMMAND_CODE_ORIGIN = 'https://api.commandcode.ai';
+const COMMAND_CODE_CREDITS_PATHS = ['/v1/billing/credits', '/alpha/billing/credits'] as const;
+const COMMAND_CODE_PROVIDER_PATHS = [
+  '',
+  '/provider',
+  '/provider/v1',
+  '/provider/v1/chat/completions',
+  '/provider/v1/responses',
+  '/provider/v1/messages',
+  '/provider/v1/models',
+] as const;
+
 class QuotaRequestError extends Error {
   constructor(
     readonly reason: ProviderQuotaUnavailableReason,
     readonly retryAfterMs?: number,
     readonly retryAuthentication = false,
+    readonly status?: number,
   ) {
     super(reason);
   }
@@ -59,6 +72,7 @@ async function requestQuota(request: RequestUrlParam): Promise<unknown> {
       reason,
       response.status === 429 ? retryDelay(response.headers ?? {}) : undefined,
       response.status === 401,
+      response.status,
     );
   }
   return response.json as unknown;
@@ -157,6 +171,28 @@ function officialEndpoint(
   }
 }
 
+async function commandCodeQuota(apiKey: string): Promise<unknown> {
+  for (const [index, path] of COMMAND_CODE_CREDITS_PATHS.entries()) {
+    try {
+      return await requestQuota({
+        url: `${COMMAND_CODE_ORIGIN}${path}`,
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          Accept: 'application/json',
+        },
+      });
+    } catch (error) {
+      if (error instanceof QuotaRequestError && error.status === 404) {
+        if (index < COMMAND_CODE_CREDITS_PATHS.length - 1) continue;
+        throw new QuotaRequestError('not-exposed', undefined, false, 404);
+      }
+      throw error;
+    }
+  }
+  throw new QuotaRequestError('not-exposed');
+}
+
 /** 요금제 이름 대신 현재 인증·연결 세대만 추적합니다. 이 값은 메모리에만 머뭅니다. */
 export function getProviderQuotaIdentity(profile: ProviderProfileConfig): string {
   const auth =
@@ -215,6 +251,12 @@ export async function fetchProviderQuota(
         ...(quota.status === 'fulfilled' ? { quota: quota.value } : {}),
         ...(creditInfo.status === 'fulfilled' ? { creditInfo: creditInfo.value } : {}),
       };
+    } else if (profile.strategy === 'commandCode') {
+      if (!officialEndpoint(profile, COMMAND_CODE_ORIGIN, COMMAND_CODE_PROVIDER_PATHS))
+        return { status: 'unavailable', reason: 'endpoint' };
+      if (!profile.apiKey.trim()) return { status: 'unavailable', reason: 'authentication' };
+      format = 'command-code';
+      payload = await commandCodeQuota(profile.apiKey.trim());
     } else {
       let url: string;
       let extraHeaders: Record<string, string> = {};
