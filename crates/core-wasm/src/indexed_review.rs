@@ -40,6 +40,7 @@ pub fn plan_indexed_followup_json(input: &str) -> String {
     let Some(response) = value.get("response").and_then(Value::as_str) else {
         return String::new();
     };
+    let response = strip_json_code_fence(response);
     let parsed = serde_json::from_str::<Value>(response).ok();
     let (queries, enumerate) = match parsed.as_ref() {
         Some(Value::Array(_)) => (response.to_owned(), false),
@@ -66,6 +67,26 @@ pub fn plan_indexed_followup_json(input: &str) -> String {
     };
     object.insert("enumerate".to_owned(), json!(enumerate));
     plan.to_string()
+}
+
+/// 모델이 감싼 단일 `JSON` 코드펜스를 제거하고 내부 `JSON`만 남깁니다.
+fn strip_json_code_fence(response: &str) -> &str {
+    let trimmed = response.trim();
+    if !trimmed.starts_with("```") {
+        return trimmed;
+    }
+    let Some(first_line_end) = trimmed.find('\n') else {
+        return trimmed;
+    };
+    let Some(closing) = trimmed.rfind("```") else {
+        return trimmed;
+    };
+    if closing <= first_line_end {
+        return trimmed;
+    }
+    trimmed
+        .get(first_line_end.saturating_add(1)..closing)
+        .map_or(trimmed, str::trim)
 }
 
 /// 이름·검색 순위로 자료를 제거하지 않고 색인과 허용 범위의 교집합을 반환합니다.
@@ -1219,6 +1240,29 @@ mod tests {
                         .to_string()
                 ),
                 ""
+            );
+        }
+    }
+
+    #[test]
+    fn followup_plan_accepts_a_single_fenced_json_response() {
+        for (response, enumerate, count) in [
+            (
+                "```json\n{\"queries\":[\"cooling exceptions\"],\"enumerate\":false}\n```",
+                false,
+                1,
+            ),
+            ("```\n[\"remote conditions\"]\n```", false, 1),
+        ] {
+            let plan: serde_json::Value = serde_json::from_str(&super::plan_indexed_followup_json(
+                &serde_json::json!({"question":"synthetic request", "response":response})
+                    .to_string(),
+            ))
+            .unwrap_or(Value::Null);
+            assert_eq!(plan.get("enumerate"), Some(&json!(enumerate)));
+            assert_eq!(
+                plan.get("variants").and_then(Value::as_array).map(Vec::len),
+                Some(count)
             );
         }
     }

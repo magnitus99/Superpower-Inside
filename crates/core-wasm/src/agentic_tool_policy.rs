@@ -881,11 +881,28 @@ pub fn requires_multiple_source_evidence(question: &str) -> bool {
         "반론",
         "찬반",
         "각각",
+        "다르",
+        "다른지",
+        "다른가",
+        "다른 점",
+        "같은지",
+        "같은가",
+        "같은 점",
+        "같음",
+        "비슷",
+        "유사",
+        "닮",
+        "동일",
+        "공통",
         "compare",
         "comparison",
         "contrast",
         "difference",
         "similarities",
+        "differ",
+        "different",
+        "similar",
+        "alike",
         "relationship between",
         "connection between",
         "counterargument",
@@ -2856,6 +2873,25 @@ mod tests {
 
         assert_eq!(result.get("nextAction"), Some(&json!("answer")));
         assert_eq!(result.pointer("/ledger/verifiedSources"), Some(&json!(1)));
+    }
+
+    #[test]
+    fn comparison_requires_multiple_sources_for_conjugated_korean_predicates() {
+        for question in [
+            "알파와 베타가 서로 무엇이 다르고 같은지 설명해줘",
+            "알파 기록과 베타 기록이 어떻게 다른지 알려줘",
+            "알파와 베타의 공통점을 찾아줘",
+            "How do alpha and beta differ?",
+        ] {
+            assert!(
+                super::requires_multiple_source_evidence(question),
+                "{question}"
+            );
+        }
+        assert!(
+            !super::requires_multiple_source_evidence("무관한 배송 일정입니다."),
+            "plain request should not require multiple sources"
+        );
     }
 
     #[test]

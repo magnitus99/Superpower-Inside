@@ -587,8 +587,8 @@ fn parse_query(question: &str) -> (Vec<QueryToken>, Vec<QueryPhrase>) {
     (tokens, phrases)
 }
 
-/// 한국어 의문사·지시사·접속사·계사·경량동사·화행동사입니다.
-const KOREAN_FUNCTION_WORDS: &[&str] = &[
+/// 한국어 의문사·지시사·접속사·계사·경량동사·화행동사·비교 서술어입니다.
+pub const KOREAN_FUNCTION_WORDS: &[&str] = &[
     "어느",
     "어떤",
     "어떻게",
@@ -612,12 +612,20 @@ const KOREAN_FUNCTION_WORDS: &[&str] = &[
     "관해",
     "관한",
     "설명",
+    "설명해",
     "설명해줘",
     "알려",
     "알려줘",
     "정리",
     "소개",
     "비교",
+    "대조",
+    "차이",
+    "차이점",
+    "공통",
+    "공통점",
+    "유사",
+    "닮",
     "말해",
     "말하는",
     "말한다",
@@ -632,15 +640,26 @@ const KOREAN_FUNCTION_WORDS: &[&str] = &[
     "해주세요",
     "같은",
     "같은지",
+    "같은가",
+    "같은 점",
+    "같음",
     "다르고",
     "다르게",
+    "다르다",
+    "다른지",
+    "다른가",
+    "다른 점",
+    "비슷",
+    "비슷한",
+    "비슷한지",
+    "개념적",
     "개념적으로",
     "내용",
     "의미",
 ];
 
 /// 영문과 국문에서 질의의 연결 및 요청에 쓰이는 표현을 분류한다.
-fn is_function_word(token: &str) -> bool {
+pub fn is_function_word(token: &str) -> bool {
     matches!(
         token,
         "a" | "am"

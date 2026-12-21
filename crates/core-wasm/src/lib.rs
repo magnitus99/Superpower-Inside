@@ -49,7 +49,10 @@ pub use storage_lifecycle::{
 
 mod chat_input;
 mod evidence_collection;
-pub use evidence_collection::{plan_evidence_collection_json, plan_indexed_search_queries_json};
+pub use evidence_collection::{
+    plan_evidence_collection_json, plan_indexed_query_terms_json, plan_indexed_search_queries_json,
+    plan_uncovered_match_queries_json,
+};
 mod lexical_index;
 pub use lexical_index::LexicalVaultIndex;
 mod indexed_discovery;

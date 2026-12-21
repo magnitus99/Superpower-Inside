@@ -878,6 +878,7 @@ fn is_meaningful_token(token: &str) -> bool {
     token.chars().count() >= 2
         && !token.chars().all(char::is_numeric)
         && !RESEARCH_STOP_TERMS.contains(&token)
+        && !crate::indexed_evidence::is_function_word(token)
 }
 
 /// Pushes a case-insensitively unique term while preserving first-seen order.
@@ -2062,6 +2063,20 @@ mod tests {
                 "omittedCandidateCount": 0,
             },
         })
+    }
+
+    #[test]
+    fn meaningful_tokens_drop_korean_research_and_comparison_phrases() {
+        let mut terms = Vec::new();
+        super::append_meaningful_tokens(
+            &mut terms,
+            "알파와 베타가 서로 무엇이 다르고 같은지 개념적으로 설명해줘",
+        );
+        assert_eq!(
+            terms,
+            vec!["알파".to_owned(), "베타".to_owned()],
+            "only content terms should remain"
+        );
     }
 
     #[test]
