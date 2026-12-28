@@ -1493,6 +1493,14 @@ async function runIndexedVaultReview(
       try {
         const missingIndexes = new Set<number>();
         const visited = new Set(search.coverage.plannedPaths);
+        if (options.searchPlan?.mode === 'comparison') {
+          const plannedAnswerPlan = answerPlanFor(options.searchPlan, search.evidence);
+          for (const facet of plannedAnswerPlan?.facets ?? []) {
+            if (facet.status !== 'missing') continue;
+            const index = options.searchPlan.facets.find(f => f.id === facet.id)?.queryIndex;
+            if (index !== undefined) missingIndexes.add(index);
+          }
+        }
         const hasFacetLead = options.discoveryCandidates.some(candidate =>
           !visited.has(candidate.path) && candidate.queryIndex !== undefined && candidate.queryIndex > 0);
         if (options.sourceReader && options.searchPlan?.mode === 'comparison' && hasFacetLead) {
@@ -1529,7 +1537,8 @@ async function runIndexedVaultReview(
         const fallbackFacets = options.searchPlan?.facets.filter(f => missingIndexes.has(f.queryIndex)) ?? [];
         const priority = candidates.filter(item => item.queryIndex !== undefined && missingIndexes.has(item.queryIndex));
         const pools = priority.length && priority.length !== candidates.length ? [priority, candidates] : [candidates];
-        const ranked = followup.rankedPaths ?? [];
+        const ranked = [...(followup.rankedPaths ?? [])];
+        if (followup.fallbackPaths?.length) ranked.push(followup.fallbackPaths);
         const rankedScope = new Set(ranked.some(group => group.length) && options.isCurrent?.() !== false
           ? scopeIndexedDiscoveryRust({ originalPaths: options.discoveryPaths, originalScopes: options.scopes,
             allowedPaths, scopes: options.scopes }) ?? [] : []);
@@ -1594,10 +1603,15 @@ async function runIndexedVaultReview(
           if (useRanked) inspectedRankedCandidates = inspectedCandidates;
           else inspectedFallbackCandidates = inspectedCandidates;
           const focused = fallbackFacets[0];
+          const focusedVariants = focused
+            ? [...new Set([...facetQueryVariants(focused), ...(options.queryVariants ?? [])])].slice(0, 3)
+            : options.queryVariants;
           const inspectedSearch = await interruptible(
             searchIndexedVault({
               question: (useRanked ? followup.queries?.[0] : focused?.query) ?? options.scoringQuestion ?? options.question,
-              queryVariants: useRanked ? followup.queries?.slice(1) : focused ? facetQueryVariants(focused) : options.queryVariants,
+              queryVariants: useRanked
+                ? (followup.queries ? followup.queries.slice(1) : options.queryVariants)
+                : focusedVariants,
               ...(useRanked ? { queryFacets: followup.queries } : fallbackFacets.length > 1 ? { queryFacets: fallbackFacets.map(f => f.query) } : {}),
               indexedPaths: paths,
               scopes: options.scopes,
@@ -1613,8 +1627,13 @@ async function runIndexedVaultReview(
           const proposed = useRanked && proposesComparison;
           if (inspectedSearch && !proposed && (useRanked || focused)) {
             // 독립 검색에서 생긴 번호·경로 순위는 원래 비교의 귀속이 아니다.
+            const attributionFacets = targetFacets.length > 0
+              ? targetFacets
+              : options.searchPlan?.mode === 'comparison'
+                ? options.searchPlan.facets.filter(f => f.kind === 'subject')
+                : [];
             inspectedSearch.evidence = inspectedSearch.evidence.map(item => ({ ...item,
-              queryIndexes: targetFacets.filter(f => coversFacet(item.quote, f)).map(f => f.queryIndex), preferredQueryIndexes: [],
+              queryIndexes: attributionFacets.filter(f => coversFacet(item.quote, f)).map(f => f.queryIndex), preferredQueryIndexes: [],
             }));
           }
           const mergedSearch = inspectedSearch

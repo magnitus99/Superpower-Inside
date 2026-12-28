@@ -735,12 +735,29 @@ fn parse_paragraph_sources(
         .collect()
 }
 
+/// 답변 문단 검증 실패와 교정에 필요한 관련 facet ID입니다.
+struct AnswerParagraphError {
+    /// 검증 실패 사유 코드입니다.
+    reason: &'static str,
+    /// 교정에 필요한 관련 facet ID입니다.
+    facet_ids: Vec<String>,
+}
+
+impl From<&'static str> for AnswerParagraphError {
+    fn from(reason: &'static str) -> Self {
+        Self {
+            reason,
+            facet_ids: Vec::new(),
+        }
+    }
+}
+
 /// 답변 문단을 실제 source ID·facet coverage로 검증합니다.
 fn parse_answer_paragraphs(
     response: &str,
     plan: &ReviewAnswerPlan,
     allowed_sources: &BTreeSet<String>,
-) -> Result<Vec<ReviewAnswerParagraph>, &'static str> {
+) -> Result<Vec<ReviewAnswerParagraph>, AnswerParagraphError> {
     let raw = super::extract_json_object(response).ok_or("invalid-json")?;
     let value: Value = serde_json::from_str(raw).map_err(|_| "invalid-json")?;
     let items = value
@@ -748,7 +765,7 @@ fn parse_answer_paragraphs(
         .and_then(Value::as_array)
         .ok_or("invalid-paragraphs")?;
     if items.is_empty() || items.len() > MAX_ANSWER_PARAGRAPHS {
-        return Err("invalid-paragraphs");
+        return Err("invalid-paragraphs".into());
     }
     let question_id = plan
         .facets
@@ -770,21 +787,21 @@ fn parse_answer_paragraphs(
         let sources = parse_paragraph_sources(item, allowed_sources)?;
         let cover_values = match item.get("covers") {
             None | Some(Value::Null) if plan.mode == "single" => None,
-            Some(Value::Null) | None => return Err("invalid-covers:required-array"),
+            Some(Value::Null) | None => return Err("invalid-covers:required-array".into()),
             Some(value) => Some(value.as_array().ok_or("invalid-covers:expected-array")?),
         };
         let mut covers = BTreeSet::new();
         if let Some(values) = cover_values {
             if values.is_empty() {
-                return Err("invalid-covers:empty-array");
+                return Err("invalid-covers:empty-array".into());
             }
             if values.len() > MAX_ANSWER_FACETS {
-                return Err("invalid-covers:too-many-items");
+                return Err("invalid-covers:too-many-items".into());
             }
             for value in values {
                 let id = value.as_str().ok_or("invalid-covers:expected-string")?;
                 if !covers.insert(id.to_owned()) {
-                    return Err("invalid-covers:duplicate-id");
+                    return Err("invalid-covers:duplicate-id".into());
                 }
                 let facet = plan
                     .facets
@@ -792,7 +809,7 @@ fn parse_answer_paragraphs(
                     .find(|facet| facet.id == id)
                     .ok_or("unknown-facet")?;
                 if facet.status != "supported" {
-                    return Err("unavailable-facet");
+                    return Err("unavailable-facet".into());
                 }
             }
         } else {
@@ -805,13 +822,21 @@ fn parse_answer_paragraphs(
         // 추가 출처가 다른 supported facet에 속하는 것은 문단의 주장 범위를
         // 넓히지 않으므로 허용합니다. 다만 covers에 적은 각 facet에는 반드시
         // 해당 facet의 출처가 하나 이상 있어야 합니다.
-        if !cover_facets.iter().all(|facet| {
-            facet
-                .source_ids
-                .iter()
-                .any(|source_id| sources.contains(source_id))
-        }) {
-            return Err("facet-source-mismatch");
+        let mismatch_facets = cover_facets
+            .iter()
+            .filter(|facet| {
+                !facet
+                    .source_ids
+                    .iter()
+                    .any(|source_id| sources.contains(source_id))
+            })
+            .map(|facet| facet.id.clone())
+            .collect::<Vec<_>>();
+        if !mismatch_facets.is_empty() {
+            return Err(AnswerParagraphError {
+                reason: "facet-source-mismatch",
+                facet_ids: mismatch_facets,
+            });
         }
         paragraphs.push(ReviewAnswerParagraph {
             text: text.to_owned(),
@@ -837,7 +862,7 @@ fn indexed_review_answer_validation(value: &Value) -> Option<Value> {
     let response = value.get("response")?.as_str()?;
     let paragraphs = match parse_answer_paragraphs(response, &plan, &allowed_sources) {
         Ok(paragraphs) => paragraphs,
-        Err(reason) => return Some(invalid_answer(reason, &[])),
+        Err(error) => return Some(invalid_answer(error.reason, &error.facet_ids)),
     };
     let covered = paragraphs
         .iter()
@@ -1568,6 +1593,11 @@ mod tests {
         assert_eq!(
             validation.get("reason"),
             Some(&json!("facet-source-mismatch"))
+        );
+        assert_eq!(
+            validation.get("missingFacetIds"),
+            Some(&json!(["subject-0"])),
+            "교정 요청이 어긋난 facet을 알 수 있어야 합니다"
         );
     }
 

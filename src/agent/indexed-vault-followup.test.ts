@@ -235,6 +235,81 @@ it('후속 계획 모델의 지연은 기본 검토를 무기한 막지 않는�
   } finally { vi.useRealTimers(); }
 });
 
+it('falls back to engine-derived comparison subjects when the model plan is invalid', async () => {
+  const f = fixture();
+  f.options.searchPlan = {
+    mode: 'comparison',
+    facets: [
+      { id: 'question', kind: 'question', query: '구리와 수정을 비교하세요.', queryIndex: 0, terms: ['구리', '수정', '비교'] },
+      { id: 'subject-0', kind: 'subject', query: '구리', queryIndex: 1, terms: ['구리'], identities: [['구리'], ['copper']] },
+      { id: 'subject-1', kind: 'subject', query: '수정', queryIndex: 2, terms: ['수정'], identities: [['수정'], ['quartz']] },
+    ],
+  };
+  f.options.rankFollowup = vi.fn(() => Promise.resolve([[f.paths[1]], [f.paths[0]]]));
+  f.streamChat.mockImplementation((_messages, consume) => {
+    consume({ content: 'not json', done: true });
+    return Promise.resolve();
+  });
+  const result = await searchIndexedFollowup(f.options, f.base, f.runSearch);
+  expect(result.status).toBe('searched');
+  expect(result.queries).toEqual(['구리', '수정']);
+  expect(result.subjects?.map((subject) => subject.discoveryQuery)).toEqual([
+    '"구리" "copper"',
+    '"수정" "quartz"',
+  ]);
+  expect(f.options.rankFollowup).toHaveBeenCalledWith(
+    ['"구리" "copper"', '"수정" "quartz"'],
+    ['notes/start.md', 'notes/later.md'],
+    expect.any(AbortSignal),
+  );
+  expect(f.runSearch).not.toHaveBeenCalled();
+});
+
+it('keeps uncovered inventory queries after comparison subjects within the query cap', async () => {
+  const f = fixture();
+  withUncoveredInventory(f);
+  f.options.searchPlan = {
+    mode: 'comparison',
+    facets: [
+      { id: 'question', kind: 'question', query: '구리와 수정을 비교하세요.', queryIndex: 0, terms: ['구리', '수정', '비교'] },
+      { id: 'subject-0', kind: 'subject', query: '구리', queryIndex: 1, terms: ['구리'] },
+      { id: 'subject-1', kind: 'subject', query: '수정', queryIndex: 2, terms: ['수정'] },
+    ],
+  };
+  f.options.rankFollowup = vi.fn(() => Promise.resolve([[f.paths[1]], [f.paths[0]], [f.paths[1]]]));
+  f.streamChat.mockImplementation((_messages, consume) => {
+    consume({ content: 'not json', done: true });
+    return Promise.resolve();
+  });
+  const result = await searchIndexedFollowup(f.options, f.base, f.runSearch);
+  expect(result.status).toBe('searched');
+  expect(result.queries).toEqual(['구리', '수정', 'omegauncovered']);
+  expect(f.options.rankFollowup).toHaveBeenCalledWith(
+    ['"구리"', '"수정"', 'omegauncovered'],
+    ['notes/start.md', 'notes/later.md'],
+    expect.any(AbortSignal),
+  );
+});
+
+it('keeps deterministic inventory paths when the ranked search times out', async () => {
+  vi.useFakeTimers();
+  try {
+    const f = fixture();
+    withUncoveredInventory(f);
+    const pending = new Promise<readonly (readonly string[])[] | null>(() => undefined);
+    f.options.rankFollowup = vi.fn(() => pending);
+    const task = searchIndexedFollowup(f.options, f.base, f.runSearch);
+    await vi.advanceTimersByTimeAsync(12_001);
+    expect(await task).toEqual({
+      status: 'failed',
+      failure: 'timeout-search',
+      fallbackPaths: [f.paths[1]],
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('ranks short translated queries separately inside the rechecked scope without a full corpus pass', async () => {
   const f = fixture();
   f.options.question = '구리와 수정을 비교하세요.';

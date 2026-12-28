@@ -150,24 +150,89 @@ export async function collectLexicalSearchSource(
   const searchFailed = response === null;
   const facetQueryIndex = new Map(plan.facets.map((facet) => [facet.id, facet.queryIndex]));
   const candidates: IndexedEvidenceCandidate[] = [];
+  const candidateKeys = new Set<string>();
+  const addCandidate = (candidate: IndexedEvidenceCandidate & { queryIndex?: number }) => {
+    const key = [
+      candidate.path,
+      candidate.source,
+      candidate.rank,
+      candidate.queryIndex ?? '',
+      candidate.startLine ?? '',
+      candidate.endLine ?? '',
+    ].join('\u0000');
+    if (candidateKeys.has(key)) return;
+    candidateKeys.add(key);
+    candidates.push(candidate);
+  };
   const discoveryCandidates: IndexedEvidenceCandidate[] = [];
   if (response) {
-    for (const [index, document] of response.documents.entries()) {
-      if (!scopedPathSet.has(document.path)) continue;
-      const queryIndex = document.facets
+    const scopedDocuments = response.documents.filter((document) =>
+      scopedPathSet.has(document.path),
+    );
+    const documentRanks = new Map(
+      scopedDocuments.map((document, index) => [document.path, index + 1]),
+    );
+    // 문서 요약은 facet을 합쳐 첫 값만 남기므로, passage별 facet·행 범위를 보존해
+    // 비교 주제 양쪽의 귀속과 후보 prior를 같은 문서에서도 모두 전달합니다.
+    for (const passage of response.passages ?? []) {
+      const rank = documentRanks.get(passage.path);
+      if (rank === undefined) continue;
+      for (const facetId of passage.facets) {
+        const queryIndex = facetQueryIndex.get(facetId);
+        if (queryIndex === undefined) continue;
+        addCandidate({
+          path: passage.path,
+          score: passage.score,
+          source: 'lexical',
+          rank,
+          startLine: passage.startLine,
+          endLine: passage.endLine,
+          queryIndex,
+        });
+      }
+    }
+    for (const document of scopedDocuments) {
+      const rank = documentRanks.get(document.path) ?? 1;
+      const queryIndexes = document.facets
         .map((facetId) => facetQueryIndex.get(facetId))
-        .find((value): value is number => value !== undefined);
-      const candidate: IndexedEvidenceCandidate & { queryIndex?: number } = {
+        .filter((value): value is number => value !== undefined);
+      const discoveryQueryIndex = queryIndexes[0];
+      discoveryCandidates.push({
         path: document.path,
         score: document.score,
         source: 'lexical',
-        rank: index + 1,
+        rank,
         startLine: document.startLine,
         endLine: document.endLine,
-        ...(queryIndex !== undefined ? { queryIndex } : {}),
-      };
-      discoveryCandidates.push(candidate);
-      candidates.push(candidate);
+        ...(discoveryQueryIndex !== undefined ? { queryIndex: discoveryQueryIndex } : {}),
+      });
+      let added = false;
+      for (const queryIndex of [...new Set(queryIndexes)]) {
+        if (candidates.some((candidate) => candidate.path === document.path && candidate.queryIndex === queryIndex)) {
+          added = true;
+          continue;
+        }
+        addCandidate({
+          path: document.path,
+          score: document.score,
+          source: 'lexical',
+          rank,
+          startLine: document.startLine,
+          endLine: document.endLine,
+          queryIndex,
+        });
+        added = true;
+      }
+      if (!added) {
+        addCandidate({
+          path: document.path,
+          score: document.score,
+          source: 'lexical',
+          rank,
+          startLine: document.startLine,
+          endLine: document.endLine,
+        });
+      }
     }
   }
   const reviewPaths = selectReviewPaths(
@@ -217,12 +282,30 @@ export async function collectLexicalSearchSource(
     inventory,
     ...(matchInventory ? { matchInventory } : {}),
     searchPlan: {
-      ...plan,
+      ...withExpansionIdentities(plan, expansion),
       failedFacetIds: searchFailed ? plan.facets.map((facet) => facet.id) : [],
     },
     revisionReader: createVaultRevisionReader(app),
     sourceReader,
   };
+}
+
+function withExpansionIdentities(
+  plan: IndexedSearchPlan,
+  expansion: QueryExpansionMap | null,
+): IndexedSearchPlan {
+  if (!expansion) return plan;
+  const facets = plan.facets.map((facet) => {
+    const groups = (expansion[facet.id] ?? [])
+      .map((term) => term.normalize('NFKC').toLowerCase().match(/[\p{Alphabetic}\p{N}_-]+/gu) ?? [])
+      .filter((group) => group.length > 0);
+    if (groups.length === 0) return facet;
+    return {
+      ...facet,
+      identities: [facet.terms.map((term) => term.normalize('NFKC').toLowerCase()), ...groups],
+    };
+  });
+  return { ...plan, facets };
 }
 
 function buildQueryExpansionScope(

@@ -12,6 +12,7 @@ import { appLogger } from '../utils/logger';
 import type { IndexedVaultReviewOptions, IndexedVaultSearchResult } from './indexed-vault-review';
 
 import { parseFacetRetrieval, type RetrievalSubject } from './facet-retrieval';
+import type { IndexedSearchPlan } from '../core/rust-core';
 
 const FOLLOWUP_TIMEOUT_MS = 12_000;
 const MAX_FOLLOWUP_QUERIES = 3;
@@ -29,6 +30,33 @@ export interface IndexedFollowupResult {
   enumerate?: boolean;
   rankedPaths?: readonly (readonly string[])[];
   subjects?: RetrievalSubject[];
+  /** 순위 검색이 실패해도 색인 인벤토리 상위 출처를 잃지 않게 남기는 결정적 후보 경로입니다. */
+  fallbackPaths?: readonly string[];
+}
+
+function subjectsFromSearchPlan(plan: IndexedSearchPlan | undefined): RetrievalSubject[] | null {
+  if (plan?.mode !== 'comparison') return null;
+  const facets = plan.facets.filter((facet) => facet.kind === 'subject').slice(0, 2);
+  if (facets.length !== 2) return null;
+  const result: RetrievalSubject[] = [];
+  for (const facet of facets) {
+    const query = facet.query.trim();
+    if (!query || query.length > 160 || /[\r\n/\\{}]/u.test(query)) return null;
+    const terms = [...new Set(facet.terms.map((term) => term.trim().toLowerCase()).filter(Boolean))].slice(0, 6);
+    if (!terms.length || !terms.some((word) => /\p{L}/u.test(word) && word.length >= 2)) return null;
+    const groups = [terms];
+    for (const identity of facet.identities ?? []) {
+      const words = identity.map((term) => term.trim().toLowerCase()).filter(Boolean);
+      if (words.length) groups.push(words);
+    }
+    const identities = [...new Map(groups.map((group) => [group.join(' '), group])).values()];
+    let discoveryQuery = identities.map((group) => `"${group.join(' ')}"`).join(' ');
+    if (discoveryQuery.length > 160) {
+      discoveryQuery = `"${terms.join(' ')}"`;
+    }
+    result.push({ anchor: query, terms, identities, discoveryQuery, query });
+  }
+  return result[0].terms.join(' ') === result[1].terms.join(' ') ? null : result;
 }
 
 function uncoveredInventoryPlan(
@@ -47,6 +75,47 @@ function uncoveredInventoryPlan(
         .map((document) => document.sourcePath),
     })),
   });
+}
+
+function isSubjectPlanAttempt(response: string): boolean {
+  const trimmed = response.trim();
+  let body = trimmed;
+  if (trimmed.startsWith('```')) {
+    const firstLineEnd = trimmed.indexOf('\n');
+    const closing = trimmed.lastIndexOf('```');
+    if (firstLineEnd >= 0 && closing > firstLineEnd) {
+      body = trimmed.slice(firstLineEnd + 1, closing).trim();
+    }
+  }
+  try {
+    const parsed: unknown = JSON.parse(body);
+    return !!parsed && typeof parsed === 'object' && !Array.isArray(parsed) && 'subjects' in parsed;
+  } catch {
+    return trimmed.includes('"subjects"');
+  }
+}
+
+function uncoveredFallbackPaths(
+  options: IndexedVaultReviewOptions,
+  plan: ReturnType<typeof planUncoveredMatchQueriesRust> | null,
+  reviewedPaths: readonly string[],
+): string[] {
+  if (!plan || !options.matchInventory?.length) return [];
+  const wanted = new Set(plan.uncovered.map((row) => row.query));
+  if (!wanted.size) return [];
+  const reviewed = new Set(reviewedPaths);
+  const seen = new Set<string>();
+  const paths: string[] = [];
+  for (const entry of options.matchInventory) {
+    if (!wanted.has(entry.query)) continue;
+    for (const document of entry.documents.slice(0, 8)) {
+      if (reviewed.has(document.sourcePath) || seen.has(document.sourcePath)) continue;
+      seen.add(document.sourcePath);
+      paths.push(document.sourcePath);
+      if (paths.length >= 16) return paths;
+    }
+  }
+  return paths;
 }
 
 function mergeUncoveredQueries(
@@ -104,10 +173,22 @@ export async function searchIndexedFollowup(
     }
   };
   let phase: FollowupPhase = 'scope';
-  const failed = (): IndexedFollowupResult => ({ status: 'failed', failure: signal.aborted ? `timeout-${phase}` : phase });
+  let deterministicFallbackPaths: string[] = [];
+  const failed = (): IndexedFollowupResult => ({
+    status: 'failed',
+    failure: signal.aborted ? `timeout-${phase}` : phase,
+    ...(deterministicFallbackPaths.length > 0 && options.isCurrent?.() !== false
+      ? { fallbackPaths: deterministicFallbackPaths }
+      : {}),
+  });
   try {
     check();
     const uncoveredPlan = uncoveredInventoryPlan(options, base);
+    deterministicFallbackPaths = uncoveredFallbackPaths(
+      options,
+      uncoveredPlan,
+      base.coverage.plannedPaths,
+    );
     const allowedPaths = await wait(getFollowupPaths());
     check();
     if (options.isCurrent?.() === false) return { status: 'skipped' };
@@ -171,28 +252,51 @@ export async function searchIndexedFollowup(
     check();
     if (options.isCurrent?.() === false) return { status: 'skipped' };
     phase = 'plan';
-    const subjects = compare ? parseFacetRetrieval(options.question, response) : null;
-    const plan = subjects
-      ? planIndexedFollowupRust(options.question, JSON.stringify({ queries: subjects.map(s => s.query), enumerate: false }))
+    const parsedSubjects = compare ? parseFacetRetrieval(options.question, response) : null;
+    const plannedSubjects = parsedSubjects ?? (compare && !isSubjectPlanAttempt(response)
+      ? subjectsFromSearchPlan(options.searchPlan)
+      : null);
+    const plan = parsedSubjects
+      ? planIndexedFollowupRust(options.question, JSON.stringify({ queries: parsedSubjects.map(s => s.query), enumerate: false }))
       : (!compare ? planIndexedFollowupRust(options.question, response) : null);
     check();
     const fallbackQueries = uncoveredPlan?.queries ?? [];
     let variants: string[] = [];
     const enumerate = plan?.enumerate ?? false;
     let compareSubjects: RetrievalSubject[] | null = null;
-    if (!plan || plan.variants.length === 0) {
+    if (compare) {
+      if (plannedSubjects) {
+        compareSubjects = plannedSubjects;
+        variants = [...plannedSubjects.map((subject) => subject.query)];
+        if (parsedSubjects && plan && plan.variants.length === parsedSubjects.length &&
+          plan.variants.every((query, index) => query === parsedSubjects[index]?.query)) {
+          variants = [...plan.variants];
+        }
+        if (variants.length < MAX_FOLLOWUP_QUERIES) {
+          for (const query of fallbackQueries) {
+            if (variants.length >= MAX_FOLLOWUP_QUERIES) break;
+            if (!variants.some((existing) => existing.toLocaleLowerCase() === query.toLocaleLowerCase())) {
+              variants.push(query);
+            }
+          }
+        }
+      } else if (!plan || plan.variants.length === 0) {
+        if (fallbackQueries.length > 0) {
+          variants = mergeUncoveredQueries([], fallbackQueries);
+        } else {
+          return failed();
+        }
+      } else {
+        variants = mergeUncoveredQueries(fallbackQueries, plan.variants);
+      }
+    } else if (!plan || plan.variants.length === 0) {
       if (fallbackQueries.length > 0) {
         variants = mergeUncoveredQueries([], fallbackQueries);
-      } else if (compare && !subjects) {
-        return failed();
       } else if (!plan) {
         return failed();
       } else {
         return { status: 'skipped', enumerate: plan.enumerate };
       }
-    } else if (compare && subjects) {
-      compareSubjects = subjects;
-      variants = [...plan.variants];
     } else {
       variants = mergeUncoveredQueries(fallbackQueries, plan.variants);
     }
@@ -215,13 +319,16 @@ export async function searchIndexedFollowup(
     if (options.rankFollowup) {
       if (
         compareSubjects &&
-        (compareSubjects.length !== variants.length ||
+        (variants.length < compareSubjects.length ||
           compareSubjects.some((subject, index) => subject.query !== variants[index]))
       ) {
         return failed();
       }
       const rankedQueries = compareSubjects
-        ? compareSubjects.map((subject) => subject.discoveryQuery)
+        ? [
+            ...compareSubjects.map((subject) => subject.discoveryQuery),
+            ...variants.slice(compareSubjects.length),
+          ]
         : variants;
       const ranked = await wait(options.rankFollowup(rankedQueries, currentPaths, signal));
       check();
@@ -229,13 +336,19 @@ export async function searchIndexedFollowup(
         return failed();
       }
       const allowed = new Set(currentPaths);
+      const rankedPaths = ranked.map((group) =>
+        group.filter((path) => allowed.has(path)).slice(0, 8),
+      );
+      const rankedSet = new Set(rankedPaths.flat());
+      const fallbackPaths = deterministicFallbackPaths.filter(
+        (path) => allowed.has(path) && !rankedSet.has(path),
+      );
       return {
         status: 'searched',
         queries: variants,
         enumerate,
-        rankedPaths: ranked.map((group) =>
-          group.filter((path) => allowed.has(path)).slice(0, 8),
-        ),
+        rankedPaths,
+        ...(fallbackPaths.length ? { fallbackPaths } : {}),
         ...(compareSubjects ? { subjects: compareSubjects } : {}),
       };
     }

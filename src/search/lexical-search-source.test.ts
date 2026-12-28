@@ -173,6 +173,7 @@ describe('collectLexicalSearchSource', () => {
       });
       expect(sawFacetIds).toContain('question');
       expect(source?.candidates?.map((candidate) => candidate.path)).toContain('b.md');
+      expect(source?.searchPlan?.facets[0]?.identities?.flat()).toContain('beta');
     } finally {
       service.dispose();
     }
@@ -246,6 +247,39 @@ describe('collectLexicalSearchSource', () => {
         false,
       );
       expect(source?.matchInventory?.some((entry) => entry.query === 'テスト')).toBe(false);
+    } finally {
+      service.dispose();
+    }
+  });
+
+  it('keeps every matched comparison facet and passage range as an evidence candidate', async () => {
+    const host = new MemoryHost(`lexical-multifacet-${crypto.randomUUID()}`);
+    host.put('both.md', '구리 수정 비교\n');
+    const service = new LexicalIndexService(host);
+    try {
+      expect(await service.whenReady()).toBe(true);
+      const source = await collectLexicalSearchSource({
+        app: {} as App,
+        service,
+        settings,
+        question: '구리와 수정을 비교하세요.',
+        query: '구리와 수정을 비교하세요.',
+      });
+      expect(source?.searchPlan?.mode).toBe('comparison');
+      const indexes = new Set(
+        (source?.candidates ?? [])
+          .filter((candidate) => candidate.path === 'both.md')
+          .map((candidate) => candidate.queryIndex),
+      );
+      expect(indexes).toEqual(new Set([0, 1, 2]));
+      expect(
+        (source?.candidates ?? []).filter(
+          (candidate) => candidate.path === 'both.md' && candidate.queryIndex === 1,
+        ),
+      ).toEqual([expect.objectContaining({ startLine: 1, endLine: 2 })]);
+      expect(
+        (source?.discoveryCandidates ?? []).filter((candidate) => candidate.path === 'both.md'),
+      ).toHaveLength(1);
     } finally {
       service.dispose();
     }
