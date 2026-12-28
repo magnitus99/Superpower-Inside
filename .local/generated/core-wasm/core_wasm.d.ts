@@ -401,6 +401,14 @@ export function plan_indexed_evidence_json(input: string): string;
 export function plan_indexed_followup_json(input: string): string;
 
 /**
+ * 질의 facet과 검증된 확장어를 가중치 토큰으로 계획합니다.
+ *
+ * 모델 확장어 중 범위의 문자권 문서 수가 0인 문자권만 가진 용어는 제외하고,
+ * 원문 용어의 하위 n-gram은 전체 용어보다 낮은 가중치로 내려 노이즈 합산을 막습니다.
+ */
+export function plan_indexed_query_terms_json(input: string): string;
+
+/**
  * 비교 답변의 보존 대상 facet과 출처 상태를 계산합니다.
  */
 export function plan_indexed_review_answer_plan_json(input: string): string;
@@ -630,6 +638,11 @@ export function plan_tool_result_summary_json(content: string, question: string,
 export function plan_turn_usage_json(input_json: string): string;
 
 /**
+ * 색인 전체 일치 집계에서 아직 검토하지 않은 질의어를 골라 후속 검색 계획을 만듭니다.
+ */
+export function plan_uncovered_match_queries_json(input: string): string;
+
+/**
  * vault link target의 path candidate와 basename fallback을 `JSON` 문자열로 반환한다.
  */
 export function plan_vault_link_candidates_json(source_path: string, raw_target: string): string;
@@ -816,6 +829,7 @@ export interface InitOutput {
     readonly plan_indexed_db_storage_layout_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly plan_indexed_evidence_json: (a: number, b: number) => [number, number];
     readonly plan_indexed_followup_json: (a: number, b: number) => [number, number];
+    readonly plan_indexed_query_terms_json: (a: number, b: number) => [number, number];
     readonly plan_indexed_review_answer_plan_json: (a: number, b: number) => [number, number];
     readonly plan_indexed_search_queries_json: (a: number, b: number) => [number, number];
     readonly plan_mcp_server_candidates_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -859,6 +873,7 @@ export interface InitOutput {
     readonly plan_tool_result_source_references_json: (a: number, b: number) => [number, number];
     readonly plan_tool_result_summary_json: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly plan_turn_usage_json: (a: number, b: number) => [number, number];
+    readonly plan_uncovered_match_queries_json: (a: number, b: number) => [number, number];
     readonly plan_vault_link_candidates_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly plan_vault_link_fallback_index_json: (a: number, b: number, c: number, d: number) => [number, number];
     readonly prepare_source_bytes_json: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
