@@ -7,7 +7,7 @@ import {
   type LexicalIndexHost,
   type LexicalIndexReadResult,
 } from '../core/lexical-index-service';
-import { collectLexicalSearchSource } from './lexical-search-source';
+import { collectLexicalSearchSource, combineEvidenceQueryVariants } from './lexical-search-source';
 import { collectIndexedSearchSource } from './indexed-search-deps';
 import type { SuperpowerInsideSettings } from '../settings';
 
@@ -218,6 +218,46 @@ describe('collectLexicalSearchSource', () => {
     } finally {
       service.dispose();
     }
+  });
+
+  it('keeps translated expansion documents in the review paths before the top-96 cutoff', async () => {
+    const host = new MemoryHost(`lexical-expansion-diversity-${crypto.randomUUID()}`);
+    for (let index = 0; index < 97; index += 1) {
+      host.put(`notes/base-${index}.md`, 'alphatopic alphatopic alphatopic\n');
+    }
+    host.put('en/omega.md', 'omegalabel synthetic translated evidence\n');
+    const service = new LexicalIndexService(host);
+    try {
+      expect(await service.whenReady()).toBe(true);
+      const source = await collectLexicalSearchSource({
+        app: {} as App,
+        service,
+        settings,
+        question: 'alphatopic',
+        query: 'alphatopic',
+        expandQuery: () => Promise.resolve({ question: ['omegalabel', 'テスト'] }),
+      });
+      expect(source?.reviewPaths).toContain('en/omega.md');
+      expect(source?.candidates?.some((candidate) => candidate.path === 'en/omega.md')).toBe(true);
+      expect(source?.expandedQueryVariants?.some((variant) => variant.includes('omegalabel'))).toBe(
+        true,
+      );
+      expect(source?.expandedQueryVariants?.some((variant) => variant.includes('テスト'))).toBe(
+        false,
+      );
+      expect(source?.matchInventory?.some((entry) => entry.query === 'テスト')).toBe(false);
+    } finally {
+      service.dispose();
+    }
+  });
+
+  it('bounds combined evidence variants with translated variants first', () => {
+    expect(combineEvidenceQueryVariants(['translated'], ['translated', 'long one', 'long two', 'long three'])).toEqual([
+      'translated',
+      'long one',
+      'long two',
+    ]);
+    expect(combineEvidenceQueryVariants(undefined, ['v1', 'v2'])).toEqual(['v1', 'v2']);
   });
 
   it('ignores fragments split from one long mixed identifier while keeping short identifiers searchable', async () => {

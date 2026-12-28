@@ -1,13 +1,22 @@
 import { t } from '../i18n';
 import type { ChatMessage, TokenUsage } from '../llm/providers';
 import { prepareProviderRequest } from '../llm/request-budget';
-import { pageIndexedDiscoveryRust, planModelContextRust, planIndexedFollowupRust, scopeIndexedDiscoveryRust } from '../core/rust-core';
+import {
+  pageIndexedDiscoveryRust,
+  planIndexedFollowupRust,
+  planModelContextRust,
+  planUncoveredMatchQueriesRust,
+  scopeIndexedDiscoveryRust,
+} from '../core/rust-core';
 import { appLogger } from '../utils/logger';
 import type { IndexedVaultReviewOptions, IndexedVaultSearchResult } from './indexed-vault-review';
 
 import { parseFacetRetrieval, type RetrievalSubject } from './facet-retrieval';
 
 const FOLLOWUP_TIMEOUT_MS = 12_000;
+const MAX_FOLLOWUP_QUERIES = 3;
+const MAX_UNCOVERED_SOURCE_PATHS = 64;
+const MAX_UNCOVERED_PROMPT_TERMS = 12;
 
 type FollowupPhase = 'scope' | 'discovery-page' | 'request-budget' | 'provider' | 'plan' | 'scope-recheck' | 'search';
 export type FollowupFailure = FollowupPhase | `timeout-${FollowupPhase}` | 'merge';
@@ -20,6 +29,40 @@ export interface IndexedFollowupResult {
   enumerate?: boolean;
   rankedPaths?: readonly (readonly string[])[];
   subjects?: RetrievalSubject[];
+}
+
+function uncoveredInventoryPlan(
+  options: IndexedVaultReviewOptions,
+  base: IndexedVaultSearchResult,
+): ReturnType<typeof planUncoveredMatchQueriesRust> | null {
+  if (!options.matchInventory?.length) return null;
+  return planUncoveredMatchQueriesRust({
+    question: options.question,
+    reviewedPaths: base.coverage.plannedPaths,
+    matchInventory: options.matchInventory.map((entry) => ({
+      query: entry.query,
+      totalDocuments: entry.totalDocuments,
+      sourcePaths: entry.documents
+        .slice(0, MAX_UNCOVERED_SOURCE_PATHS)
+        .map((document) => document.sourcePath),
+    })),
+  });
+}
+
+function mergeUncoveredQueries(
+  primary: readonly string[],
+  fallback: readonly string[],
+): string[] {
+  const result = [...primary];
+  const lower = result.map((query) => query.toLocaleLowerCase());
+  for (const query of fallback) {
+    if (result.length >= MAX_FOLLOWUP_QUERIES) break;
+    const key = query.toLocaleLowerCase();
+    if (lower.some((existing) => existing === key || existing.includes(key))) continue;
+    result.push(query);
+    lower.push(key);
+  }
+  return result;
 }
 
 /** 기본 발견을 대체하지 않고 보존한 단서를 바탕으로 한 번만 추가 질의를 실행한다. */
@@ -64,6 +107,7 @@ export async function searchIndexedFollowup(
   const failed = (): IndexedFollowupResult => ({ status: 'failed', failure: signal.aborted ? `timeout-${phase}` : phase });
   try {
     check();
+    const uncoveredPlan = uncoveredInventoryPlan(options, base);
     const allowedPaths = await wait(getFollowupPaths());
     check();
     if (options.isCurrent?.() === false) return { status: 'skipped' };
@@ -103,6 +147,15 @@ export async function searchIndexedFollowup(
         discoveredDocuments: page.summary.discoveredDocuments,
         discovery: page.items.map(({ path, startLine, endLine, state, verification }) => ({ path, startLine, endLine, state, verification })),
         discoveryNextOffset: page.nextOffset,
+        ...(options.expansionScope
+          ? {
+              questionScripts: options.expansionScope.languageHints,
+              corpusDocumentsByScript: options.expansionScope.documentCounts,
+            }
+          : {}),
+        ...(uncoveredPlan?.uncovered.length
+          ? { uncoveredInventory: uncoveredPlan.uncovered.slice(0, MAX_UNCOVERED_PROMPT_TERMS) }
+          : {}),
       }) },
     ];
     const prepared = prepareProviderRequest(messages, undefined, budget.inputBytes);
@@ -119,11 +172,31 @@ export async function searchIndexedFollowup(
     if (options.isCurrent?.() === false) return { status: 'skipped' };
     phase = 'plan';
     const subjects = compare ? parseFacetRetrieval(options.question, response) : null;
-    if (compare && !subjects) return failed();
-    const plan = planIndexedFollowupRust(options.question, subjects ? JSON.stringify({ queries: subjects.map(s => s.query), enumerate: false }) : response);
+    const plan = subjects
+      ? planIndexedFollowupRust(options.question, JSON.stringify({ queries: subjects.map(s => s.query), enumerate: false }))
+      : (!compare ? planIndexedFollowupRust(options.question, response) : null);
     check();
-    if (!plan) return failed();
-    if (!plan.variants.length) return { status: 'skipped', enumerate: plan.enumerate };
+    const fallbackQueries = uncoveredPlan?.queries ?? [];
+    let variants: string[] = [];
+    const enumerate = plan?.enumerate ?? false;
+    let compareSubjects: RetrievalSubject[] | null = null;
+    if (!plan || plan.variants.length === 0) {
+      if (fallbackQueries.length > 0) {
+        variants = mergeUncoveredQueries([], fallbackQueries);
+      } else if (compare && !subjects) {
+        return failed();
+      } else if (!plan) {
+        return failed();
+      } else {
+        return { status: 'skipped', enumerate: plan.enumerate };
+      }
+    } else if (compare && subjects) {
+      compareSubjects = subjects;
+      variants = [...plan.variants];
+    } else {
+      variants = mergeUncoveredQueries(fallbackQueries, plan.variants);
+    }
+    if (!variants.length) return { status: 'skipped', enumerate };
     // 계획 생성 중 바뀐 제외·접근 범위를 검색 직전에 다시 적용한다.
     check();
     phase = 'scope-recheck';
@@ -140,19 +213,38 @@ export async function searchIndexedFollowup(
     // 신호를 받지 않는 corpus 읽기의 소유권은 source가 정착까지 보존합니다. 늦은 결과는 병합하지 않습니다.
     phase = 'search';
     if (options.rankFollowup) {
-      if (subjects && (subjects.length !== plan.variants.length || subjects.some((s,i) => s.query !== plan.variants[i]))) return failed();
-      const ranked = await wait(options.rankFollowup(subjects?.map(s => s.discoveryQuery) ?? plan.variants, currentPaths, signal));
+      if (
+        compareSubjects &&
+        (compareSubjects.length !== variants.length ||
+          compareSubjects.some((subject, index) => subject.query !== variants[index]))
+      ) {
+        return failed();
+      }
+      const rankedQueries = compareSubjects
+        ? compareSubjects.map((subject) => subject.discoveryQuery)
+        : variants;
+      const ranked = await wait(options.rankFollowup(rankedQueries, currentPaths, signal));
       check();
-      if (!ranked || ranked.length !== plan.variants.length || options.isCurrent?.() === false) return failed();
+      if (!ranked || ranked.length !== variants.length || options.isCurrent?.() === false) {
+        return failed();
+      }
       const allowed = new Set(currentPaths);
-      return { status: 'searched', queries: plan.variants, enumerate: plan.enumerate,
-        rankedPaths: ranked.map(group => group.filter(path => allowed.has(path)).slice(0, 8)), subjects: subjects ?? undefined };
+      return {
+        status: 'searched',
+        queries: variants,
+        enumerate,
+        rankedPaths: ranked.map((group) =>
+          group.filter((path) => allowed.has(path)).slice(0, 8),
+        ),
+        ...(compareSubjects ? { subjects: compareSubjects } : {}),
+      };
     }
-    const search = await wait(runSearch(plan.variants, currentPaths, signal));
+    const search = await wait(runSearch(variants, currentPaths, signal));
     check();
     if (options.isCurrent?.() === false) return { status: 'skipped' };
-    return search ? { status: 'searched', search, queries: plan.variants, enumerate: plan.enumerate }
-      : { ...failed(), enumerate: plan.enumerate };
+    return search
+      ? { status: 'searched', search, queries: variants, enumerate }
+      : { ...failed(), enumerate };
   } catch {
     options.signal?.throwIfAborted();
     if (signal.aborted) return failed();

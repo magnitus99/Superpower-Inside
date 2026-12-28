@@ -3005,6 +3005,65 @@ export function planIndexedFollowupRust(question: string, response: string): { v
   }
 }
 
+/** 색인 전체 일치 집계에서 아직 검토하지 않은 상위 출처의 질의어를 찾는 입력입니다. */
+export interface RustUncoveredMatchQueryInput {
+  question: string;
+  reviewedPaths: readonly string[];
+  matchInventory: readonly {
+    query: string;
+    totalDocuments: number;
+    sourcePaths: readonly string[];
+  }[];
+}
+
+/** 미커버 색인 히트 집계 항목입니다. */
+export interface RustUncoveredMatchQuerySummary {
+  query: string;
+  totalDocuments: number;
+}
+
+/** 결정적 미커버 후속 질의 계획입니다. */
+export interface RustUncoveredMatchQueryPlan {
+  queries: readonly string[];
+  uncovered: readonly RustUncoveredMatchQuerySummary[];
+}
+
+/** 색인 전체 일치 집계에서 미검토 질의어를 결정적으로 골라 후속 검색 계획을 만듭니다. */
+export function planUncoveredMatchQueriesRust(
+  input: RustUncoveredMatchQueryInput,
+): RustUncoveredMatchQueryPlan | null {
+  if (!ensureRustCore()) return null;
+  const run = resolveRustStringExport('plan_uncovered_match_queries_json');
+  if (!run) return null;
+  try {
+    const raw = run(JSON.stringify(input));
+    if (raw.length === 0) return null;
+    const value: unknown = JSON.parse(raw);
+    if (
+      !isStringRecordValueMap(value) ||
+      !Array.isArray(value.queries) ||
+      !value.queries.every(isStringValue) ||
+      !Array.isArray(value.uncovered)
+    ) {
+      return null;
+    }
+    const uncovered: RustUncoveredMatchQuerySummary[] = [];
+    for (const row of value.uncovered as unknown[]) {
+      if (
+        !isStringRecordValueMap(row) ||
+        !isStringValue(row.query) ||
+        !isNonNegativeSafeInteger(row.totalDocuments)
+      ) {
+        return null;
+      }
+      uncovered.push({ query: row.query, totalDocuments: row.totalDocuments });
+    }
+    return { queries: value.queries, uncovered };
+  } catch {
+    return null;
+  }
+}
+
 export interface RustIndexedDiscoveryInput {
   candidates: readonly RustIndexedEvidenceCandidate[];
   originalPaths: readonly string[];
@@ -3718,6 +3777,84 @@ export function planIndexedSearchQueriesRust(
   if (!run) return null;
   try {
     return readIndexedSearchPlan(JSON.parse(run(JSON.stringify(input))));
+  } catch {
+    return null;
+  }
+}
+
+/** 가중치 질의 토큰 계획의 facet 입력입니다. */
+export interface RustIndexedQueryTermsFacetInput {
+  id: string;
+  query: string;
+  terms: readonly string[];
+}
+
+/** 가중치 질의 토큰 계획 입력입니다. */
+export interface RustIndexedQueryTermsInput {
+  facets: readonly RustIndexedQueryTermsFacetInput[];
+  expansion?: Readonly<Record<string, readonly string[]>>;
+  scope?: Readonly<Record<'latin' | 'hangul' | 'han' | 'other', number>>;
+}
+
+/** 가중치가 부여된 질의 토큰입니다. */
+export interface RustIndexedQueryTerm {
+  term: string;
+  weight: number;
+  expanded: boolean;
+}
+
+/** facet별 가중치 질의 토큰입니다. */
+export interface RustIndexedQueryTermsFacet {
+  id: string;
+  terms: readonly RustIndexedQueryTerm[];
+}
+
+/** 가중치 질의 토큰 계획입니다. */
+export interface RustIndexedQueryTermsPlan {
+  facets: readonly RustIndexedQueryTermsFacet[];
+}
+
+function readIndexedQueryTermsPlan(value: unknown): RustIndexedQueryTermsPlan | null {
+  if (!isStringRecordValueMap(value) || !Array.isArray(value.facets)) return null;
+  const facets: RustIndexedQueryTermsFacet[] = [];
+  for (const row of value.facets as unknown[]) {
+    if (
+      !isStringRecordValueMap(row) ||
+      !isStringValue(row.id) ||
+      !Array.isArray(row.terms)
+    ) {
+      return null;
+    }
+    const terms: RustIndexedQueryTerm[] = [];
+    for (const entry of row.terms as unknown[]) {
+      if (
+        !isStringRecordValueMap(entry) ||
+        !isStringValue(entry.term) ||
+        typeof entry.weight !== 'number' ||
+        !Number.isFinite(entry.weight) ||
+        entry.weight <= 0 ||
+        typeof entry.expanded !== 'boolean'
+      ) {
+        return null;
+      }
+      terms.push({ term: entry.term, weight: entry.weight, expanded: entry.expanded });
+    }
+    facets.push({ id: row.id, terms });
+  }
+  return { facets };
+}
+
+/** 원문 용어와 검증할 확장어를 가중치 질의 토큰으로 계획합니다. */
+export function planIndexedQueryTermsRust(
+  input: RustIndexedQueryTermsInput,
+): RustIndexedQueryTermsPlan | null {
+  if (!ensureRustCore()) return null;
+  const run = resolveRustStringExport('plan_indexed_query_terms_json');
+  if (!run) return null;
+  try {
+    const raw = run(JSON.stringify(input));
+    if (raw.length === 0) return null;
+    return readIndexedQueryTermsPlan(JSON.parse(raw));
   } catch {
     return null;
   }

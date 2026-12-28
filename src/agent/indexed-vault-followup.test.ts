@@ -248,3 +248,125 @@ it('ranks short translated queries separately inside the rechecked scope without
   expect(f.options.rankFollowup).toHaveBeenCalledWith(['"copper" "구리"','"quartz" "수정"'], f.paths.slice(0,2), expect.any(AbortSignal));
   expect(f.runSearch).not.toHaveBeenCalled();
 });
+
+it('accepts a single fenced JSON followup plan', async () => {
+  const f = fixture();
+  f.streamChat.mockImplementation((_messages, consume) => {
+    consume({
+      content: '```json\n{"queries":["cooling exception"],"enumerate":false}\n```',
+      done: true,
+    });
+    return Promise.resolve();
+  });
+  const result = await searchIndexedFollowup(f.options, f.base, f.runSearch);
+  expect(result.status).toBe('searched');
+  expect(f.runSearch).toHaveBeenCalledWith(
+    ['cooling exception'],
+    ['notes/start.md', 'notes/later.md'],
+    expect.any(AbortSignal),
+  );
+});
+
+function withUncoveredInventory(f: ReturnType<typeof fixture>) {
+  f.options.matchInventory = [
+    {
+      query: 'coveredterm',
+      totalDocuments: 4,
+      totalChunks: 4,
+      totalOccurrences: 4,
+      documents: [{ sourcePath: f.paths[0], occurrences: 4 }],
+    },
+    {
+      query: 'omegauncovered',
+      totalDocuments: 2,
+      totalChunks: 2,
+      totalOccurrences: 2,
+      documents: [{ sourcePath: f.paths[1], occurrences: 2 }],
+    },
+    {
+      query: 'zeroterm',
+      totalDocuments: 0,
+      totalChunks: 0,
+      totalOccurrences: 0,
+      documents: [],
+    },
+  ];
+}
+
+it('runs deterministic uncovered inventory searches when the model plan is invalid', async () => {
+  const f = fixture();
+  withUncoveredInventory(f);
+  f.options.expansionScope = {
+    languageHints: ['hangul'],
+    documentCount: 3,
+    documentCounts: { latin: 2, hangul: 1, han: 0, other: 0 },
+  };
+  f.streamChat.mockImplementation((_messages, consume) => {
+    consume({ content: 'not json', done: true });
+    return Promise.resolve();
+  });
+  const result = await searchIndexedFollowup(f.options, f.base, f.runSearch);
+  expect(result.status).toBe('searched');
+  expect(result.queries).toEqual(['omegauncovered']);
+  expect(f.runSearch).toHaveBeenCalledWith(
+    ['omegauncovered'],
+    ['notes/start.md', 'notes/later.md'],
+    expect.any(AbortSignal),
+  );
+  const request = f.streamChat.mock.calls[0]?.[0].find((message) => message.role === 'user');
+  expect(JSON.parse(request?.content ?? '{}')).toMatchObject({
+    questionScripts: ['hangul'],
+    corpusDocumentsByScript: { latin: 2, hangul: 1, han: 0, other: 0 },
+    uncoveredInventory: [{ query: 'omegauncovered', totalDocuments: 2 }],
+  });
+});
+
+it('does not let an empty model plan end investigation while uncovered inventory matches exist', async () => {
+  const f = fixture();
+  withUncoveredInventory(f);
+  f.streamChat.mockImplementation((_messages, consume) => {
+    consume({ content: '[]', done: true });
+    return Promise.resolve();
+  });
+  const result = await searchIndexedFollowup(f.options, f.base, f.runSearch);
+  expect(result.status).toBe('searched');
+  expect(result.queries).toContain('omegauncovered');
+  expect(f.runSearch).toHaveBeenCalledWith(
+    ['omegauncovered'],
+    ['notes/start.md', 'notes/later.md'],
+    expect.any(AbortSignal),
+  );
+});
+
+it('merges uncovered inventory queries into a short valid model plan', async () => {
+  const f = fixture();
+  withUncoveredInventory(f);
+  const result = await searchIndexedFollowup(f.options, f.base, f.runSearch);
+  expect(result.status).toBe('searched');
+  expect(result.queries).toEqual(['omegauncovered', 'cooling exception']);
+  expect(f.runSearch).toHaveBeenCalledWith(
+    ['omegauncovered', 'cooling exception'],
+    ['notes/start.md', 'notes/later.md'],
+    expect.any(AbortSignal),
+  );
+});
+
+it('keeps deterministic uncovered queries ahead of a full three-query model plan', async () => {
+  const f = fixture();
+  withUncoveredInventory(f);
+  f.streamChat.mockImplementation((_messages, consume) => {
+    consume({
+      content: JSON.stringify({ queries: ['q1', 'q2', 'q3'], enumerate: false }),
+      done: true,
+    });
+    return Promise.resolve();
+  });
+  const result = await searchIndexedFollowup(f.options, f.base, f.runSearch);
+  expect(result.status).toBe('searched');
+  expect(result.queries).toEqual(['omegauncovered', 'q1', 'q2']);
+  expect(f.runSearch).toHaveBeenCalledWith(
+    ['omegauncovered', 'q1', 'q2'],
+    ['notes/start.md', 'notes/later.md'],
+    expect.any(AbortSignal),
+  );
+});

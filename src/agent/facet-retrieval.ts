@@ -6,6 +6,14 @@ export function facetWords(text: string): string[] {
   return (text.normalize('NFKC').match(/[\p{Alphabetic}\p{N}_-]+/gu) ?? []).map(word => word.toLowerCase());
 }
 const subjectParticle = /^(?:은|는|이|가|을|를|와|과|의|에서|에|로|으로)$/u;
+function stripCodeFence(response: string): string {
+  const trimmed = response.trim();
+  if (!trimmed.startsWith('```')) return trimmed;
+  const firstLineEnd = trimmed.indexOf('\n');
+  const closing = trimmed.lastIndexOf('```');
+  if (firstLineEnd < 0 || closing <= firstLineEnd) return trimmed;
+  return trimmed.slice(firstLineEnd + 1, closing).trim();
+}
 export function matchesSubjectWord(term: string, word: string): boolean {
   return term === word || (term.length >= 2 && /[가-힣]$/u.test(term) && word.startsWith(term) && subjectParticle.test(word.slice(term.length)));
 }
@@ -13,7 +21,7 @@ export function matchesSubjectWord(term: string, word: string): boolean {
 /** Literal anchors from the question, not invented labels, instructions or file selectors. */
 export function parseFacetRetrieval(question: string, response: string): RetrievalSubject[] | null {
   let parsed: unknown;
-  try { parsed = JSON.parse(response); } catch { return null; }
+  try { parsed = JSON.parse(stripCodeFence(response)); } catch { return null; }
   if (!parsed || typeof parsed !== 'object' || !('subjects' in parsed) || !Array.isArray(parsed.subjects) || parsed.subjects.length !== 2) return null;
   const result: RetrievalSubject[] = [];
   const collisionGroups: string[][][] = [];

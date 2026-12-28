@@ -83,6 +83,7 @@ import { reviewIndexedVault, toModelIndexedEvidenceDossier } from '../agent/inde
 import { captureReviewGuard, ReviewScopeChangedError } from '../agent/review-currentness';
 import { appLogger } from '../utils/logger';
 import { collectIndexedSearchSource } from '../search/indexed-search-deps';
+import { combineEvidenceQueryVariants } from '../search/lexical-search-source';
 import { expandVaultSearchQuery } from '../agent/query-expansion';
 import { openPromptLibraryModal } from './prompt-library-modal';
 import { getEffectiveSystemPrompt } from './prompt-library';
@@ -3458,6 +3459,7 @@ export class ChatView extends ItemView {
           candidatesState: searchSource?.candidatesState,
           inventory: searchInventory,
           matchInventory: searchSource?.matchInventory,
+          expansionScope: searchSource?.expansionScope,
           literalQuery: searchSource?.literalQuery,
           openLiteralInventory: searchSource?.openLiteralInventory,
           filters: mentionedTags.length > 0 ? { tags: mentionedTags } : undefined,
@@ -3468,7 +3470,10 @@ export class ChatView extends ItemView {
               : Promise.resolve({ revision: null, text: null })
             : undefined,
           searchPlan: searchSource?.searchPlan,
-          queryVariants: searchSource?.queryVariants,
+          queryVariants: combineEvidenceQueryVariants(
+            searchSource?.expandedQueryVariants,
+            searchSource?.queryVariants,
+          ),
           provider,
           systemPrompt: getEffectiveSystemPrompt(this.plugin.settings, this.sessionSystemPrompt),
           previousUserQuestions,
@@ -5292,11 +5297,12 @@ export class ChatView extends ItemView {
               settings: this.plugin.settings,
               getCurrentSettings: () => this.plugin.settings,
               lexicalIndexService: this.plugin.getLexicalIndexService?.() ?? null,
-              expandQuery: (facets) =>
+              expandQuery: (facets, scope) =>
                 expandVaultSearchQuery({
                   provider,
                   question: currentQuestion,
                   facets,
+                  ...(scope ? { scope } : {}),
                   signal: abortController.signal,
                 }),
             },
@@ -5328,13 +5334,17 @@ export class ChatView extends ItemView {
             candidatesState: resumeSource?.candidatesState,
             inventory: resumeInventory,
             matchInventory: resumeSource?.matchInventory,
+            expansionScope: resumeSource?.expansionScope,
             literalQuery: resumeSource?.literalQuery,
             openLiteralInventory: resumeSource?.openLiteralInventory,
             filters: resumeTags.length > 0 ? { tags: resumeTags } : undefined,
             revisionReader: resumeSource?.revisionReader,
             sourceReader: resumeSource?.sourceReader,
             searchPlan: resumeSource?.searchPlan,
-            queryVariants: resumeSource?.queryVariants,
+            queryVariants: combineEvidenceQueryVariants(
+              resumeSource?.expandedQueryVariants,
+              resumeSource?.queryVariants,
+            ),
             provider,
             previousUserQuestions,
             scoringQuestion:

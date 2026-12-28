@@ -2672,6 +2672,41 @@ describe('엔진 근거 기반 색인 검토', () => {
   });
 });
 
+it('invalid followup plans still retrieve deterministic uncovered inventory evidence', async () => {
+  const actual = await vi.importActual<typeof import('../core/rust-core')>('../core/rust-core');
+  vi.mocked(planIndexedEvidenceRust).mockImplementation(actual.planIndexedEvidenceRust);
+  vi.mocked(verifyIndexedEvidenceRust).mockImplementation(actual.verifyIndexedEvidenceRust);
+  const streamChat = vi.fn<LLMProvider['streamChat']>((_messages, consume) => {
+    consume({ content: 'not json', done: true });
+    return Promise.resolve();
+  });
+  const result = await reviewIndexedVault(reviewOptions({
+    question: '냉각 주기',
+    indexedPaths: [RELEVANT],
+    candidates: [{ path: RELEVANT, score: 2, source: 'bm25', rank: 1 }],
+    discoveryPaths: [RELEVANT, OTHER],
+    discoveryCandidates: [
+      { path: RELEVANT, score: 2, source: 'bm25', rank: 1 },
+      { path: OTHER, score: 1, source: 'bm25', rank: 2 },
+    ],
+    getFollowupPaths: () => Promise.resolve([RELEVANT, OTHER]),
+    matchInventory: [
+      {
+        query: 'delivery',
+        totalDocuments: 1,
+        totalChunks: 1,
+        totalOccurrences: 1,
+        documents: [{ sourcePath: OTHER, occurrences: 1 }],
+      },
+    ],
+    deferAnswer: true,
+    provider: { streamChat },
+  }));
+  expect(result.dossier.followup?.status).toBe('searched');
+  expect(result.dossier.followup?.queries).toEqual(['delivery']);
+  expect(result.evidence.some((item) => item.path === OTHER)).toBe(true);
+});
+
 it('engine-only dossier는 deferAnswer와 별개로 후속·답변 모델을 0회로 유지한다', async () => {
   const streamChat = vi.fn<LLMProvider['streamChat']>(() => Promise.reject(new Error('synthetic-sensitive-provider-error')));
   const result = await reviewIndexedVault(reviewOptions({ executionMode: 'engine-only',

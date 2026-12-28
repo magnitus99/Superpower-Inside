@@ -10,6 +10,7 @@ import { isIndexedLexicalRecordStatus } from '../core/lexical-index-service';
 import type { LexicalFileRecord, LexicalIndexService } from '../core/lexical-index-service';
 import { isFastTextFile } from '../core/obsidian-lexical-index-host';
 import {
+  planIndexedQueryTermsRust,
   planIndexedSearchQueriesRust,
   planNativeVaultFilteredIndicesRust,
   scopeIndexedDiscoveryRust,
@@ -18,7 +19,10 @@ import {
   type IndexedSearchPlan,
   type RustIndexedEvidenceFilters,
   type RustIndexedSearchFacet,
+  type RustLexicalFacetRequest,
   type RustLexicalSearchResponse,
+  type RustLexicalTermInventory,
+  type RustLexicalTermRequest,
 } from '../core/rust-core';
 import type { FileIndexRecord, PassageEntry } from '../core/corpus-types';
 import type { SuperpowerInsideSettings } from '../settings';
@@ -30,9 +34,12 @@ import type { QueryExpansionMap, QueryExpansionScope } from '../agent/query-expa
 
 const REVIEW_PATH_LIMIT = 96;
 const REVIEW_PATHS_PER_FACET = 8;
+const REVIEW_PATHS_PER_EXPANSION_TERM = 2;
+const EXPANSION_REVIEW_QUOTA = 24;
 const MAX_FACET_TOKENS = 64;
 const MAX_QUERY_VARIANTS = 3;
-const EXPANSION_TERM_WEIGHT = 0.6;
+const MAX_EXPANDED_VARIANT_CHARS = 240;
+const EXPANSION_PRIMARY_TERM_MIN_WEIGHT = 0.6;
 const ATOMIC_IDENTIFIER_MIN_LENGTH = 20;
 
 export interface LexicalSearchRestriction {
@@ -126,13 +133,11 @@ export async function collectLexicalSearchSource(
     };
   }
 
+  const expansionScope = buildQueryExpansionScope(options.question, scopedPaths, records);
   let expansion: QueryExpansionMap | null = null;
   if (options.expandQuery) {
     try {
-      expansion = await options.expandQuery(
-        plan.facets,
-        buildQueryExpansionScope(options.question, scopedPaths, records),
-      );
+      expansion = await options.expandQuery(plan.facets, expansionScope);
     } catch (error) {
       if (options.signal?.aborted) throw error;
       expansion = null;
@@ -140,7 +145,7 @@ export async function collectLexicalSearchSource(
   }
   options.signal?.throwIfAborted();
 
-  const request = buildLexicalRequest(plan, expansion, scopedPaths);
+  const request = buildLexicalRequest(plan, expansion, expansionScope, scopedPaths);
   const response = request ? await service.search(request) : null;
   const searchFailed = response === null;
   const facetQueryIndex = new Map(plan.facets.map((facet) => [facet.id, facet.queryIndex]));
@@ -165,7 +170,13 @@ export async function collectLexicalSearchSource(
       candidates.push(candidate);
     }
   }
-  const reviewPaths = selectReviewPaths(candidates, plan);
+  const reviewPaths = selectReviewPaths(
+    candidates,
+    plan,
+    response?.inventory.terms ?? [],
+    request?.facets ?? [],
+  );
+  const expandedQueryVariants = request ? buildExpandedQueryVariants(request.facets) : [];
   const reviewPathSet = new Set(reviewPaths);
   const reviewCandidates = candidates.filter((candidate) => reviewPathSet.has(candidate.path));
   const matchInventory = response ? toMatchInventory(response) : undefined;
@@ -194,6 +205,8 @@ export async function collectLexicalSearchSource(
   return {
     corpus,
     queryVariants: options.queryVariants?.slice(0, MAX_QUERY_VARIANTS),
+    expandedQueryVariants,
+    expansionScope,
     rankFollowup: createRankFollowup(service, scopedPathSet),
     getIndexedPaths: () => Promise.resolve(scopedPaths),
     candidates: reviewCandidates,
@@ -298,25 +311,44 @@ function scopePaths(
 function buildLexicalRequest(
   plan: IndexedSearchPlan,
   expansion: QueryExpansionMap | null,
+  scope: QueryExpansionScope,
   allowedPaths: readonly string[],
 ): Parameters<LexicalIndexService['search']>[0] | null {
-  const facets = plan.facets.slice(0, 16).flatMap((facet) => {
-    const expandedTerms = [
-      ...(expansion?.[facet.id] ?? []),
-      ...(facet.kind === 'question' ? [] : (expansion?.question ?? [])),
-    ];
-    const terms = buildFacetTerms(facet, expandedTerms);
-    const phrases = extractQuotedPhrases(facet.query);
-    if (terms.length === 0 && phrases.length === 0) return [];
-    return [
-      {
-        id: facet.id,
-        weight: 1,
-        terms,
-        ...(phrases.length > 0 ? { phrases } : {}),
-      },
-    ];
+  const effectiveExpansion: Record<string, readonly string[]> = {};
+  for (const facet of plan.facets) {
+    const specific = expansion?.[facet.id] ?? [];
+    const shared = facet.kind === 'question' ? [] : (expansion?.question ?? []);
+    if (specific.length > 0 || shared.length > 0) {
+      effectiveExpansion[facet.id] = [...specific, ...shared];
+    }
+  }
+  const planned = planIndexedQueryTermsRust({
+    facets: plan.facets.slice(0, 16).map((facet) => ({
+      id: facet.id,
+      query: facet.query,
+      terms: facet.terms,
+    })),
+    ...(Object.keys(effectiveExpansion).length > 0 ? { expansion: effectiveExpansion } : {}),
+    scope: scope.documentCounts,
   });
+  if (!planned) return null;
+  const facets: RustLexicalFacetRequest[] = [];
+  for (const facet of planned.facets) {
+    const sourceFacet = plan.facets.find((item) => item.id === facet.id);
+    const phrases = extractQuotedPhrases(sourceFacet?.query ?? '');
+    const terms: RustLexicalTermRequest[] = facet.terms.map((term) => ({
+      term: term.term,
+      weight: term.weight,
+      expanded: term.expanded,
+    }));
+    if (terms.length === 0 && phrases.length === 0) continue;
+    facets.push({
+      id: facet.id,
+      weight: 1,
+      terms,
+      ...(phrases.length > 0 ? { phrases } : {}),
+    });
+  }
   if (facets.length === 0) return null;
   return {
     facets,
@@ -325,38 +357,51 @@ function buildLexicalRequest(
   };
 }
 
-function buildFacetTerms(
-  facet: RustIndexedSearchFacet,
-  expandedTerms: readonly string[],
-): { term: string; weight: number; expanded?: boolean }[] {
-  const seen = new Map<string, number>();
-  const add = (token: string, weight: number): void => {
-    if (!token) return;
-    const current = seen.get(token);
-    if (current === undefined || weight > current) seen.set(token, weight);
-  };
-  const baseTokens = filterIdentifierFragments(
-    facet.terms.length > 0
-      ? facet.terms.flatMap((term) => tokenizeRust(term) ?? [term.toLowerCase()])
-      : (tokenizeRust(facet.query) ?? []),
-  );
-  for (const token of baseTokens) {
-    if (seen.size >= MAX_FACET_TOKENS) break;
-    add(token, 1);
+/** 검증된 확장 전체 토큰만 증거 평가용 질의 변형으로 묶습니다. */
+function buildExpandedQueryVariants(facets: readonly RustLexicalFacetRequest[]): string[] {
+  const variants: string[] = [];
+  for (const facet of facets) {
+    const tokens: string[] = [];
+    let length = 0;
+    for (const term of facet.terms ?? []) {
+      if (
+        !term.expanded ||
+        (term.weight ?? 0) + 1e-9 < EXPANSION_PRIMARY_TERM_MIN_WEIGHT ||
+        term.term.length === 0
+      ) {
+        continue;
+      }
+      const nextLength = length + (tokens.length > 0 ? 1 : 0) + term.term.length;
+      if (nextLength > MAX_EXPANDED_VARIANT_CHARS) break;
+      tokens.push(term.term);
+      length = nextLength;
+    }
+    if (tokens.length === 0) continue;
+    variants.push(tokens.join(' '));
+    if (variants.length >= MAX_QUERY_VARIANTS) break;
   }
-  for (const term of expandedTerms) {
-    if (seen.size >= MAX_FACET_TOKENS) break;
-    const tokens = filterIdentifierFragments(tokenizeRust(term) ?? [term.toLowerCase()]);
-    for (const token of tokens) {
-      if (seen.size >= MAX_FACET_TOKENS) break;
-      if (!seen.has(token)) add(token, EXPANSION_TERM_WEIGHT);
+  return variants;
+}
+
+/** 후보 수집의 번역 변형과 긴 질문 분할 변형을 증거 평가 예산 안에서 합칩니다. */
+export function combineEvidenceQueryVariants(
+  expandedVariants: readonly string[] | undefined,
+  longVariants: readonly string[] | undefined,
+): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const group of [expandedVariants ?? [], longVariants ?? []]) {
+    for (const raw of group) {
+      const variant = raw.trim();
+      if (!variant) continue;
+      const key = variant.toLocaleLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push(variant);
+      if (result.length >= MAX_QUERY_VARIANTS) return result;
     }
   }
-  return [...seen.entries()].map(([term, weight]) => ({
-    term,
-    weight,
-    ...(weight < 1 ? { expanded: true } : {}),
-  }));
+  return result;
 }
 
 /**
@@ -397,9 +442,39 @@ function extractQuotedPhrases(query: string): string[] {
 function selectReviewPaths(
   candidates: readonly IndexedEvidenceCandidate[],
   plan: IndexedSearchPlan,
+  inventoryTerms: readonly RustLexicalTermInventory[] = [],
+  requestFacets: readonly RustLexicalFacetRequest[] = [],
 ): string[] {
   const selected: string[] = [];
   const seen = new Set<string>();
+  const candidatePaths = new Set(candidates.map((candidate) => candidate.path));
+  const inventoryByTerm = new Map(inventoryTerms.map((entry) => [entry.term, entry]));
+  for (const facet of requestFacets) {
+    for (const term of facet.terms ?? []) {
+      if (
+        !term.expanded ||
+        (term.weight ?? 0) + 1e-9 < EXPANSION_PRIMARY_TERM_MIN_WEIGHT
+      ) {
+        continue;
+      }
+      let added = 0;
+      for (const source of inventoryByTerm.get(term.term)?.sources ?? []) {
+        if (
+          added >= REVIEW_PATHS_PER_EXPANSION_TERM ||
+          selected.length >= EXPANSION_REVIEW_QUOTA ||
+          selected.length >= REVIEW_PATH_LIMIT
+        ) {
+          break;
+        }
+        if (seen.has(source.path) || !candidatePaths.has(source.path)) continue;
+        seen.add(source.path);
+        selected.push(source.path);
+        added += 1;
+      }
+      if (selected.length >= EXPANSION_REVIEW_QUOTA || selected.length >= REVIEW_PATH_LIMIT) break;
+    }
+    if (selected.length >= EXPANSION_REVIEW_QUOTA || selected.length >= REVIEW_PATH_LIMIT) break;
+  }
   const groups = new Map<number, IndexedEvidenceCandidate[]>();
   for (const candidate of candidates) {
     const queryIndex = candidate.queryIndex ?? 0;

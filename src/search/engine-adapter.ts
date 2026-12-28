@@ -24,6 +24,7 @@ import type { SourceMetadata } from '../core/source-access';
 import type { LiteralInventoryHandle } from '../agent/literal-inventory-contract';
 
 import type { RankFollowup } from '../agent/facet-retrieval';
+import type { QueryExpansionScope } from '../agent/query-expansion';
 
 export interface IndexedSearchSource {
   rankFollowup?: RankFollowup;
@@ -48,6 +49,10 @@ export interface IndexedSearchSource {
   scopes?: readonly string[];
   searchPlan?: IndexedSearchPlan;
   queryVariants?: readonly string[];
+  /** 번역·확장 질의를 증거 구절 평가에 전달하는 보조 변형입니다. */
+  expandedQueryVariants?: readonly string[];
+  /** 질문과 범위의 문자권별 문서 수 프로필입니다. */
+  expansionScope?: QueryExpansionScope;
   /** 색인 리비전과 현재 vault 리비전(mtime:size)을 대조하는 reader. 없으면 결과를 verified로 표시하지 않는다. */
   revisionReader?: (path: string) => Promise<string | null>;
   /** 답변 전에 채택 문서의 현재 원문을 다시 읽는 로컬 vault reader. */

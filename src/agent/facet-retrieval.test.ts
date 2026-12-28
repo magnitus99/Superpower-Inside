@@ -65,3 +65,15 @@ it('ranks complete alternative subject expressions, never instruction/context te
   expect(coversFacet('구리판 광물학은 무겁다.',f)).toBe(false);
   expect(coversFacet('density limits only',f)).toBe(false);
 });
+
+it('accepts a single fenced subject retrieval response', () => {
+  const question = 'Compare copper and quartz.';
+  const response = '```json\n' + JSON.stringify({ subjects: [
+    { anchor: 'copper', identity: 'copper', query: 'copper lattice' },
+    { anchor: 'quartz', identity: 'quartz', query: 'quartz lattice' },
+  ] }) + '\n```';
+  expect(parseFacetRetrieval(question, response)?.map((subject) => subject.terms)).toEqual([
+    ['copper'],
+    ['quartz'],
+  ]);
+});

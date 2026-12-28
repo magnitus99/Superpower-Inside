@@ -34,6 +34,7 @@ import type { SourceMetadata } from '../core/source-access';
 import type { SourceCitation, TurnUsageSnapshot } from '../chat/types';
 import type { IndexedEvidenceSourceSnapshot } from '../search/engine-adapter';
 import type { SearchCandidateState } from '../search/engine-port';
+import type { QueryExpansionScope } from './query-expansion';
 import { appLogger } from '../utils/logger';
 import { selectAnswerCitations } from './citation-selection';
 import { coversFacet, facetQueryVariants, findCurrentFacetPassages, type CurrentFacetScanCounts } from './current-facet-search';
@@ -132,7 +133,7 @@ export interface IndexedVaultSearchResult {
 
 const DEFAULT_EVIDENCE_BUDGET: Required<IndexedEvidenceBudget> = {
   maxDocuments: 64,
-  maxPassages: 24,
+  maxPassages: 32,
   maxChars: 262_144,
 };
 
@@ -780,8 +781,10 @@ export interface IndexedVaultReviewOptions {
   /** 후속 검색 직전에 현재 접근·제외 정책으로 허용 경로를 다시 읽습니다. */
   rankFollowup?: RankFollowup;
   getFollowupPaths?: () => Promise<readonly string[]>;
-  /** 색인 전체 일치 집계입니다. 없으면 집계 수치 없이 근거만으로 답합니다. */
+  /** 저장된 색인 전체 일치 집계입니다. 없으면 집계 수치 없이 근거만으로 답합니다. */
   matchInventory?: readonly IndexedMatchCount[];
+  /** 질문과 검토 범위의 문자권별 문서 수 프로필입니다. */
+  expansionScope?: QueryExpansionScope;
   exhaustiveReview?: boolean;
   filters?: RustIndexedEvidenceFilters;
   searchPlan?: IndexedSearchPlan;
