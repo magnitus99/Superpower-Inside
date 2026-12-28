@@ -56,8 +56,20 @@ describe('제품 runtime 경계와 비노출', () => {
     expect(report.semantic).toBe('unverified-offline-lexical-only');
     expect(report.ledger).toMatchObject({ provider: 0, embedding: 0, network: 0 });
     expect(report.ledger.releases).toBeGreaterThan(0);
-    expect(Object.keys(report.suites).sort()).toEqual(['answer', 'enumeration', 'expansion', 'fuzz', 'latency', 'lifecycle']);
+    expect(Object.keys(report.suites).sort()).toEqual(['answer', 'comparison', 'enumeration', 'expansion', 'fuzz', 'latency', 'lifecycle']);
     for (const suite of Object.values(report.suites)) expect(suite.passed).toBe(true);
+    expect(report.suites.comparison).toMatchObject({
+      passed: true,
+      translatedHitAdoptionRate: 1,
+      facetSupportRate: 1,
+      followupSuccessRate: 1,
+    });
+    expect(report.suites.comparison.results[0]).toMatchObject({
+      scenario: 'nfd-korean-comparison',
+      passed: true,
+      answered: true,
+      followupSearched: true,
+    });
     expect(report.suites.latency).toMatchObject({ boundary: 'search-request-to-dossier', budgetMs: 1000, passed: true });
     expect(publicReport(report)).toEqual(report);
   });

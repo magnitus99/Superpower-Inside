@@ -13,6 +13,7 @@ import { publicReport } from './quality-report.mjs';
 import { runFuzzQuality } from './quality-fuzz.mjs';
 import { runLifecycleQuality } from './quality-lifecycle.mjs';
 import { runExpansionQuality } from './quality-expansion.mjs';
+import { runComparisonQuality } from './quality-comparison.mjs';
 import { runAnswerQuality } from './quality-answer.mjs';
 import { runEnumerationQuality } from './quality-enumeration.mjs';
 import { runSyntheticLatency } from './dossier-latency.mjs';
@@ -111,12 +112,13 @@ export async function runSyntheticQuality(options = {}) {
     const fuzz = await runFuzzQuality(runtime, ledger, options.fuzz ?? {});
     const lifecycle = await runLifecycleQuality(runtime, ledger);
     const expansion = await runExpansionQuality(runtime, ledger);
+    const comparison = await runComparisonQuality(runtime, ledger);
     const answer = await runAnswerQuality(runtime, ledger);
     const enumeration = await runEnumerationQuality(runtime, ledger);
     const latency = await runSyntheticLatency(runtime, ledger, options.latency ?? {});
     assertNoAttempts(ledger);
     const categories = categorySummary(rows);
-    const suites = { fuzz, lifecycle, expansion, answer, enumeration, latency };
+    const suites = { fuzz, lifecycle, expansion, comparison, answer, enumeration, latency };
     const gate = mandatoryGate(rows, qualityFixture.categories) &&
       Object.values(suites).every((suite) => suite.passed === true);
     return {
