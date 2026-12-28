@@ -417,9 +417,10 @@ button.superpower-inside-disclosure-button.is-danger:hover,
   display: none;
 }
 
+/* 작업 열은 밴드 폭의 절반 이하로 제한해 다수 제어·사유가 본문을 0폭으로 밀지 않게 합니다. */
 .superpower-inside-status-band {
   display: grid;
-  grid-template-columns: var(--superpower-inside-tone-mark) minmax(0, 1fr) auto;
+  grid-template-columns: var(--superpower-inside-tone-mark) minmax(0, 1fr) fit-content(50%);
   align-items: start;
   gap: 4px 12px;
   min-width: 0;

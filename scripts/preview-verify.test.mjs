@@ -78,8 +78,60 @@ describe('헤드리스 Chrome 검수', () => {
         'settings-index-paused-dark-narrow-en',
         'settings-index-unreadable-light',
         'settings-index-unreadable-modal-dark-en',
+        'settings-index-indexing-unreadable-light',
+        'settings-index-indexing-unreadable-serving-en',
+        'settings-index-indexing-unreadable-dark-narrow-en',
+        'settings-index-indexing-unreadable-serving-light-narrow',
+        'settings-index-indexing-unreadable-light-420',
+        'settings-index-indexing-unreadable-serving-dark-520',
+        'settings-index-indexing-unreadable-serving-zoom-en',
       ]),
     );
+    const indexingUnreadable = PREVIEW_CASES.filter((scenario) =>
+      scenario.query.includes('settingsIndex=indexing-unreadable'),
+    );
+    const wideIndexingUnreadable = indexingUnreadable.filter(
+      (scenario) => scenario.width > 520,
+    );
+    expect(wideIndexingUnreadable.some((scenario) => scenario.width >= 800)).toBe(true);
+    expect(
+      wideIndexingUnreadable.some((scenario) => scenario.width > 520 && scenario.width <= 640),
+    ).toBe(true);
+    expect(wideIndexingUnreadable.some((scenario) => scenario.query.includes('lang=en'))).toBe(
+      true,
+    );
+    expect(
+      wideIndexingUnreadable.some((scenario) =>
+        scenario.query.includes('settingsIndex=indexing-unreadable-serving'),
+      ),
+    ).toBe(true);
+    expect(wideIndexingUnreadable.some((scenario) => scenario.query.includes('theme=light'))).toBe(
+      true,
+    );
+    const narrowIndexingUnreadable = indexingUnreadable.filter(
+      (scenario) => scenario.width <= 520,
+    );
+    expect(narrowIndexingUnreadable.map((scenario) => scenario.width).sort((a, b) => a - b)).toEqual(
+      expect.arrayContaining([320, 360, 420, 520]),
+    );
+    expect(narrowIndexingUnreadable.some((scenario) => scenario.query.includes('lang=en'))).toBe(
+      true,
+    );
+    expect(narrowIndexingUnreadable.some((scenario) => !scenario.query.includes('lang=en'))).toBe(
+      true,
+    );
+    expect(narrowIndexingUnreadable.some((scenario) => scenario.query.includes('theme=dark'))).toBe(
+      true,
+    );
+    expect(narrowIndexingUnreadable.some((scenario) => scenario.query.includes('theme=light'))).toBe(
+      true,
+    );
+    expect(
+      narrowIndexingUnreadable.some((scenario) =>
+        scenario.query.includes('settingsIndex=indexing-unreadable-serving'),
+      ),
+    ).toBe(true);
+    expect(indexingUnreadable.some((scenario) => scenario.query.includes('zoom=2'))).toBe(true);
     expect(names).toEqual(
       expect.arrayContaining([
         'search-light-narrow',

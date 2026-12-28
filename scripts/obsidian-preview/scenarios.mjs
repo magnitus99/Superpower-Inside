@@ -369,6 +369,54 @@ export const PREVIEW_CASES = [
     height: 1100,
   },
   {
+    name: 'settings-index-indexing-unreadable-light',
+    query: 'check&state=empty&settingsIndex=indexing-unreadable&theme=light&width=800',
+    width: 800,
+    height: 1100,
+  },
+  {
+    name: 'settings-index-indexing-unreadable-serving-en',
+    query:
+      'check&state=empty&settingsIndex=indexing-unreadable-serving&lang=en&theme=dark&width=640',
+    width: 640,
+    height: 1150,
+  },
+  {
+    name: 'settings-index-indexing-unreadable-dark-narrow-en',
+    query:
+      'check&state=empty&settingsIndex=indexing-unreadable&lang=en&theme=dark&width=320',
+    width: 320,
+    height: 1200,
+  },
+  {
+    name: 'settings-index-indexing-unreadable-serving-light-narrow',
+    query:
+      'check&state=empty&settingsIndex=indexing-unreadable-serving&theme=light&width=360',
+    width: 360,
+    height: 1200,
+  },
+  {
+    name: 'settings-index-indexing-unreadable-light-420',
+    query:
+      'check&state=empty&settingsIndex=indexing-unreadable&theme=light&width=420',
+    width: 420,
+    height: 1200,
+  },
+  {
+    name: 'settings-index-indexing-unreadable-serving-dark-520',
+    query:
+      'check&state=empty&settingsIndex=indexing-unreadable-serving&lang=en&theme=dark&width=520',
+    width: 520,
+    height: 1200,
+  },
+  {
+    name: 'settings-index-indexing-unreadable-serving-zoom-en',
+    query:
+      'check&state=empty&settingsIndex=indexing-unreadable-serving&zoom=2&lang=en&theme=light&width=800',
+    width: 800,
+    height: 1600,
+  },
+  {
     name: 'settings-index-paused-light',
     query: 'check&state=empty&settingsIndex=paused&theme=light&width=420',
     width: 420,

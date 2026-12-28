@@ -24,6 +24,7 @@ import {
 import {
   auditContrast,
   checkSettingsScreen,
+  checkStatusBandLayout,
   describeContrastFailures,
   mountSettingsTab,
   prepareSettingsPlugin,
@@ -637,6 +638,23 @@ async function start() {
         totalCandidates: 4000,
         failedDocuments: 0,
       },
+      'indexing-unreadable': {
+        state: 'building',
+        readiness: 'ready',
+        indexedDocuments: 13789,
+        totalCandidates: 13810,
+        failedDocuments: 1,
+        unreadableDocuments: 3,
+      },
+      'indexing-unreadable-serving': {
+        state: 'ready',
+        readiness: 'ready',
+        indexedDocuments: 13789,
+        totalCandidates: 13810,
+        failedDocuments: 0,
+        unreadableDocuments: 3,
+        deferredDocuments: 18,
+      },
       missing: {
         state: 'idle',
         readiness: 'preparing',
@@ -1042,6 +1060,7 @@ async function start() {
       };
       const state = readBand();
       check(state.band !== null, '상태 밴드 DOM');
+      checkStatusBandLayout({ root, band: state.band, check });
       const expected = expectedBand();
       check(state.headline === expected.headline, '준비 상태 라벨');
       check(state.meta === expected.meta, '문서 수 포맷');
@@ -1121,6 +1140,11 @@ async function start() {
             pauseButton.getAttribute('aria-label') === pauseLabel,
           '일시정지·재개 버튼 label·icon',
         );
+        if (!pauseButton.disabled) {
+          pauseButton.focus();
+          check(document.activeElement === pauseButton, '일시정지 버튼 키보드 focus');
+          pauseButton.blur();
+        }
       } else {
         check(
           pauseButton.disabled === true && pauseButton.title === '',
@@ -1177,6 +1201,33 @@ async function start() {
           (reasonEl?.hidden ?? true) === !expectedReason,
         '재색인 비활성 사유 표시',
       );
+      if (pauseVisible && (status.unreadableDocuments ?? 0) > 0) {
+        const bandEl = readBand().band;
+        const visibleActionButtons = [
+          ...(bandEl?.querySelectorAll(
+            '.superpower-inside-status-band-action > button',
+          ) ?? []),
+        ].filter((button) => !button.hidden && button.getClientRects().length > 0);
+        check(
+          visibleActionButtons.length === 3 &&
+            visibleActionButtons.includes(updateButton) &&
+            visibleActionButtons.includes(reindexButton) &&
+            visibleActionButtons.includes(pauseButton),
+          '상태 밴드 행동 버튼 3개 표시',
+        );
+        const reasonRect = reasonEl?.getBoundingClientRect();
+        const bandRect = bandEl?.getBoundingClientRect();
+        check(
+          Boolean(bandEl) &&
+            Boolean(reasonRect && bandRect) &&
+            reasonRect.width > 0 &&
+            reasonRect.height > 0 &&
+            reasonRect.left >= bandRect.left - 1 &&
+            reasonRect.right <= bandRect.right + 1 &&
+            (reasonEl?.scrollWidth ?? 0) <= (reasonEl?.clientWidth ?? 0) + 1,
+          '상태 밴드 사유 표시·범위·잘림 없음',
+        );
+      }
       const checkActionInFlight = (name) => {
         const inFlightReason = t('searchAutoUpdateAlreadyRunning');
         check(
@@ -1401,6 +1452,19 @@ async function start() {
           unreadableButton.getAttribute('aria-describedby') === unreadableSummary?.id &&
             unreadableButton.getAttribute('aria-label') === t('unreadableFilesView'),
           '읽을 수 없는 파일 요약·버튼 연결',
+        );
+        const unreadableButtonRect = unreadableButton.getBoundingClientRect();
+        const unreadableBandRect = body
+          .querySelector('.superpower-inside-status-band')
+          ?.getBoundingClientRect();
+        check(
+          unreadableButtonRect.width >= 24 &&
+            unreadableButtonRect.height >= 24 &&
+            Boolean(unreadableBandRect) &&
+            unreadableButtonRect.left >= unreadableBandRect.left - 1 &&
+            unreadableButtonRect.right <= unreadableBandRect.right + 1 &&
+            unreadableButton.scrollWidth <= unreadableButton.clientWidth + 1,
+          '파일 보기 버튼 범위·잘림 없음',
         );
         unreadableButton.focus();
         check(document.activeElement === unreadableButton, '파일 보기 버튼 키보드 focus');

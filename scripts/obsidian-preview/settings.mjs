@@ -873,6 +873,11 @@ export async function checkSettingsScreen({ root, tabName, params }) {
     }
   }
 
+  if (tabName !== 'rag') {
+    const activeBand = activePanel?.querySelector('.superpower-inside-status-band');
+    if (activeBand) checkStatusBandLayout({ root, band: activeBand, check });
+  }
+
   const failures = auditContrast(root);
   check(
     failures.length === 0,
@@ -928,6 +933,203 @@ export async function checkSettingsScreen({ root, tabName, params }) {
   }
 
   return checks;
+}
+
+function layoutRect(element) {
+  if (!element || element.hidden) return null;
+  if (element.getClientRects().length === 0) return null;
+  const style = getComputedStyle(element);
+  if (style.display === 'none' || style.visibility === 'hidden') return null;
+  const rect = element.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  return rect;
+}
+
+function layoutRectText(rect) {
+  if (!rect) return 'none';
+  return `${Math.round(rect.width)}x${Math.round(rect.height)}@${Math.round(rect.left)},${Math.round(rect.top)}`;
+}
+
+function layoutRectsOverlap(first, second, tolerance = 1) {
+  const overlapX = Math.min(first.right, second.right) - Math.max(first.left, second.left);
+  const overlapY = Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top);
+  return overlapX > tolerance && overlapY > tolerance;
+}
+
+function layoutLineHeight(element) {
+  const style = getComputedStyle(element);
+  const lineHeight = Number.parseFloat(style.lineHeight);
+  if (Number.isFinite(lineHeight) && lineHeight > 0) return lineHeight;
+  const fontSize = Number.parseFloat(style.fontSize);
+  return (Number.isFinite(fontSize) && fontSize > 0 ? fontSize : 12) * 1.4;
+}
+
+function layoutLineCount(element, scale = 1) {
+  const rect = element.getBoundingClientRect();
+  const height = rect.height / scale;
+  if (height <= 0) return 0;
+  return Math.ceil((height - 1) / layoutLineHeight(element));
+}
+
+function layoutControlLabel(element) {
+  return (element.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40) || element.tagName;
+}
+
+/** 상태 밴드가 실제 계산된 폭·줄바꿈·겹침·잘림 계약을 지키는지 측정합니다. */
+export function checkStatusBandLayout({ root, band, check }) {
+  const bandRect = band.getBoundingClientRect();
+  const rootRect = root.getBoundingClientRect();
+  // CSS zoom은 getBoundingClientRect만 확대하므로 컨테이너 쿼리 기준인
+  // 레이아웃 폭(clientWidth)과 시각 좌표를 구분해 측정합니다.
+  const rootLayoutWidth = root.clientWidth;
+  const scale =
+    rootLayoutWidth > 0 && rootRect.width > 0
+      ? Math.max(0.01, rootRect.width / rootLayoutWidth)
+      : 1;
+  const bandLayoutWidth = bandRect.width / scale;
+  const body = band.querySelector('.superpower-inside-status-band-body');
+  const bodyRect = layoutRect(body);
+  const action = band.querySelector('.superpower-inside-status-band-action');
+  const actionRect = layoutRect(action);
+  const describe = () =>
+    `band=${layoutRectText(bandRect)} body=${layoutRectText(bodyRect)} action=${layoutRectText(actionRect)}`;
+
+  check(
+    bandRect.width > 0 && bandRect.height > 0,
+    `상태 밴드 렌더 영역 (${describe()})`,
+  );
+  check(Boolean(bodyRect), `상태 밴드 본문 렌더 (${describe()})`);
+  const bodyLayoutWidth = bodyRect.width / scale;
+  const wide = rootLayoutWidth > 520;
+  const minimumBodyWidth = wide
+    ? Math.max(220, bandLayoutWidth * 0.25)
+    : Math.min(200, Math.max(0, bandLayoutWidth - 60));
+  check(
+    bodyLayoutWidth >= minimumBodyWidth,
+    `상태 밴드 본문 폭 ${Math.round(bodyLayoutWidth)}px >= ${Math.round(minimumBodyWidth)}px (${describe()})`,
+  );
+  check(
+    bodyRect.left >= bandRect.left - 1 && bodyRect.right <= bandRect.right + 1,
+    `상태 밴드 본문 범위 (${describe()})`,
+  );
+
+  const headline = band.querySelector('.superpower-inside-status-band-headline');
+  const meta = band.querySelector('.superpower-inside-status-band-meta');
+  const detail = band.querySelector('.superpower-inside-status-band-detail');
+  const unreadable = band.querySelector('.superpower-inside-status-band-unreadable');
+  const unreadableSummary = band.querySelector(
+    '.superpower-inside-status-band-unreadable-summary',
+  );
+  if (wide) {
+    const lineLimits = [
+      [headline, 2, '헤드라인'],
+      [meta, 2, '메타'],
+      [detail, 4, '상세'],
+      [unreadableSummary, 3, '요약'],
+    ];
+    for (const [element, limit, label] of lineLimits) {
+      if (!layoutRect(element)) continue;
+      const lines = layoutLineCount(element, scale);
+      check(lines <= limit, `상태 밴드 ${label} ${lines}줄 <= ${limit}줄 (${describe()})`);
+    }
+  }
+
+  if (actionRect) {
+    check(
+      !layoutRectsOverlap(bodyRect, actionRect),
+      `상태 밴드 본문·작업 열 겹침 (${describe()})`,
+    );
+    check(
+      actionRect.left >= bandRect.left - 1 && actionRect.right <= bandRect.right + 1,
+      `상태 밴드 작업 열 범위 (${describe()})`,
+    );
+    const controls = [...action.children].filter((child) => layoutRect(child));
+    controls.forEach((control, index) => {
+      const rect = layoutRect(control);
+      const label = layoutControlLabel(control);
+      check(
+        !layoutRectsOverlap(bodyRect, rect),
+        `상태 밴드 본문·제어 겹침 "${label}" (${describe()})`,
+      );
+      check(
+        rect.left >= bandRect.left - 1 &&
+          rect.right <= bandRect.right + 1 &&
+          rect.top >= bandRect.top - 1 &&
+          rect.bottom <= bandRect.bottom + 1,
+        `상태 밴드 제어 범위 "${label}" ${layoutRectText(rect)} (${describe()})`,
+      );
+      check(
+        control.scrollWidth <= control.clientWidth + 1,
+        `상태 밴드 제어 가로 넘침 "${label}" (${describe()})`,
+      );
+      if (control.tagName === 'BUTTON') {
+        check(
+          rect.width / scale >= 24 && rect.height / scale >= 24,
+          `상태 밴드 버튼 최소 크기 "${label}" ${layoutRectText(rect)} (${describe()})`,
+        );
+      }
+      for (const next of controls.slice(index + 1)) {
+        check(
+          !layoutRectsOverlap(rect, layoutRect(next)),
+          `상태 밴드 제어 겹침 "${label}"·"${layoutControlLabel(next)}" (${describe()})`,
+        );
+      }
+    });
+  }
+
+  const extra = band.querySelector('.superpower-inside-status-band-extra');
+  const extraRect = layoutRect(extra);
+  if (extraRect) {
+    check(
+      extraRect.left >= bandRect.left - 1 && extraRect.right <= bandRect.right + 1,
+      `상태 밴드 부가 영역 범위 (${describe()})`,
+    );
+    check(
+      extra.scrollWidth <= extra.clientWidth + 1,
+      `상태 밴드 부가 영역 가로 넘침 (${describe()})`,
+    );
+  }
+  const unreadableRect = layoutRect(unreadable);
+  if (unreadableRect) {
+    check(
+      unreadableRect.left >= bandRect.left - 1 &&
+        unreadableRect.right <= bandRect.right + 1 &&
+        unreadableRect.bottom <= bandRect.bottom + 1,
+      `상태 밴드 요약 영역 범위 (${describe()})`,
+    );
+    check(
+      unreadable.scrollWidth <= unreadable.clientWidth + 1,
+      `상태 밴드 요약 영역 가로 넘침 (${describe()})`,
+    );
+    const summaryRect = layoutRect(unreadableSummary);
+    const unreadableButton = unreadable.querySelector(
+      '.superpower-inside-status-band-unreadable-button',
+    );
+    const unreadableButtonRect = layoutRect(unreadableButton);
+    if (summaryRect && unreadableButtonRect) {
+      check(
+        !layoutRectsOverlap(summaryRect, unreadableButtonRect),
+        `상태 밴드 요약·보기 버튼 겹침 (${describe()})`,
+      );
+    }
+    if (unreadableButtonRect) {
+      check(
+        unreadableButtonRect.width / scale >= 24 &&
+          unreadableButtonRect.height / scale >= 24 &&
+          unreadableButton.scrollWidth <= unreadableButton.clientWidth + 1,
+        `상태 밴드 보기 버튼 범위·잘림 없음 ${layoutRectText(unreadableButtonRect)} (${describe()})`,
+      );
+    }
+  }
+
+  check(
+    band.scrollWidth <= band.clientWidth + 1,
+    `상태 밴드 가로 넘침 없음 ${band.scrollWidth}/${band.clientWidth} (${describe()})`,
+  );
+  check(
+    root.scrollWidth <= root.clientWidth + 1,
+    `상태 밴드 설정 가로 넘침 없음 ${root.scrollWidth}/${root.clientWidth}`,
+  );
 }
 
 export function describeContrastFailures(failures) {
