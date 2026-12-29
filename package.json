@@ -1,7 +1,7 @@
 {
   "name": "superpower-inside",
   "version": "3.4.0",
-  "description": "Find answers in your notes, compare sources, and draft with AI.",
+  "description": "Ask your vault a question. Get cited answers, compare documents, and draft with AI.",
   "packageManager": "npm@12.2.3",
   "main": ".local/plugin/main.js",
   "scripts": {

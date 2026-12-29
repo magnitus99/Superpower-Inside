@@ -3,7 +3,7 @@
   "name": "Superpower Inside",
   "version": "3.4.0",
   "minAppVersion": "1.11.4",
-  "description": "Find answers in your notes, compare sources, and draft with AI.",
+  "description": "Ask your vault a question. Get cited answers, compare documents, and draft with AI.",
   "author": "Superpower Inside Team",
   "isDesktopOnly": true
 }
