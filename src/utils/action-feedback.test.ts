@@ -11,6 +11,7 @@ vi.mock('obsidian', () => ({
 }));
 
 import { runActionWithFeedback } from './action-feedback';
+import { t } from '../i18n';
 import type { RefreshDomain } from './refresh-bus';
 
 function createButton(text = '실행') {
@@ -93,10 +94,29 @@ describe('runActionWithFeedback', () => {
       },
     });
 
-    expect(result).toEqual({ status: 'error', detail: '네트워크 실패' });
-    expect(noticeMessages).toEqual(['실패했습니다: 네트워크 실패']);
+    const fallback = t('userFacingErrorOperationFailed');
+    expect(result).toEqual({ status: 'error', detail: fallback });
+    expect(noticeMessages).toEqual([t('actionFailedWithMessage', { message: fallback })]);
     expect(button.disabled).toBe(false);
     expect(button.textContent).toBe('실행');
+  });
+  it('파일 사용 중 오류는 다시 시도 안내로 바꿔 표시한다', async () => {
+    const button = createButton();
+
+    const result = await runActionWithFeedback({
+      button,
+      action: () => {
+        const error = new Error(
+          "EBUSY: resource busy or locked, rename 'C:\\Users\\Synthetic\\note.md'",
+        );
+        throw Object.assign(error, { code: 'EBUSY' });
+      },
+    });
+
+    const busy = t('userFacingErrorBusy');
+    expect(result).toEqual({ status: 'error', detail: busy });
+    expect(noticeMessages).toEqual([t('actionFailedWithMessage', { message: busy })]);
+    expect(noticeMessages.join('\n')).not.toContain('Synthetic');
   });
   it('실패 결과도 연결된 화면에 error 상태를 전파한다', async () => {
     const button = createButton();
@@ -114,8 +134,9 @@ describe('runActionWithFeedback', () => {
       },
     });
 
-    expect(result).toEqual({ status: 'error', detail: '동기화 실패' });
-    expect(emitted).toEqual([{ domain: 'rag', status: 'error', detail: '동기화 실패' }]);
+    const fallback = t('userFacingErrorOperationFailed');
+    expect(result).toEqual({ status: 'error', detail: fallback });
+    expect(emitted).toEqual([{ domain: 'rag', status: 'error', detail: fallback }]);
   });
 
   it('원래 disabled였던 버튼은 완료 후 disabled 상태를 유지한다', async () => {

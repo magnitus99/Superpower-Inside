@@ -303,8 +303,9 @@ describe('읽을 수 없는 파일 모달', () => {
     const error = root.querySelector('.superpower-inside-unreadable-error');
     expect(error?.hidden).toBe(false);
     expect(error?.textContent).toBe(
-      t('unreadableReportFailed', { message: 'synthetic write failure' }),
+      t('unreadableReportFailed', { message: t('userFacingErrorOperationFailed') }),
     );
+    expect(error?.textContent).not.toContain('synthetic write failure');
     expect(modal.closed).toBe(false);
     expect(reportButton.disabled).toBe(false);
     expect(
@@ -323,8 +324,9 @@ describe('읽을 수 없는 파일 모달', () => {
     const error = root.querySelector('.superpower-inside-unreadable-error');
     expect(error?.hidden).toBe(false);
     expect(error?.textContent).toBe(
-      t('unreadableReportOpenFailed', { message: 'synthetic open failure' }),
+      t('unreadableReportOpenFailed', { message: t('userFacingErrorOperationFailed') }),
     );
+    expect(error?.textContent).not.toContain('synthetic open failure');
     expect(modal.closed).toBe(false);
   });
 

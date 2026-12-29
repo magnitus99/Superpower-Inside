@@ -3,6 +3,7 @@ import { SearchView } from '../../src/search/view';
 import { DEFAULT_SETTINGS, SuperpowerInsideSettingTab } from '../../src/settings';
 import { RefreshBus } from '../../src/utils/refresh-bus';
 import { setLanguage, t, formatNumber } from '../../src/i18n';
+import { formatUserFacingDetail } from '../../src/utils/user-facing-error';
 import {
   installHost,
   reportFailure,
@@ -582,6 +583,9 @@ async function start() {
     if (params.has('openBoundary')) {
       document.querySelector('.superpower-inside-chat-data-boundary-title')?.click();
     }
+    if (params.has('openDiscovery')) {
+      document.querySelector('.superpower-inside-chat-discovery-toggle')?.click();
+    }
     if (params.has('collapse')) {
       document.querySelector('.superpower-inside-chat-response-collapse')?.click();
     }
@@ -975,7 +979,10 @@ async function start() {
           return {
             headline: t('chatReadinessSearchNotReady'),
             detail: current
-              ? formatSearchFailureSummary(current.lastErrorStage, current.lastError)
+              ? formatSearchFailureSummary(
+                  current.lastErrorStage,
+                  current.lastError ? formatUserFacingDetail(current.lastError) : null,
+                )
               : t('chatReadinessSearchNotReadyDetail'),
             tone: 'danger',
             meta,
@@ -1320,9 +1327,7 @@ async function start() {
           check(
             document
               .querySelector('.notice-container')
-              ?.textContent.includes(
-                lang === 'en' ? 'synthetic reindex failure' : '합성 재색인 실패',
-              ) ?? false,
+              ?.textContent.includes(t('userFacingErrorOperationFailed')) ?? false,
             '재색인 실패 안내',
           );
         } else {
@@ -1364,9 +1369,7 @@ async function start() {
           check(
             document
               .querySelector('.notice-container')
-              ?.textContent.includes(
-                lang === 'en' ? 'synthetic index update failure' : '합성 색인 업데이트 실패',
-              ) ?? false,
+              ?.textContent.includes(t('userFacingErrorOperationFailed')) ?? false,
             '업데이트 실패 안내',
           );
         } else {
@@ -2232,11 +2235,37 @@ async function start() {
             '컨텍스트 예산 문구 언어',
           );
           const discoveryToggle = response.querySelector('.superpower-inside-chat-discovery-toggle');
+          const discoveryExpanded = params.has('openDiscovery');
+          const discoveryPanel = document.getElementById(
+            discoveryToggle?.getAttribute('aria-controls') ?? '',
+          );
+          const discoveryGroups = response.querySelectorAll(
+            '.superpower-inside-chat-discovery-group',
+          );
+          const discoveryOpenButtons = response.querySelectorAll(
+            '.superpower-inside-chat-discovery-open',
+          );
           check(
             Boolean(discoveryToggle) &&
               discoveryToggle.classList.contains('superpower-inside-disclosure-button') &&
-              discoveryToggle.getAttribute('aria-expanded') === 'false',
-            '검색 일치 disclosure 기본 접힘',
+              discoveryToggle.getAttribute('aria-expanded') === String(discoveryExpanded) &&
+              Boolean(discoveryPanel) &&
+              discoveryPanel.classList.contains('superpower-inside-chat-citations-content') &&
+              discoveryPanel.classList.contains('is-collapsed') === !discoveryExpanded,
+            discoveryExpanded
+              ? '검색 일치 disclosure 펼침'
+              : '검색 일치 disclosure 기본 접힘',
+          );
+          check(
+            discoveryExpanded
+              ? discoveryGroups.length === 1 &&
+                  discoveryGroups[0].querySelector('.superpower-inside-chat-discovery-summary')
+                    ?.textContent.includes('3') === true &&
+                  discoveryGroups[0].querySelector('.superpower-inside-chat-discovery-path-count')
+                    ?.textContent.includes('/ 3') === true &&
+                  discoveryOpenButtons.length === 1
+              : discoveryGroups.length === 0 && discoveryOpenButtons.length === 0,
+            discoveryExpanded ? '검색 일치 펼침 목록' : '검색 일치 접힘 지연 렌더',
           );
         }
         if (params.has('tools')) {

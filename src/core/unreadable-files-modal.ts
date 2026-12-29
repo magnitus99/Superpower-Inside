@@ -1,6 +1,7 @@
 import { Modal, Notice, type App, type TFile } from 'obsidian';
 import { t } from '../i18n';
 import { setIconButtonLabel } from '../utils/icon-button';
+import { formatUserFacingError } from '../utils/user-facing-error';
 import { createButton } from '../utils/ui-primitives';
 import type { LexicalUnreadableDocument } from './lexical-index-service';
 import {
@@ -125,8 +126,7 @@ export class UnreadableFilesModal extends Modal {
       error.setText('');
       generatedFile = null;
     };
-    const errorMessage = (cause: unknown): string =>
-      cause instanceof Error ? cause.message : String(cause);
+    const errorMessage = (cause: unknown): string => formatUserFacingError(cause);
     const showError = (
       key: 'unreadableReportFailed' | 'unreadableReportOpenFailed',
       cause: unknown,

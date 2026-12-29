@@ -154,6 +154,16 @@ class TestHTMLDetailsElement extends TestHTMLElement {
   }
 }
 
+function findAllByClass(root: TestHTMLElement, className: string): TestHTMLElement[] {
+  const found: TestHTMLElement[] = [];
+  const visit = (element: TestHTMLElement): void => {
+    if (element.className.split(/\s+/).includes(className)) found.push(element);
+    for (const child of element.children) visit(child);
+  };
+  visit(root);
+  return found;
+}
+
 const originalHTMLElement = globalThis.HTMLElement;
 const originalHTMLDetailsElement = globalThis.HTMLDetailsElement;
 
@@ -204,7 +214,19 @@ describe('SourcePanel view model contract', () => {
       panel.renderMatchInventorySection(container as unknown as HTMLElement, inventory);
     render();
     const toggle = container.querySelector('.superpower-inside-chat-discovery-toggle')!;
+    const contentId = toggle.getAttribute('aria-controls');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(contentId).toBeTruthy();
+    expect(container.querySelector(`#${contentId}`)?.className.split(/\s+/)).toContain(
+      'is-collapsed',
+    );
+    expect(findAllByClass(container, 'superpower-inside-chat-discovery-group')).toHaveLength(0);
+    expect(container.querySelector('.superpower-inside-chat-discovery-open')).toBeNull();
+    expect(container.querySelector('.superpower-inside-chat-discovery-limit')).toBeNull();
+    expect(container.querySelector('.superpower-inside-chat-citation-status')).toBeNull();
+
+    toggle.click();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(
       container.querySelector('.superpower-inside-chat-discovery-limit')?.textContent,
     ).toContain('원문 검증');
@@ -220,16 +242,44 @@ describe('SourcePanel view model contract', () => {
     expect(container.querySelector('.superpower-inside-chat-discovery-term')?.textContent).toBe(
       '<합성 검색어>',
     );
-    expect(container.querySelector('.superpower-inside-chat-citation-status')).toBeNull();
-    toggle.click();
-    render();
-    expect(
-      container
-        .querySelector('.superpower-inside-chat-discovery-toggle')
-        ?.getAttribute('aria-expanded'),
-    ).toBe('true');
+    expect(findAllByClass(container, 'superpower-inside-chat-discovery-group')).toHaveLength(1);
     container.querySelector('.superpower-inside-chat-discovery-open')?.click();
     expect(openDiscoveredPath).toHaveBeenCalledWith('synthetic/未確認.md');
+
+    const updated = [
+      {
+        query: '<합성 검색어>',
+        totalDocuments: 9,
+        totalChunks: 17,
+        totalOccurrences: 25,
+        documents: [{ sourcePath: 'synthetic/更新.md', occurrences: 6 }],
+      },
+    ];
+    panel.renderMatchInventorySection(container as unknown as HTMLElement, updated);
+    const rerenderedToggle = container.querySelector('.superpower-inside-chat-discovery-toggle')!;
+    expect(rerenderedToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(rerenderedToggle.getAttribute('aria-controls')).toBe(contentId);
+    expect(findAllByClass(container, 'superpower-inside-chat-discovery-group')).toHaveLength(1);
+    expect(
+      container.querySelector('.superpower-inside-chat-discovery-summary')?.textContent,
+    ).toContain('색인 내 일치 25회');
+    expect(
+      container.querySelector('.superpower-inside-chat-discovery-path-count')?.textContent,
+    ).toContain('1 / 9');
+    container.querySelector('.superpower-inside-chat-discovery-open')?.click();
+    expect(openDiscoveredPath).toHaveBeenLastCalledWith('synthetic/更新.md');
+
+    rerenderedToggle.click();
+    expect(rerenderedToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(findAllByClass(container, 'superpower-inside-chat-discovery-group')).toHaveLength(0);
+    expect(container.querySelector('.superpower-inside-chat-discovery-open')).toBeNull();
+    panel.renderMatchInventorySection(container as unknown as HTMLElement, inventory);
+    const closedToggle = container.querySelector('.superpower-inside-chat-discovery-toggle')!;
+    expect(closedToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(closedToggle.getAttribute('aria-controls')).toBe(contentId);
+    expect(findAllByClass(container, 'superpower-inside-chat-discovery-group')).toHaveLength(0);
+    expect(container.querySelector('.superpower-inside-chat-discovery-open')).toBeNull();
+
     panel.renderMatchInventorySection(container as unknown as HTMLElement, undefined);
     expect(container.children).toHaveLength(0);
     setLanguage('en');
@@ -254,6 +304,8 @@ describe('SourcePanel view model contract', () => {
         documents: [],
       },
     ]);
+    expect(container.querySelector('.superpower-inside-chat-discovery-group')).toBeNull();
+    container.querySelector('.superpower-inside-chat-discovery-toggle')?.click();
     expect(
       container.querySelector('.superpower-inside-chat-discovery-summary')?.textContent,
     ).toContain('0');

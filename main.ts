@@ -45,6 +45,7 @@ import {
   settingsForPersistence,
 } from './src/secrets/provider-secrets';
 import { CHAT_VIEW_TYPE, ChatView } from './src/chat/view';
+import { compactOversizedChatSessions } from './src/chat/persistence';
 import { SEARCH_VIEW_TYPE, SearchView } from './src/search/view';
 import { LexicalIndexService } from './src/core/lexical-index-service';
 import type { LexicalUnreadableDocument } from './src/core/lexical-index-service';
@@ -86,6 +87,7 @@ import {
 } from './src/storage/generated-artifacts';
 import { buildPluginIndexedDbNames, resetPluginOwnedData } from './src/utils/plugin-data-reset';
 import { maintainPluginOwnedFiles } from './src/utils/plugin-file-maintenance';
+import { formatUserFacingError } from './src/utils/user-facing-error';
 
 const MCP_AUTO_RETRY_DELAYS_MS = [2000, 5000] as const;
 
@@ -202,7 +204,7 @@ export default class SuperpowerInsidePlugin extends Plugin {
           });
           new Notice(t('vaultIndexingDone', { count }));
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
+          const message = formatUserFacingError(err);
           this.getLogger().error('Manual lexical reindex failed.', {
             source: 'search.lexical',
             error: err,
@@ -292,7 +294,39 @@ export default class SuperpowerInsidePlugin extends Plugin {
   }
 
   private startDeferredStartupTasks(): void {
+    this.startDeferredSessionCompaction();
     this.startDeferredMcpInitialization();
+  }
+
+  private startDeferredSessionCompaction(): void {
+    const start = (): void => {
+      const timeoutId = window.setTimeout(() => {
+        if (this.unloaded) return;
+        const folder = this.settings.chat.saveFolder;
+        if (!folder) return;
+        const openPaths = new Set(
+          this.app.workspace
+            .getLeavesOfType('markdown')
+            .map((leaf) => (leaf.view as { file?: { path?: string } }).file?.path)
+            .filter((path): path is string => typeof path === 'string'),
+        );
+        void compactOversizedChatSessions(this.app.vault, folder, {
+          isPathOpen: (path) => openPaths.has(path),
+        }).catch((error: unknown) => {
+          this.getLogger().warn('Chat session metadata compaction failed to start.', {
+            source: 'chat.persistence',
+            error,
+          });
+        });
+      }, 2000);
+      this.register(() => window.clearTimeout(timeoutId));
+    };
+    const workspace = this.app?.workspace;
+    if (!workspace || workspace.layoutReady || typeof workspace.onLayoutReady !== 'function') {
+      start();
+      return;
+    }
+    workspace.onLayoutReady(start);
   }
 
   private startDeferredMcpInitialization(): void {
@@ -305,7 +339,7 @@ export default class SuperpowerInsidePlugin extends Plugin {
         })
         .catch((err) => {
           if (this.unloaded) return;
-          const msg = err instanceof Error ? err.message : String(err);
+          const msg = formatUserFacingError(err);
           this.getLogger().error('MCP auto-connect failed.', { source: 'mcp', error: err });
           new Notice(t('mcpAutoConnectFailedMessage', { message: msg }), 10000);
         });
@@ -1119,9 +1153,15 @@ export default class SuperpowerInsidePlugin extends Plugin {
           data: { server: server.name, command: server.command },
         });
       } catch (err) {
-        let msg = err instanceof Error ? err.message : String(err);
-        if (shouldAppendMcpPathHint(server.command, msg)) {
-          msg = `${msg}\n${t('mcpPathCommandNotFoundHint').replace('{command}', server.command)}`;
+        const rawMessage = err instanceof Error ? err.message : String(err);
+        let msg = formatUserFacingError(err);
+        const commandForHint = server.command.trim();
+        const hintCommandIsSafeRelative =
+          commandForHint.length > 0 &&
+          !/[\\/]/u.test(commandForHint) &&
+          !/^[A-Za-z]:/u.test(commandForHint);
+        if (hintCommandIsSafeRelative && shouldAppendMcpPathHint(server.command, rawMessage)) {
+          msg = `${msg}\n${t('mcpPathCommandNotFoundHint').replace('{command}', commandForHint)}`;
         }
         if (runId !== this.mcpConnectionRunId) return;
         registry.setConnectionStatus(server.name, 'error', msg);

@@ -3,9 +3,6 @@ import {
   DEFAULT_OBSIDIAN_PROMPT_ID,
   createDefaultPromptEntry,
   createPromptEntry,
-  getDefaultObsidianSystemPrompt,
-  getChatPromptPresets,
-  getPromptDirectionPresets,
   getEffectiveSystemPrompt,
   normalizePromptLibrary,
   resetActivePromptToDefault,
@@ -32,113 +29,27 @@ describe('프롬프트 보관함', () => {
     },
   );
 
-  it.each([
-    { language: 'ko' as const, evidence: /출처/, untrusted: /지시.*따르지/ },
-    { language: 'en' as const, evidence: /source/i, untrusted: /untrusted/i },
-  ])(
-    '$language 기본 지침은 도구가 없어도 출처와 비신뢰 경계를 보존한다',
-    ({ language, evidence, untrusted }) => {
-      setLanguage(language);
-      const prompt = getEffectiveSystemPrompt(createSettings({}));
+  it.each(['ko', 'en'] as const)('%s 기본 시스템 프롬프트는 비어 있다', (language) => {
+    setLanguage(language);
 
-      expect(prompt).toMatch(evidence);
-      expect(prompt).toMatch(untrusted);
-      expect(prompt).toContain('Markdown');
-    },
-  );
-
-  it.each(['ko', 'en'] as const)(
-    '%s 빠른 시작은 연구된 사용자 페르소나에 맞는 소수 프리셋만 제공한다',
-    (language) => {
-      setLanguage(language);
-      const presets = getChatPromptPresets();
-      const directions = getPromptDirectionPresets();
-      expect(presets.map((preset) => preset.id)).toEqual([
-        'source-grounded',
-        'research-notes',
-        'writing-draft',
-        'study-coach',
-        'project-notes',
-      ]);
-      expect(presets).toHaveLength(5);
-      expect(directions.map((preset) => preset.id)).toEqual(presets.map((preset) => preset.id));
-      expect(new Set(presets.map((preset) => preset.label)).size).toBe(presets.length);
-      expect(
-        presets.filter((preset) =>
-          [
-            'knowledge-connection',
-            'reading-notes',
-            'meeting-notes',
-            'daily-review',
-            'creative-writing',
-            'vault-organization',
-            'technical-notes',
-          ].includes(preset.id),
-        ),
-      ).toEqual([]);
-      for (const [index, preset] of presets.entries()) {
-        const direction = directions[index];
-        expect(preset.label).toBe(direction?.label);
-        expect(preset.description.trim()).not.toBe('');
-        expect(preset.prompt).toContain(getDefaultObsidianSystemPrompt());
-        expect(preset.prompt).toContain(direction?.instruction);
-        if (language === 'en')
-          expect(/[가-힣]/u.test(preset.prompt + preset.label + preset.description)).toBe(false);
-      }
-    },
-  );
-
-  it.each(['ko', 'en'] as const)(
-    '%s 프리셋은 통합된 페르소나 경계를 유지한다',
-    (language) => {
-      setLanguage(language);
-      const presets = new Map(getChatPromptPresets().map((preset) => [preset.id, preset.prompt]));
-      if (language === 'ko') {
-        expect(presets.get('source-grounded')).toMatch(/코드.*명령.*설정 키/);
-        expect(presets.get('research-notes')).toMatch(/독서·자료 발췌/);
-        expect(presets.get('research-notes')).toMatch(/\[\[경로\]\]/);
-        expect(presets.get('project-notes')).toMatch(/회의·결정 기록/);
-        expect(presets.get('project-notes')).toMatch(/담당자·기한/);
-      } else {
-        expect(presets.get('source-grounded')).toMatch(/code, commands, configuration keys/i);
-        expect(presets.get('research-notes')).toMatch(/reading notes/i);
-        expect(presets.get('research-notes')).toMatch(/\[\[path\]\]/);
-        expect(presets.get('project-notes')).toMatch(/meeting or decision notes/i);
-        expect(presets.get('project-notes')).toMatch(/owners, due dates/i);
-      }
-    },
-  );
-
-  it('사용 사례 목록은 언어 전환 후 다시 현지화한다', () => {
-    const korean = getChatPromptPresets();
-    setLanguage('en');
-    const english = getChatPromptPresets();
-    expect(korean.map((preset) => preset.id)).toEqual(english.map((preset) => preset.id));
-    for (const [index, preset] of english.entries()) {
-      expect(preset.label).not.toBe(korean[index]?.label);
-      expect(preset.prompt).not.toBe(korean[index]?.prompt);
-    }
+    expect(getEffectiveSystemPrompt(createSettings({}))).toBe('');
+    expect(createDefaultPromptEntry().content).toBe('');
+    expect(getEffectiveSystemPrompt(createSettings({ systemPrompt: '' }))).toBe('');
   });
 
-  it('빈 설정에는 Obsidian 기본 프롬프트를 보강한다', () => {
+  it('빈 설정에는 시스템 프롬프트를 사용하지 않는 기본 항목을 보강한다', () => {
     const result = normalizePromptLibrary(undefined, undefined, '');
 
     expect(result.activePromptId).toBe(DEFAULT_OBSIDIAN_PROMPT_ID);
     expect(result.promptLibrary).toHaveLength(1);
-    expect(result.promptLibrary[0]?.content).toBe(getDefaultObsidianSystemPrompt());
+    expect(result.promptLibrary[0]).toMatchObject({
+      id: DEFAULT_OBSIDIAN_PROMPT_ID,
+      source: 'default',
+      content: '',
+    });
   });
 
-  it('영어 기본 프롬프트는 레거시 사용자 프롬프트로 오인하지 않는다', () => {
-    setLanguage('en');
-
-    const result = normalizePromptLibrary([], undefined, t('defaultObsidianSystemPrompt'));
-
-    expect(result.activePromptId).toBe(DEFAULT_OBSIDIAN_PROMPT_ID);
-    expect(result.promptLibrary).toHaveLength(1);
-    expect(result.promptLibrary[0]?.content).toBe(t('defaultObsidianSystemPrompt'));
-  });
-
-  it('편집하지 않은 기본 프롬프트는 현재 UI 언어로 다시 현지화한다', () => {
+  it('언어 전환 후에도 빈 기본 항목을 현재 UI 언어로 현지화한다', () => {
     setLanguage('ko');
     const storedDefault = createDefaultPromptEntry('2026-05-16T00:00:00.000Z');
 
@@ -153,10 +64,43 @@ describe('프롬프트 보관함', () => {
       id: DEFAULT_OBSIDIAN_PROMPT_ID,
       source: 'default',
       title: t('promptDefaultTitle'),
-      content: t('defaultObsidianSystemPrompt'),
+      description: t('promptDefaultDescription'),
+      content: '',
       createdAt: storedDefault.createdAt,
     });
-    expect(/[가-힣]/u.test(result.promptLibrary[0]?.content ?? '')).toBe(false);
+    expect(
+      /[가-힣]/u.test(
+        (result.promptLibrary[0]?.title ?? '') + (result.promptLibrary[0]?.description ?? ''),
+      ),
+    ).toBe(false);
+  });
+
+  it('저장된 기본 항목의 예전 내장 프롬프트 본문은 비운다', () => {
+    const storedDefault = {
+      ...createDefaultPromptEntry('2026-05-16T00:00:00.000Z'),
+      content: '예전 내장 기본 프롬프트',
+    };
+    const result = normalizePromptLibrary(
+      [storedDefault],
+      DEFAULT_OBSIDIAN_PROMPT_ID,
+      storedDefault.content,
+    );
+
+    expect(result.promptLibrary[0]).toMatchObject({
+      id: DEFAULT_OBSIDIAN_PROMPT_ID,
+      source: 'default',
+      content: '',
+    });
+  });
+
+  it('활성 기본 항목은 legacy systemPrompt mirror로 덮이지 않는다', () => {
+    const settings = createSettings({
+      activePromptId: DEFAULT_OBSIDIAN_PROMPT_ID,
+      promptLibrary: [createDefaultPromptEntry()],
+      systemPrompt: '예전 미러 프롬프트',
+    });
+
+    expect(getEffectiveSystemPrompt(settings, null)).toBe('');
   });
 
   it('사용자가 편집한 기본 ID 프롬프트는 언어 전환 후에도 보존한다', () => {
@@ -307,7 +251,7 @@ describe('프롬프트 보관함', () => {
     );
   });
 
-  it('기본값 초기화는 편집된 기본 항목을 실제 내장 프롬프트로 교체한다', () => {
+  it('기본값 초기화는 편집된 기본 항목을 빈 기본값으로 교체한다', () => {
     const otherPrompt = createPromptEntry({
       title: '보관할 프롬프트',
       content: '보관할 사용자 지침',
@@ -333,7 +277,9 @@ describe('프롬프트 보관함', () => {
     expect(settings.chat.promptLibrary[0]).toMatchObject({
       id: DEFAULT_OBSIDIAN_PROMPT_ID,
       source: 'default',
-      content: getDefaultObsidianSystemPrompt(),
+      title: t('promptDefaultTitle'),
+      description: t('promptDefaultDescription'),
+      content: '',
       createdAt: '2026-08-01T00:00:00.000Z',
     });
     expect(settings.chat.promptLibrary[1]).toEqual(otherPrompt);
@@ -354,8 +300,6 @@ describe('프롬프트 보관함', () => {
     expect(settings.chat.activePromptId).toBe(entry.id);
     expect(settings.chat.systemPrompt).toBe(entry.content);
   });
-
-
 });
 
 function createSettings(

@@ -38,7 +38,6 @@ import {
   extract_source_text_json,
   decode_source_bytes_json,
   is_extractable_source_extension,
-  find_reusable_prompt,
   is_valid_settings_folder,
   parse_settings_number,
   migrate_stored_mcp_servers_json,
@@ -1289,15 +1288,6 @@ export function parseSettingsNumberRust(
   if (!ensureRustCore()) return null;
   const value = parse_settings_number(input, min, max, integer);
   return Number.isFinite(value) ? value : null;
-}
-
-export function findReusablePromptRust(
-  entries: readonly { content: string }[],
-  content: string,
-): number | null {
-  if (!ensureRustCore()) return null;
-  const index = find_reusable_prompt(JSON.stringify(entries), content);
-  return index;
 }
 
 export function isValidSettingsFolderRust(input: string): boolean | null {

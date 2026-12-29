@@ -15,6 +15,7 @@ import {
   createRow,
   createSection,
 } from '../utils/ui-primitives';
+import { formatUserFacingError } from '../utils/user-facing-error';
 import {
   focusPromptModalTarget,
   getSharedPromptModalAction,
@@ -157,7 +158,7 @@ export function openPromptLibraryModal(options: OpenPromptLibraryModalOptions): 
       }
       return result.success;
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = formatUserFacingError(error);
       new Notice(t('promptSettingsSaveFailed', { message }), 5000);
       return false;
     }
@@ -432,6 +433,7 @@ export function openPromptLibraryModal(options: OpenPromptLibraryModalOptions): 
         id: contentId,
         rows: '12',
         spellcheck: 'false',
+        placeholder: t('systemPromptPlaceholder'),
         'aria-describedby': feedbackId,
       },
     });

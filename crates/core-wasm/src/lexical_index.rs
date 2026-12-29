@@ -51,6 +51,8 @@ const MAX_ALLOWED_PATHS: usize = 100_000;
 const DEFAULT_LIMIT: u32 = 50;
 /// `limit` 상한입니다.
 const MAX_LIMIT: u32 = 500;
+/// term별 응답에 전달하는 대표 일치 경로 상한입니다. 전체 문서 수는 별도 보존합니다.
+const MAX_TERM_INVENTORY_SOURCES: usize = 8;
 /// facet weight 기본값입니다.
 const DEFAULT_FACET_WEIGHT: f64 = 1.0;
 /// 기본 term weight입니다.
@@ -2070,6 +2072,7 @@ impl LexicalVaultIndex {
                     .cmp(&left.occurrences)
                     .then_with(|| left.path.cmp(&right.path))
             });
+            sources.truncate(MAX_TERM_INVENTORY_SOURCES);
             inventory.sources = sources;
         }
         inventories
@@ -2573,6 +2576,32 @@ mod tests {
 
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn inventory_caps_term_sources_without_truncating_document_counts() {
+        let mut index = LexicalVaultIndex::new(crate::TOKENIZER_VERSION);
+        for number in 0..12 {
+            let path = format!("synthetic/doc-{number:02}.md");
+            let bytes = index.add_file_text_json(&path, "alpha alpha", "", 2000);
+            assert_ne!(bytes.len(), 0);
+        }
+        let response = search(
+            &index,
+            &json!({"facets":[{"id":"question","terms":[{"term":"alpha"}]}]}),
+        );
+        let term = response
+            .pointer("/inventory/terms/0")
+            .cloned()
+            .unwrap_or(JsonValue::Null);
+        assert_eq!(term.get("documents"), Some(&json!(12)));
+        assert_eq!(term.get("occurrences"), Some(&json!(24)));
+        assert_eq!(
+            term.get("sources")
+                .and_then(JsonValue::as_array)
+                .map(Vec::len),
+            Some(MAX_TERM_INVENTORY_SOURCES)
+        );
+    }
 
     #[test]
     fn query_expansion_validation_bounds_terms_and_rejects_unknown_facets() {

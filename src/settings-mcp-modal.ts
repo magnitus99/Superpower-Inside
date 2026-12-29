@@ -3,6 +3,7 @@ import { t } from './i18n';
 import type { MCPServerConfig } from './settings';
 import { validateMcpJson } from './utils/mcp-json';
 import { createButton, createRow, createSection } from './utils/ui-primitives';
+import { formatUserFacingDetail } from './utils/user-facing-error';
 
 type ServerTransport = 'stdio' | 'http' | 'sse';
 
@@ -25,7 +26,8 @@ function parseJsonField(text: string): { ok: true; value: unknown } | { ok: fals
   try {
     return { ok: true, value: JSON.parse(text) };
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : String(error) };
+    const detail = error instanceof Error ? error.message : String(error);
+    return { ok: false, message: formatUserFacingDetail(detail) };
   }
 }
 
@@ -318,7 +320,10 @@ export class McpServerDraftModal extends Modal {
                   ? commandInput
                   : nameInput
                 : undefined;
-        showError(t('mcpJsonLintError', { error }), target);
+        showError(
+          t('mcpJsonLintError', { error: error ? formatUserFacingDetail(error) : error }),
+          target,
+        );
         return;
       }
       const data = result.data as {

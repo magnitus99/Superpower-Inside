@@ -3,6 +3,7 @@ import type { App } from 'obsidian';
 import { describe, expect, it, vi } from 'vitest';
 import {
   reviewIndexedVault,
+  toModelIndexedEvidenceDossier,
   type IndexedEvidenceDossier,
   type IndexedVaultCorpus,
 } from '../agent/indexed-vault-review';
@@ -241,6 +242,199 @@ describe('lexical search source + indexed review integration', () => {
         expect.objectContaining({ filePath: 'a.md', status: 'verified' }),
       ]);
       expect(result.content).toContain('maintenance predictable');
+    } finally {
+      service.dispose();
+    }
+  });
+
+  it('reserves translated variant documents when original-script matches dominate', async () => {
+    const host = new ReviewHost(`lexical-variant-${crypto.randomUUID()}`);
+    const contentByPath = new Map<string, string>();
+    for (let index = 0; index < 12; index += 1) {
+      const path = `original-${String(index).padStart(2, '0')}.md`;
+      const text = '별빛 기록 보관 지연 분석 별빛 기록 보관 지연 분석';
+      host.put(path, text);
+      contentByPath.set(path, text);
+    }
+    for (let index = 1; index <= 3; index += 1) {
+      const path = `translated-${index}.md`;
+      const text = 'Storage latency batching writes keep synthetic indexing predictable.';
+      host.put(path, text);
+      contentByPath.set(path, text);
+    }
+    const service = new LexicalIndexService(host);
+    try {
+      expect(await service.whenReady()).toBe(true);
+      const source = await collectLexicalSearchSource({
+        app: {} as App,
+        service,
+        settings,
+        question: '별빛 기록 보관 지연 분석',
+        query: '별빛 기록 보관 지연 분석',
+        expandQuery: () =>
+          Promise.resolve({ question: ['storage latency batching writes'] }),
+      });
+      expect(source).not.toBeNull();
+      if (!source) return;
+      const allPaths = await source.getIndexedPaths();
+      const records = await source.corpus.getFileIndexRecords();
+      const corpus: IndexedVaultCorpus = {
+        getFileIndexRecords: () => Promise.resolve(records),
+        getEntriesByFilePaths: (paths) =>
+          Promise.resolve(
+            paths.flatMap((path) => {
+              const text = contentByPath.get(path);
+              if (text === undefined) return [];
+              return [
+                {
+                  id: `${path}::0`,
+                  metadata: {
+                    filePath: path,
+                    startLine: 1,
+                    endLine: text.split('\n').length,
+                    text,
+                    contentHash: `hash:${text.length}`,
+                    chunkHash: `hash:${text.length}`,
+                    sourceMtime: 1,
+                    sourceSize: text.length,
+                  },
+                },
+              ];
+            }),
+          ),
+      };
+      const result = await reviewIndexedVault({
+        question: '별빛 기록 보관 지연 분석',
+        indexedPaths: source.reviewPaths ?? allPaths,
+        scopes: [],
+        corpus,
+        candidates: source.candidates,
+        discoveryCandidates: source.discoveryCandidates,
+        discoveryPaths: allPaths,
+        getFollowupPaths: () => Promise.resolve(allPaths),
+        candidatesState: source.candidatesState,
+        inventory: source.inventory,
+        matchInventory: source.matchInventory,
+        searchPlan: source.searchPlan,
+        queryVariants: source.expandedQueryVariants ?? [],
+        sourceReader: (path) => {
+          const text = contentByPath.get(path);
+          if (text === undefined) return Promise.resolve({ revision: null, text: null });
+          return Promise.resolve({
+            revision: `1:${text.length}`,
+            text,
+            contentHash: `hash:${text.length}`,
+          });
+        },
+        revisionReader: (path) =>
+          Promise.resolve(contentByPath.has(path) ? `1:${contentByPath.get(path)?.length ?? 0}` : null),
+        provider: { streamChat: () => Promise.reject(new Error('provider must not be called')) },
+        executionMode: 'engine-only',
+        documentScope: 'all',
+        isCurrent: () => true,
+      });
+      const paths = new Set(result.evidence.map((item) => item.path));
+      expect(paths.has('translated-1.md')).toBe(true);
+      expect(paths.has('translated-2.md')).toBe(true);
+      expect(paths.has('translated-3.md')).toBe(true);
+      expect([...paths].some((path) => path.startsWith('original-'))).toBe(true);
+    } finally {
+      service.dispose();
+    }
+  });
+
+  it('adds compact source headers to the model dossier for adopted evidence documents', async () => {
+    const host = new ReviewHost(`lexical-header-${crypto.randomUUID()}`);
+    const contentByPath = new Map<string, string>();
+    const adoptedText =
+      'Title: Synthetic Lecture\nDate: 2024-01-02\nAuthor: Synthesis\n\nQuartz maintenance depends on cooling cycles.';
+    const unusedText = 'Title: Unused Document\nDate: 2024-02-03\n\nUnrelated archive note.';
+    host.put('adopted.md', adoptedText);
+    host.put('unused.md', unusedText);
+    contentByPath.set('adopted.md', adoptedText);
+    contentByPath.set('unused.md', unusedText);
+    const service = new LexicalIndexService(host);
+    try {
+      expect(await service.whenReady()).toBe(true);
+      const source = await collectLexicalSearchSource({
+        app: {} as App,
+        service,
+        settings,
+        question: 'quartz maintenance cooling cycles',
+        query: 'quartz maintenance cooling cycles',
+      });
+      expect(source).not.toBeNull();
+      if (!source) return;
+      const allPaths = await source.getIndexedPaths();
+      const records = await source.corpus.getFileIndexRecords();
+      const corpus: IndexedVaultCorpus = {
+        getFileIndexRecords: () => Promise.resolve(records),
+        getEntriesByFilePaths: (paths) =>
+          Promise.resolve(
+            paths.flatMap((path) => {
+              const text = contentByPath.get(path);
+              if (text === undefined) return [];
+              return [
+                {
+                  id: `${path}::0`,
+                  metadata: {
+                    filePath: path,
+                    startLine: 1,
+                    endLine: text.split('\n').length,
+                    text,
+                    contentHash: `hash:${text.length}`,
+                    chunkHash: `hash:${text.length}`,
+                    sourceMtime: 1,
+                    sourceSize: text.length,
+                  },
+                },
+              ];
+            }),
+          ),
+      };
+      const result = await reviewIndexedVault({
+        question: 'quartz maintenance cooling cycles',
+        indexedPaths: source.reviewPaths ?? allPaths,
+        scopes: [],
+        corpus,
+        candidates: source.candidates,
+        discoveryCandidates: source.discoveryCandidates,
+        discoveryPaths: allPaths,
+        getFollowupPaths: () => Promise.resolve(allPaths),
+        candidatesState: source.candidatesState,
+        inventory: source.inventory,
+        matchInventory: source.matchInventory,
+        searchPlan: source.searchPlan,
+        queryVariants: source.queryVariants ?? [],
+        sourceReader: (path) => {
+          const text = contentByPath.get(path);
+          if (text === undefined) return Promise.resolve({ revision: null, text: null });
+          return Promise.resolve({
+            revision: `1:${text.length}`,
+            text,
+            contentHash: `hash:${text.length}`,
+          });
+        },
+        revisionReader: (path) =>
+          Promise.resolve(contentByPath.has(path) ? `1:${contentByPath.get(path)?.length ?? 0}` : null),
+        provider: { streamChat: () => Promise.reject(new Error('provider must not be called')) },
+        executionMode: 'engine-only',
+        documentScope: 'all',
+        isCurrent: () => true,
+      });
+      expect(result.dossier.sourceHeaders?.['adopted.md']).toContain('Synthetic Lecture');
+      expect(result.dossier.sourceHeaders?.['unused.md']).toBeUndefined();
+      const modelDossier = toModelIndexedEvidenceDossier({
+        ...result.dossier,
+        sourceHeaders: {
+          ...result.dossier.sourceHeaders,
+          'not-evidence.md': 'Title: Should be filtered',
+        },
+      });
+      const headers = (modelDossier as { sourceHeaders?: Record<string, string> }).sourceHeaders;
+      expect(headers?.['adopted.md']).toContain('Synthetic Lecture');
+      expect(headers?.['unused.md']).toBeUndefined();
+      expect(headers?.['not-evidence.md']).toBeUndefined();
     } finally {
       service.dispose();
     }

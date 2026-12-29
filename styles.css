@@ -1584,12 +1584,6 @@ button.superpower-inside-button[hidden] {
   border-color: var(--interactive-accent);
 }
 
-.superpower-inside-chat-settings-workspace
-  .superpower-inside-chat-prompt-panel
-  > .superpower-inside-disclosure {
-  margin-top: 4px;
-}
-
 .superpower-inside-chat-settings-workspace .superpower-inside-chat-prompt-footer {
   display: flex;
   flex-wrap: wrap;
@@ -2118,32 +2112,6 @@ button.superpower-inside-button[hidden] {
 
 .superpower-inside-provider-profile-content .superpower-inside-provider-group-title {
   padding-top: 4px;
-}
-
-.superpower-inside-chat-preset-list {
-  display: grid;
-}
-
-.superpower-inside-chat-preset-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0 12px;
-  align-items: center;
-  padding: var(--superpower-inside-row-padding) 0;
-}
-
-.superpower-inside-chat-preset-row > .superpower-inside-disclosure-button {
-  min-width: 0;
-  padding: 0;
-}
-
-.superpower-inside-chat-preset-row > .superpower-inside-disclosure-panel {
-  grid-column: 1 / -1;
-  padding: var(--superpower-inside-row-padding) 0 0;
-}
-
-.superpower-inside-chat-preset-row > .superpower-inside-button {
-  align-self: center;
 }
 
 .superpower-inside-settings-danger-scope {
@@ -5788,21 +5756,6 @@ button.superpower-inside-chat-empty-state-chip {
 
 .superpower-inside-settings-root .has-input-feedback {
   flex-wrap: wrap;
-}
-
-.superpower-inside-settings-prompt-preview {
-  max-height: 240px;
-  margin: 0;
-  padding: 8px 10px;
-  overflow: auto;
-  border: 0;
-  border-radius: 6px;
-  background: var(--background-secondary);
-  color: var(--text-muted);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: inherit;
-  line-height: 1.65;
 }
 
 .superpower-inside-settings-root input[aria-invalid='true'],

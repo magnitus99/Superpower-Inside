@@ -31,6 +31,7 @@ import { getSearchPreparedContentVerdict, isSearchFileMetadataExcluded } from '.
 import type { IndexedEvidenceSourceSnapshot, IndexedSearchSource } from './engine-adapter';
 import { createVaultRevisionReader, createVaultSourceReader } from './vault-source-readers';
 import type { QueryExpansionMap, QueryExpansionScope } from '../agent/query-expansion';
+import { boundMatchInventory } from './match-inventory';
 
 const REVIEW_PATH_LIMIT = 96;
 const REVIEW_PATHS_PER_FACET = 8;
@@ -38,7 +39,7 @@ const REVIEW_PATHS_PER_EXPANSION_TERM = 2;
 const EXPANSION_REVIEW_QUOTA = 24;
 const MAX_FACET_TOKENS = 64;
 const MAX_QUERY_VARIANTS = 3;
-const MAX_EXPANDED_VARIANT_CHARS = 240;
+const MAX_EXPANDED_VARIANT_CHARS = 480;
 const EXPANSION_PRIMARY_TERM_MIN_WEIGHT = 0.6;
 const ATOMIC_IDENTIFIER_MIN_LENGTH = 20;
 
@@ -600,16 +601,18 @@ function selectReviewPaths(
 }
 
 function toMatchInventory(response: RustLexicalSearchResponse): IndexedMatchCount[] {
-  return response.inventory.terms.map((entry) => ({
-    query: entry.term,
-    totalDocuments: entry.documents,
-    totalChunks: entry.passages,
-    totalOccurrences: entry.occurrences,
-    documents: (entry.sources ?? []).map((source) => ({
-      sourcePath: source.path,
-      occurrences: source.occurrences,
+  return boundMatchInventory(
+    response.inventory.terms.map((entry) => ({
+      query: entry.term,
+      totalDocuments: entry.documents,
+      totalChunks: entry.passages,
+      totalOccurrences: entry.occurrences,
+      documents: (entry.sources ?? []).map((source) => ({
+        sourcePath: source.path,
+        occurrences: source.occurrences,
+      })),
     })),
-  }));
+  ) ?? [];
 }
 
 function createRankFollowup(

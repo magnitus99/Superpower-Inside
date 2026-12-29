@@ -1,5 +1,6 @@
 import { Notice } from 'obsidian';
 import { t } from '../i18n';
+import { formatUserFacingError } from './user-facing-error';
 import { isDomInstance } from './dom';
 import type { RefreshBus, RefreshDomain } from './refresh-bus';
 
@@ -216,7 +217,7 @@ export class RefreshAction {
         this.emitRefresh(result);
         return result;
       }
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = formatUserFacingError(err);
       this.transition('error');
       const result = { status: 'error', detail: msg } as const;
       this.emitRefresh(result);

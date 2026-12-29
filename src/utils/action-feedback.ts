@@ -1,5 +1,6 @@
 import { Notice } from 'obsidian';
 import { t } from '../i18n';
+import { formatUserFacingError } from './user-facing-error';
 import type { RefreshBus, RefreshDomain } from './refresh-bus';
 
 export type ActionFeedbackStatus = 'success' | 'partial' | 'noop' | 'error';
@@ -130,7 +131,7 @@ function emitRefreshDomains(
 function toActionError(error: unknown): ActionFeedbackResult {
   return {
     status: 'error',
-    detail: error instanceof Error ? error.message : String(error),
+    detail: formatUserFacingError(error),
   };
 }
 

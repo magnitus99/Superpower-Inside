@@ -12,6 +12,7 @@ import {
   type StatusBandElements,
   type StatusTone,
 } from '../utils/ui-primitives';
+import { formatUserFacingError } from '../utils/user-facing-error';
 import {
   groupEvidenceByPath,
   type SearchEvidence,
@@ -499,8 +500,7 @@ export class SearchView extends ItemView {
 
   private renderFailed(error: unknown): void {
     this.clearResults();
-    const message = error instanceof Error ? error.message : String(error);
-    this.setStatus('danger', t('searchStatusFailed', { message }));
+    this.setStatus('danger', t('searchStatusFailed', { message: formatUserFacingError(error) }));
   }
 
   private buildResponseNotices(

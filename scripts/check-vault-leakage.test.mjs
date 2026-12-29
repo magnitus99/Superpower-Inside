@@ -4,7 +4,9 @@ import {
   committedPublicReferences,
   extractDocumentNames,
   extractPhraseCandidates,
+  filterVaultSourceDocuments,
   findVaultLeakage,
+  isChatSessionDocument,
   isScannableFile,
   normalizeVaultText,
   selectVaultDirectory,
@@ -72,6 +74,45 @@ describe('check-vault-leakage', () => {
       vaultDocumentNames,
     });
     expect(leakage).toEqual([{ file: 'src/path.test.ts', line: 1, kind: 'document-name' }]);
+  });
+
+  it('저장된 채팅 세션은 볼트 원문으로 취급하지 않는다', () => {
+    const chatSession = [
+      '---',
+      'title: "합성 대화"',
+      'tags: ["superpower-inside-chat"]',
+      '---',
+      '',
+      '두 번째 단락은 다른 문장으로 채웁니다.',
+    ].join('\n');
+    const blockListChatSession = [
+      '---',
+      'tags:',
+      '  - notes',
+      '  - superpower-inside-chat',
+      '---',
+      '',
+      '대화 본문',
+    ].join('\n');
+    const note = ['---', 'title: "합성 노트"', 'tags: ["notes"]', '---', '', '노트 본문'].join('\n');
+
+    expect(isChatSessionDocument(chatSession)).toBe(true);
+    expect(isChatSessionDocument(blockListChatSession)).toBe(true);
+    expect(isChatSessionDocument(note)).toBe(false);
+    expect(isChatSessionDocument('본문에 superpower-inside-chat 문자열이 있습니다')).toBe(false);
+
+    const sourceDocuments = filterVaultSourceDocuments([
+      { path: 'SuperpowerInsideChats/synthetic-chat.md', text: chatSession },
+      { path: 'notes/synthetic-note.md', text: note },
+    ]);
+    expect(sourceDocuments.map((document) => document.path)).toEqual(['notes/synthetic-note.md']);
+    expect(
+      findVaultLeakage({
+        files: { 'src/fixture.ts': "const text = '두 번째 단락은 다른 문장으로 채웁니다.';" },
+        vaultText: normalizeVaultText(sourceDocuments.map((document) => document.text).join('\n')),
+        vaultDocumentNames: [],
+      }),
+    ).toEqual([]);
   });
 
   it('문서명 일부가 긴 식별자에 붙어 있으면 위반이 아니다', () => {

@@ -7,6 +7,22 @@ import { RefreshBus } from './src/utils/refresh-bus';
 import { DEFAULT_SETTINGS, type MCPServerConfig } from './src/settings';
 import { MCP_STATUS_CHANGE_EVENT } from './src/mcp/connection-state';
 import { SEARCH_VIEW_TYPE } from './src/search/view';
+import { t } from './src/i18n';
+
+const noticeState = vi.hoisted(() => ({ messages: [] as string[] }));
+const mcpClientState = vi.hoisted(() => ({ failure: null as Error | null }));
+
+vi.mock('./src/mcp/client', () => ({
+  MCPClientManager: class {
+    connect(): Promise<void> {
+      if (mcpClientState.failure) return Promise.reject(mcpClientState.failure);
+      return Promise.resolve();
+    }
+    disconnect(): Promise<void> {
+      return Promise.resolve();
+    }
+  },
+}));
 
 vi.mock('obsidian', () => {
   class MockTFile {
@@ -53,7 +69,11 @@ vi.mock('obsidian', () => {
     MarkdownRenderer: { renderMarkdown: vi.fn() },
     Menu: class {},
     Modal: class {},
-    Notice: class {},
+    Notice: class {
+      constructor(message?: unknown) {
+        if (message !== undefined) noticeState.messages.push(String(message));
+      }
+    },
     Platform: { isDesktopApp: true },
     Plugin: class {
       saveData(): Promise<void> {
@@ -583,7 +603,11 @@ describe('SuperpowerInsidePlugin lexical index path', () => {
     expect(await Dexie.exists(dbName)).toBe(false);
     expect(app.vault.adapter.rmdir).toHaveBeenCalledWith('.superpower-inside', true);
     expect(plugin.settings.chat.promptLibrary).toContainEqual(
-      expect.objectContaining({ id: 'default-obsidian-knowledge-work', source: 'default' }),
+      expect.objectContaining({
+        id: 'default-obsidian-knowledge-work',
+        source: 'default',
+        content: '',
+      }),
     );
     expect(plugin.refreshBus.emit).toBeDefined();
   });
@@ -623,20 +647,25 @@ it('설정 로드 시 data.json의 제외 경로가 stale localStorage 값을 �
   ]);
 });
 
-it('저장된 언어가 없으면 Obsidian 호스트 언어로 기본 프롬프트까지 초기화한다', async () => {
+it('저장된 언어가 없으면 Obsidian 호스트 언어로 빈 기본 프롬프트 항목을 초기화한다', async () => {
   const { t } = await import('./src/i18n');
   const { plugin, app } = await createPlugin({ localSettings: {} });
   await plugin.loadSettings();
   expect(plugin.settings.language).toBe('en');
   expect(plugin.settings.chat.promptLibrary).toContainEqual(
     expect.objectContaining({
+      id: 'default-obsidian-knowledge-work',
       source: 'default',
-      content: t('defaultObsidianSystemPrompt'),
+      title: t('promptDefaultTitle'),
+      description: t('promptDefaultDescription'),
+      content: '',
     }),
   );
-  expect(plugin.settings.chat.promptLibrary.some((entry) => /[가-힣]/u.test(entry.content))).toBe(
-    false,
-  );
+  expect(
+    plugin.settings.chat.promptLibrary.some((entry) =>
+      /[가-힣]/u.test(entry.title + (entry.description ?? '') + entry.content),
+    ),
+  ).toBe(false);
   expect(app.saveLocalStorage).toBeDefined();
 });
 
@@ -992,6 +1021,7 @@ function createChatPlacementLeaf(options: { root: unknown; parent: unknown; view
 describe('SuperpowerInsidePlugin lifecycle and MCP connection runs', () => {
   function pluginLogger() {
     return {
+      configure: vi.fn(),
       trace: vi.fn(),
       debug: vi.fn(),
       info: vi.fn(),
@@ -1050,7 +1080,8 @@ describe('SuperpowerInsidePlugin lifecycle and MCP connection runs', () => {
       const registry = plugin.mcpRegistry;
       if (!registry) return [];
       if (connect.mock.calls.length === 1) {
-        for (const item of servers) registry.setConnectionStatus(item.name, 'error', 'first failure');
+        for (const item of servers)
+          registry.setConnectionStatus(item.name, 'error', 'first failure');
         return ['local: first failure'];
       }
       for (const item of servers) registry.setConnectionStatus(item.name, 'connected');
@@ -1175,4 +1206,139 @@ describe('SuperpowerInsidePlugin lifecycle and MCP connection runs', () => {
     expect(created.setViewState).toHaveBeenCalledWith({ type: SEARCH_VIEW_TYPE, active: true });
     expect(emptyWorkspace.revealLeaf).toHaveBeenCalledWith(created);
   });
+
+  it('수동 재인덱싱 실패 Notice는 절대 경로·코드·스택을 노출하지 않고 원본 오류를 기록한다', async () => {
+    const { plugin } = await createPlugin();
+    const logger = pluginLogger();
+    const commands: Array<{ id: string; callback?: () => Promise<void> }> = [];
+    Object.assign(plugin, {
+      getLogger: () => logger,
+      registerView: vi.fn(),
+      addRibbonIcon: vi.fn(),
+      addCommand: vi.fn((command: { id: string; callback?: () => Promise<void> }) => {
+        commands.push(command);
+        return command;
+      }),
+      addSettingTab: vi.fn(),
+      register: vi.fn(() => () => undefined),
+      registerInterval: vi.fn(() => 1),
+      startPluginUpdateCheck: vi.fn(),
+      startDeferredStartupTasks: vi.fn(),
+      initMCP: vi.fn(() => Promise.resolve([])),
+    });
+    await plugin.loadSettings();
+    await plugin.onload();
+    await plugin.getLexicalIndexService()?.whenReady();
+    const command = commands.find((item) => item.id === 'reindex-vault');
+    expect(command).toBeDefined();
+    const service = plugin.getLexicalIndexService()!;
+    const failure = new Error(
+      "EACCES: permission denied, open 'C:\\Users\\Synthetic Vault\\index.db'\n    at async fs.open (node:internal/fs/promises:10:2)",
+    );
+    const rebuild = vi.spyOn(service, 'rebuild').mockRejectedValueOnce(failure);
+    noticeState.messages.length = 0;
+    try {
+      await command!.callback?.();
+    } finally {
+      rebuild.mockRestore();
+      plugin.onunload();
+    }
+
+    expect(noticeState.messages).toContain(
+      t('indexingFailedWithMessage', { message: t('userFacingErrorPermission') }),
+    );
+    expect(noticeState.messages.join('\n')).not.toMatch(
+      /[A-Za-z]:[\\/]|\/Users\/|node:internal|\bEACCES\b|Synthetic/u,
+    );
+    expect(logger.error).toHaveBeenCalledWith(
+      'Manual lexical reindex failed.',
+      expect.objectContaining({ error: failure }),
+    );
+  });
+
+  it('지연 MCP 자동 연결 실패 Notice는 절대 경로·코드·스택을 노출하지 않고 원본 오류를 기록한다', async () => {
+    const { plugin } = await createPlugin();
+    const logger = pluginLogger();
+    const failure = new Error(
+      "EACCES: permission denied, open 'C:\\Users\\Synthetic Vault\\mcp.json'\n    at async fs.open (node:internal/fs/promises:10:2)",
+    );
+    Object.assign(plugin, {
+      getLogger: () => logger,
+      initMCP: vi.fn(() => Promise.reject(failure)),
+      register: vi.fn(() => () => undefined),
+    });
+    noticeState.messages.length = 0;
+    vi.useFakeTimers();
+    try {
+      (
+        plugin as unknown as { startDeferredMcpInitialization(): void }
+      ).startDeferredMcpInitialization();
+      await vi.advanceTimersByTimeAsync(1000);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(noticeState.messages).toEqual([
+      t('mcpAutoConnectFailedMessage', { message: t('userFacingErrorPermission') }),
+    ]);
+    expect(noticeState.messages.join('\n')).not.toMatch(
+      /[A-Za-z]:[\\/]|\/Users\/|node:internal|\bEACCES\b|Synthetic/u,
+    );
+    expect(logger.error).toHaveBeenCalledWith(
+      'MCP auto-connect failed.',
+      expect.objectContaining({ error: failure }),
+    );
+  });
+
+  it.each([
+    {
+      command: 'C:\\Users\\Synthetic Vault\\npx.cmd',
+      raw: 'spawn C:\\Users\\Synthetic Vault\\npx.cmd ENOENT\n    at ChildProcess.spawn (node:internal/child_process:10:2)',
+      withHint: false,
+    },
+    {
+      command: '/usr/local/bin/npx',
+      raw: 'spawn /usr/local/bin/npx ENOENT\n    at ChildProcess.spawn (node:internal/child_process:10:2)',
+      withHint: false,
+    },
+    {
+      command: 'npx',
+      raw: 'spawn npx ENOENT',
+      withHint: true,
+    },
+  ] as const)(
+    'MCP 연결 오류는 절대 경로·코드 없이 저장하고 안전한 상대 명령에만 추가 안내를 붙인다',
+    async ({ command, raw, withHint }) => {
+      const { plugin } = await createPlugin();
+      const logger = pluginLogger();
+      plugin.settings.mcpServers = [{ ...server, command }];
+      Object.assign(plugin, {
+        getLogger: () => logger,
+        mcpConnectionRunId: 0,
+      });
+      const failure = new Error(raw);
+      mcpClientState.failure = failure;
+      let errors: string[];
+      try {
+        errors = await plugin.reconnectMCP();
+      } finally {
+        mcpClientState.failure = null;
+      }
+
+      const baseMessage = t('userFacingErrorNotFound');
+      const expected = withHint
+        ? `${baseMessage}\n${t('mcpPathCommandNotFoundHint').replace('{command}', command)}`
+        : baseMessage;
+      expect(errors).toEqual([`local: ${expected}`]);
+      expect(plugin.mcpRegistry?.getLastError('local')).toBe(expected);
+      expect(plugin.mcpLastErrors).toEqual([`local: ${expected}`]);
+      expect(expected).not.toMatch(
+        /[A-Za-z]:[\\/]|\/Users\/|\/usr\/local\/|node:internal|\bENOENT\b|Synthetic/u,
+      );
+      expect(logger.error).toHaveBeenCalledWith(
+        'MCP server connection failed.',
+        expect.objectContaining({ error: failure }),
+      );
+    },
+  );
 });

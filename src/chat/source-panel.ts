@@ -541,6 +541,7 @@ export class SourcePanel {
       '.superpower-inside-chat-discovery-toggle',
       false,
     );
+    const focusState = captureDiscoveryFocus(container, existing);
     const section = isDomInstance(existing, HTMLElement)
       ? existing
       : container.createDiv({ cls: 'superpower-inside-chat-discovery' });
@@ -552,9 +553,27 @@ export class SourcePanel {
       rootClassName: 'superpower-inside-chat-discovery-disclosure',
       buttonClassName:
         'superpower-inside-chat-citations-label superpower-inside-chat-discovery-toggle',
+      onToggle: (open) => {
+        if (open) {
+          this.renderMatchInventoryContent(disclosure.panel, inventory);
+        } else {
+          disclosure.panel.empty();
+        }
+      },
     });
     const content = disclosure.panel;
     content.addClass('superpower-inside-chat-citations-content');
+    if (state.expanded) {
+      this.renderMatchInventoryContent(content, inventory);
+    }
+    restoreDiscoveryFocus(disclosure.button, content, focusState, state.expanded);
+  }
+
+  private renderMatchInventoryContent(
+    content: HTMLElement,
+    inventory: readonly IndexedMatchCount[],
+  ): void {
+    content.empty();
     content.createDiv({
       cls: 'superpower-inside-chat-citation-meta superpower-inside-chat-discovery-limit',
       text: t('sourceDiscoveryLimit'),
@@ -860,6 +879,55 @@ export class SourcePanel {
       }
     }
   }
+}
+
+interface DiscoveryFocusState {
+  toggleFocused: boolean;
+  openButtonIndex: number;
+}
+
+function captureDiscoveryFocus(
+  container: HTMLElement,
+  section: Element | null,
+): DiscoveryFocusState {
+  const state: DiscoveryFocusState = { toggleFocused: false, openButtonIndex: -1 };
+  const doc = container.ownerDocument as Document | undefined;
+  const active = doc?.activeElement;
+  if (!section || !active) return state;
+  const toggle = section.querySelector('.superpower-inside-chat-discovery-toggle');
+  if (toggle && active === toggle) {
+    state.toggleFocused = true;
+    return state;
+  }
+  if (typeof section.contains !== 'function' || !section.contains(active)) return state;
+  const openButtons = Array.from(
+    section.querySelectorAll('.superpower-inside-chat-discovery-open'),
+  );
+  state.openButtonIndex = openButtons.findIndex((button) => button === active);
+  return state;
+}
+
+function restoreDiscoveryFocus(
+  toggle: HTMLButtonElement,
+  content: HTMLElement,
+  focusState: DiscoveryFocusState,
+  expanded: boolean,
+): void {
+  if (focusState.toggleFocused) {
+    focusWithPreventScroll(toggle);
+    return;
+  }
+  if (!expanded || focusState.openButtonIndex < 0) return;
+  const openButtons = Array.from(
+    content.querySelectorAll('.superpower-inside-chat-discovery-open'),
+  );
+  const target = openButtons[focusState.openButtonIndex];
+  if (target) focusWithPreventScroll(target);
+}
+
+function focusWithPreventScroll(element: Element): void {
+  if (!('focus' in element)) return;
+  (element as HTMLElement).focus({ preventScroll: true });
 }
 
 function readDisclosureSnapshot(

@@ -286,6 +286,11 @@ fn render_answer(source_ids: &str, response: &str) -> Option<Value> {
                 Some(format!("[{source_id}]"))
             })
             .collect::<Option<Vec<_>>>()?;
+        let mut seen = BTreeSet::new();
+        let citations = citations
+            .into_iter()
+            .filter(|citation| seen.insert(citation.clone()))
+            .collect::<Vec<_>>();
         blocks.push(format!("{text} {}", citations.join(" ")));
     }
     Some(json!({"content": blocks.join("\n\n")}))
@@ -714,7 +719,7 @@ fn parse_paragraph_sources(
     if references.len() > MAX_PARAGRAPH_SOURCES {
         return Err("invalid-sources:too-many-items");
     }
-    references
+    let parsed = references
         .iter()
         .map(|reference| {
             let reference = reference
@@ -732,7 +737,8 @@ fn parse_paragraph_sources(
                 .ok_or("unknown-source")?;
             Ok(normalized.to_owned())
         })
-        .collect()
+        .collect::<Result<Vec<_>, &'static str>>()?;
+    Ok(unique_source_ids(parsed.iter().map(String::as_str)))
 }
 
 /// 답변 문단 검증 실패와 교정에 필요한 관련 facet ID입니다.
@@ -1331,6 +1337,26 @@ mod tests {
             content.as_deref(),
             Some("Two cooling cycles are required. [Research/A.md#L2-L3]")
         );
+    }
+
+    #[test]
+    fn answer_deduplicates_repeated_sources_in_rendered_citations() {
+        let sources = r#"["Research/A.md#L2-L3","Research/B.md#L4-L5"]"#;
+        let answer = r#"{"paragraphs":[{"text":"Two cooling cycles are required.","sources":["Research/A.md#L2-L3","vault:Research/A.md#L2-L3","Research/B.md#L4-L5"]}]}"#;
+        let content = render_answer(sources, answer)
+            .and_then(|value| {
+                value
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
+            .unwrap_or_default();
+        assert_eq!(
+            content.matches("[Research/A.md#L2-L3]").count(),
+            1,
+            "citation marker must be deduplicated: {content}"
+        );
+        assert_eq!(content.matches("[Research/B.md#L4-L5]").count(), 1);
     }
 
     #[test]

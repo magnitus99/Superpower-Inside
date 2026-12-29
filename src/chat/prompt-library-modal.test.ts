@@ -731,6 +731,30 @@ describe('프롬프트 보관함 모달 DOM 계약', () => {
     expect(documentState.activeElement).toBe(contentInput);
   });
 
+  it.each([
+    [
+      "EACCES: permission denied, open 'C:\\Users\\Synthetic Vault\\prompts.json'\n    at async fs.writeFile (node:internal/fs/promises:10:2)",
+      'userFacingErrorPermission',
+    ],
+    [
+      "ENOENT: no such file or directory, open '/Users/synthetic/vault/prompts.json'\n    at async fs.readFile (node:internal/fs/promises:10:2)",
+      'userFacingErrorNotFound',
+    ],
+  ] as const)('저장 실패에 경로·코드·스택이 섞여도 Notice에 내부 정보를 노출하지 않는다', async (raw, key) => {
+    setLanguage('ko');
+    mocks.notices.length = 0;
+    const { modal, saveSettings } = openModal();
+    saveSettings.mockRejectedValueOnce(new Error(raw));
+    byAttr(modal, 'data-prompt-focus', 'newPromptButton')?.click();
+    await flush();
+
+    const expected = t('promptSettingsSaveFailed', { message: t(key) });
+    expect(mocks.notices).toContain(expected);
+    expect(mocks.notices.join('\n')).not.toMatch(
+      /[A-Za-z]:[\\/]|\/Users\/|node:internal|\b(?:ENOENT|EACCES)\b|Synthetic/u,
+    );
+  });
+
   it('저장 버튼과 폼 제출은 편집 내용을 저장하고 초안 표시를 해제한다', async () => {
     setLanguage('ko');
     mocks.notices.length = 0;

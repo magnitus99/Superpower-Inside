@@ -238,7 +238,7 @@ describe('제공자 모델 가져오기 선택 모달', () => {
     expect(onSubmit).toHaveBeenCalledOnce();
     expect(instance.closed).toBe(false);
     expect(mocks.notices).toEqual([
-      t('autoSaveFailedNotice', { message: 'synthetic import failure' }),
+      t('autoSaveFailedNotice', { message: t('userFacingErrorOperationFailed') }),
     ]);
     expect(instance.addButton?.disabled).toBe(false);
   });

@@ -236,8 +236,8 @@ describe('lexical 색인 제어', () => {
     const result = await (feedback.mock.results[0]?.value as Promise<ActionFeedbackResult>);
     expect(result).toMatchObject({
       status: 'error',
-      detail: 'synthetic sync failure',
-      notice: t('searchIndexUpdateFailed', { v0: 'synthetic sync failure' }),
+      detail: t('userFacingErrorOperationFailed'),
+      notice: t('searchIndexUpdateFailed', { v0: t('userFacingErrorOperationFailed') }),
     });
     expect(button.disabled).toBe(false);
   });

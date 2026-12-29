@@ -1083,10 +1083,37 @@ describe('검색 화면 구조', () => {
     const root = contentOf(harness.view);
     await submitQuery(root, 'quartz');
 
-    expect(statusOf(root).headline).toBe(t('searchStatusFailed', { message: 'synthetic failure' }));
+    expect(statusOf(root).headline).toBe(
+      t('searchStatusFailed', { message: t('userFacingErrorOperationFailed') }),
+    );
     expect(hasTone(root, 'danger')).toBe(true);
     expect(diagnosticsOf(root).root?.hasClass('superpower-inside-hidden')).toBe(true);
     expect(harness.errors).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "ENOENT: no such file or directory, open 'C:\\Users\\Synthetic Vault\\note.md'\n    at async fs.open (node:internal/fs/promises:10:2)",
+      'userFacingErrorNotFound',
+    ],
+    [
+      "EACCES: permission denied, open '/Users/synthetic/vault/note.md'\n    at async fs.open (node:internal/fs/promises:10:2)",
+      'userFacingErrorPermission',
+    ],
+  ] as const)('검색 실패에 경로·코드·스택이 섞여도 내부 정보 없이 표시한다', async (raw, key) => {
+    const port: SearchPort = () => Promise.reject(new Error(raw));
+    const harness = createHarness({ port, totalDocuments: 4 });
+    await harness.view.onOpen();
+    const root = contentOf(harness.view);
+    await submitQuery(root, 'quartz');
+    const headline = statusOf(root).headline;
+    expect(headline).toBe(t('searchStatusFailed', { message: t(key) }));
+    expect(headline).not.toMatch(
+      /[A-Za-z]:[\\/]|\/Users\/|node:internal|\b(?:ENOENT|EACCES)\b|Synthetic/u,
+    );
+    expect(hasTone(root, 'danger')).toBe(true);
+    expect(harness.errors).toHaveLength(1);
+    await harness.view.onClose();
   });
 
   it('검색 중에는 다시 제출하지 못하고 취소 제어를 표시한다', async () => {

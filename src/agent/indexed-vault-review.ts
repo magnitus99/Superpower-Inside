@@ -10,6 +10,7 @@ import {
   planIndexedEvidenceRust,
   planIndexedReviewAnswerPlanRust,
   planModelContextRust,
+  planSourceMetadataRust,
   planTurnUsageRust,
   renderIndexedReviewAnswerRust,
   validateIndexedReviewAnswerRust,
@@ -133,7 +134,7 @@ export interface IndexedVaultSearchResult {
 
 const DEFAULT_EVIDENCE_BUDGET: Required<IndexedEvidenceBudget> = {
   maxDocuments: 64,
-  maxPassages: 32,
+  maxPassages: 64,
   maxChars: 262_144,
 };
 
@@ -814,6 +815,8 @@ export interface IndexedVaultReviewOptions {
 export interface IndexedEvidenceDossier {
   literalInventory?: IndexedLiteralInventory;
   sourceDocuments?: Readonly<Record<string, SourceMetadata>>;
+  /** 채택 근거 문서의 원문 머리말 메타데이터(제목·날짜·식별자 등)입니다. */
+  sourceHeaders?: Readonly<Record<string, string>>;
   question: string;
   scoringQuestion: string;
   previousUserQuestions: readonly string[];
@@ -838,6 +841,7 @@ export interface IndexedEvidenceDossier {
 
 /** 파일·요청 원장은 보존하고 기존 모델 전달용 요약만 투영합니다. */
 export function toModelIndexedEvidenceDossier(dossier: IndexedEvidenceDossier) {
+  const evidencePaths = new Set(dossier.evidence.map((item) => item.path));
   const sourceFacets = new Map<string, string[]>();
   for (const facet of dossier.answerPlan?.facets ?? []) {
     if (facet.status !== 'supported') continue;
@@ -871,6 +875,13 @@ export function toModelIndexedEvidenceDossier(dossier: IndexedEvidenceDossier) {
     } } : {}),
     // 파일 원장은 호출자에게 보존하되 거대한 셀 원장을 모델 프롬프트에 복제하지 않습니다.
     sourceDocuments: undefined,
+    ...(dossier.sourceHeaders
+      ? {
+          sourceHeaders: Object.fromEntries(
+            Object.entries(dossier.sourceHeaders).filter(([path]) => evidencePaths.has(path)),
+          ),
+        }
+      : {}),
     // 색인에서 선택한 인접 문맥/하이라이트는 현재 구절 검증의 대상이 아닙니다.
     evidence: dossier.evidence.map(({ sourceId, path, startLine, endLine, quote, queryIndexes, adjacentTo }) => {
       const sameQuoteAs = firstQuote.get(quote);
@@ -1949,6 +1960,15 @@ async function runIndexedVaultReview(
       const neighbors = currentNeighbors(evidence, currentSources, options.scopes, stageTrace.currentSource);
       if (neighbors.length) evidence = distinctCurrentSourceIds([...evidence, ...neighbors]);
     }
+    const sourceHeaders: Record<string, string> = {};
+    if (options.sourceReader) {
+      for (const path of new Set(evidence.map((item) => item.path))) {
+        const source = currentSources.get(path);
+        if (!source) continue;
+        const header = planSourceMetadataRust(source.text)?.header?.content?.trim();
+        if (header) sourceHeaders[path] = header.slice(0, 800);
+      }
+    }
     const citations = new Map<string, SourceCitation>();
     for (const item of evidence) {
       citations.set(item.sourceId, {
@@ -2047,6 +2067,7 @@ async function runIndexedVaultReview(
     const sourceDocuments = { ...search.sourceDocuments, ...Object.fromEntries([...currentSources].filter(([, source]) => source.sourceMetadata).map(([path, source]) => [path, source.sourceMetadata!])) };
     const dossier: IndexedEvidenceDossier = {
       ...(Object.keys(sourceDocuments).length > 0 ? { sourceDocuments } : {}),
+      ...(Object.keys(sourceHeaders).length > 0 ? { sourceHeaders } : {}),
       question: options.question,
       scoringQuestion: options.scoringQuestion ?? options.question,
       previousUserQuestions: options.previousUserQuestions ?? [],

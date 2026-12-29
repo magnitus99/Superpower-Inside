@@ -303,14 +303,23 @@ describe('답변 노트 저장 모달', () => {
     expect(buttonLabel(save)).toBe(t('answerNoteSaving'));
     expect(form.reportValidity()).toBe(true);
 
-    rejectSave(new Error('synthetic disk full'));
+    rejectSave(
+      Object.assign(
+        new Error("ENOSPC: no space left on device, write 'C:\\Users\\Synthetic\\note.md'"),
+        { code: 'ENOSPC' },
+      ),
+    );
     await Promise.resolve();
     await Promise.resolve();
     expect(save.disabled).toBe(false);
     expect(input.disabled).toBe(false);
     expect(cancel.disabled).toBe(false);
     expect(buttonLabel(save)).toBe(t('answerNoteSaveAction'));
-    expect(status.textContent).toContain('synthetic disk full');
+    expect(status.textContent).toBe(
+      t('savedAsNewNoteFailedNotice', { message: t('userFacingErrorNoSpace') }),
+    );
+    expect(status.textContent).not.toContain('ENOSPC');
+    expect(status.textContent).not.toContain('Synthetic');
     expect(save.focused).toBe(true);
   });
 

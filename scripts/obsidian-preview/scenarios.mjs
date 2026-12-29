@@ -87,6 +87,18 @@ export const PREVIEW_CASES = [
     height: 1900,
   },
   {
+    name: 'chat-response-discovery-expanded-light',
+    query: 'check&theme=light&width=520&top=1&tab=sources&context=1&openDiscovery=1',
+    width: 520,
+    height: 1700,
+  },
+  {
+    name: 'chat-response-discovery-expanded-narrow-en',
+    query: 'check&theme=dark&lang=en&width=360&top=1&tab=sources&context=1&openDiscovery=1',
+    width: 360,
+    height: 1900,
+  },
+  {
     name: 'chat-response-collapsed-light',
     query: 'check&theme=light&width=520&top=1&collapse=1',
     width: 520,
@@ -260,15 +272,13 @@ export const PREVIEW_CASES = [
   },
   {
     name: 'progress-chat-paused-existing-en',
-    query:
-      'check&state=empty&progress=paused-existing&expanded&lang=en&theme=dark&width=320',
+    query: 'check&state=empty&progress=paused-existing&expanded&lang=en&theme=dark&width=320',
     width: 320,
     height: 1100,
   },
   {
     name: 'progress-search-paused-existing',
-    query:
-      'check&state=search&progress=paused-existing&idle&expanded&theme=dark&width=420',
+    query: 'check&state=search&progress=paused-existing&idle&expanded&theme=dark&width=420',
     width: 420,
     height: 1100,
   },
@@ -383,22 +393,19 @@ export const PREVIEW_CASES = [
   },
   {
     name: 'settings-index-indexing-unreadable-dark-narrow-en',
-    query:
-      'check&state=empty&settingsIndex=indexing-unreadable&lang=en&theme=dark&width=320',
+    query: 'check&state=empty&settingsIndex=indexing-unreadable&lang=en&theme=dark&width=320',
     width: 320,
     height: 1200,
   },
   {
     name: 'settings-index-indexing-unreadable-serving-light-narrow',
-    query:
-      'check&state=empty&settingsIndex=indexing-unreadable-serving&theme=light&width=360',
+    query: 'check&state=empty&settingsIndex=indexing-unreadable-serving&theme=light&width=360',
     width: 360,
     height: 1200,
   },
   {
     name: 'settings-index-indexing-unreadable-light-420',
-    query:
-      'check&state=empty&settingsIndex=indexing-unreadable&theme=light&width=420',
+    query: 'check&state=empty&settingsIndex=indexing-unreadable&theme=light&width=420',
     width: 420,
     height: 1200,
   },
@@ -424,8 +431,7 @@ export const PREVIEW_CASES = [
   },
   {
     name: 'settings-index-paused-dark-narrow-en',
-    query:
-      'check&state=empty&settingsIndex=paused&lang=en&theme=dark&width=320',
+    query: 'check&state=empty&settingsIndex=paused&lang=en&theme=dark&width=320',
     width: 320,
     height: 1150,
   },
@@ -531,6 +537,18 @@ export const PREVIEW_CASES = [
     query: 'check&state=empty&settings=chat&quota=ready&theme=dark&width=360',
     width: 360,
     height: 1200,
+  },
+  {
+    name: 'settings-chat-narrow-en',
+    query: 'check&state=empty&settings=chat&quota=ready&lang=en&theme=dark&width=360',
+    width: 360,
+    height: 1300,
+  },
+  {
+    name: 'settings-chat-zoom',
+    query: 'check&state=empty&settings=chat&quota=ready&zoom=2&theme=light&width=800',
+    width: 800,
+    height: 2500,
   },
   {
     name: 'settings-mcp-light',

@@ -143,7 +143,7 @@ describe('chat run ownership', () => {
     const handleEnd = viewSource.indexOf('private setLoading(', handleStart);
     const handleSource = viewSource.slice(handleStart, handleEnd);
     const userMessageIndex = handleSource.indexOf("this.addMessage('user'");
-    const assistantMessageIndex = handleSource.indexOf("this.addMessage(\n      'assistant'");
+    const assistantMessageIndex = handleSource.indexOf("this.addMessage('assistant'");
     const saveIndex = handleSource.indexOf('await this.saveCurrentSession()', userMessageIndex);
     const collectToolsIndex = handleSource.indexOf(
       'await this.collectToolDefinitions(',

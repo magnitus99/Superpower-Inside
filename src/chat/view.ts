@@ -2,7 +2,10 @@ import { ItemView, Menu, WorkspaceLeaf, Notice, TFile, setIcon, type Events } fr
 import { resolveProviderModelRef, type PluginLike } from '../settings';
 import { renderProviderQuota } from '../llm/provider-quota-display';
 
-async function withSourceRelease<T>(source: { release?: () => void | Promise<void> } | null, action: () => Promise<T>): Promise<T> {
+async function withSourceRelease<T>(
+  source: { release?: () => void | Promise<void> } | null,
+  action: () => Promise<T>,
+): Promise<T> {
   try {
     return await action();
   } finally {
@@ -31,6 +34,8 @@ import type {
 } from './types';
 import type { ContextAttachment, SourceCitation } from './types';
 import { formatAnswerNoteContent, loadChat, saveChat } from './persistence';
+import { CoalescingSaveQueue } from './session-save-queue';
+import { retryTransientFileOperation } from './session-save-retry';
 import { buildChatTraceConfigSnapshot } from '../debug/chat-trace-config';
 import { buildChatTraceRuntimeSnapshot } from '../debug/chat-trace-runtime';
 import { SaveAnswerModal } from './save-answer-modal';
@@ -82,6 +87,7 @@ import {
 import { reviewIndexedVault, toModelIndexedEvidenceDossier } from '../agent/indexed-vault-review';
 import { captureReviewGuard, ReviewScopeChangedError } from '../agent/review-currentness';
 import { appLogger } from '../utils/logger';
+import { formatUserFacingError } from '../utils/user-facing-error';
 import { collectIndexedSearchSource } from '../search/indexed-search-deps';
 import { combineEvidenceQueryVariants } from '../search/lexical-search-source';
 import { expandVaultSearchQuery } from '../agent/query-expansion';
@@ -116,10 +122,7 @@ import {
 } from './chat-composer';
 import { evaluateToolTrace } from './quality-evaluation';
 import { renderSearchIndexingProgress } from '../core/indexing-progress-view';
-import {
-  createChatReadinessSnapshot,
-  type ChatReadinessItem,
-} from './chat-readiness';
+import { createChatReadinessSnapshot, type ChatReadinessItem } from './chat-readiness';
 import { waitForRetrievalReady } from './retrieval-wait';
 import {
   createChatMessageMetaItems,
@@ -283,6 +286,8 @@ export class ChatView extends ItemView {
   private autoScroll: boolean;
   private session: SessionState;
   private autoSaveTimer: number | null;
+  private sessionSaveQueue?: CoalescingSaveQueue;
+  private sessionDirtyVersion: number;
 
   private container: HTMLElement | null;
   private headerEl: HTMLElement | null;
@@ -351,6 +356,8 @@ export class ChatView extends ItemView {
       providerSessionId: deriveProviderSessionId(),
     };
     this.autoSaveTimer = null;
+    this.sessionDirtyVersion = 0;
+    this.sessionSaveQueue = new CoalescingSaveQueue(() => this.persistCurrentSession());
     this.messageEls = new Map();
     this.container = null;
     this.headerEl = null;
@@ -463,7 +470,9 @@ export class ChatView extends ItemView {
   }
 
   private registerRefreshBusEvents(): void {
-    this.refreshBusUnsubscribers.push(this.plugin.refreshBus.on('quota', () => this.renderModelQuota()));
+    this.refreshBusUnsubscribers.push(
+      this.plugin.refreshBus.on('quota', () => this.renderModelQuota()),
+    );
     this.refreshBusUnsubscribers.push(
       this.plugin.refreshBus.on('mcp', () => {
         this.renderChatReadiness();
@@ -664,7 +673,10 @@ export class ChatView extends ItemView {
     });
     runStatusIcon.addClass('superpower-inside-composer-spinner');
     runStatusIcon.setAttribute('aria-hidden', 'true');
-    runStatus.createSpan({ cls: 'superpower-inside-chat-run-control-label', text: t('chatRunActive') });
+    runStatus.createSpan({
+      cls: 'superpower-inside-chat-run-control-label',
+      text: t('chatRunActive'),
+    });
 
     this.contextPreviewEl = wrapper.createDiv({
       cls: 'superpower-inside-chat-context-preview',
@@ -707,7 +719,10 @@ export class ChatView extends ItemView {
       cls: 'superpower-inside-chat-model-select',
       attr: { 'aria-label': t('modelSelector') },
     });
-    this.modelQuotaEl = toolbar.createSpan({ cls: 'superpower-inside-provider-quota superpower-inside-chat-quota', attr: { 'aria-live': 'polite', 'aria-atomic': 'true' } });
+    this.modelQuotaEl = toolbar.createSpan({
+      cls: 'superpower-inside-provider-quota superpower-inside-chat-quota',
+      attr: { 'aria-live': 'polite', 'aria-atomic': 'true' },
+    });
     this.modelSelectEl.addEventListener('change', () => this.renderChatReadiness());
     this.populateModelSelect();
 
@@ -754,7 +769,10 @@ export class ChatView extends ItemView {
     );
   }
 
-  private invalidateActiveChatRun(restoreDraft: boolean, cause: 'view-close' | 'stop' | 'clear' | 'new-session' | 'load-session' | 'history'): void {
+  private invalidateActiveChatRun(
+    restoreDraft: boolean,
+    cause: 'view-close' | 'stop' | 'clear' | 'new-session' | 'load-session' | 'history',
+  ): void {
     const run = this.activeRun;
     if (run) {
       run.controller.abort();
@@ -846,7 +864,12 @@ export class ChatView extends ItemView {
     const selected = this.modelSelectEl?.value ?? this.plugin.settings.chat.defaultModel;
     const resolved = resolveProviderModelRef(this.plugin.settings, selected);
     this.modelQuotaEl.hidden = !resolved;
-    if (resolved) renderProviderQuota(this.modelQuotaEl, resolved.profile, this.plugin.providerQuota?.get(resolved.profile.id));
+    if (resolved)
+      renderProviderQuota(
+        this.modelQuotaEl,
+        resolved.profile,
+        this.plugin.providerQuota?.get(resolved.profile.id),
+      );
     else this.modelQuotaEl.empty();
   }
 
@@ -860,7 +883,9 @@ export class ChatView extends ItemView {
     }
     const searchStatus = this.plugin.getSearchStatusSnapshot?.();
     // null은 현재 snapshot의 확정된 idle이며 이전 별칭 요약으로 대체하지 않습니다.
-    const indexing = searchStatus ? searchStatus.indexing : this.plugin.getSearchIndexingProgressSummary?.() ?? null;
+    const indexing = searchStatus
+      ? searchStatus.indexing
+      : (this.plugin.getSearchIndexingProgressSummary?.() ?? null);
     const snapshot = createChatReadinessSnapshot({
       enabledProviderCount: this.getEnabledProviderCount(),
       availableModelCount: this.getAvailableModelCount(),
@@ -877,7 +902,9 @@ export class ChatView extends ItemView {
     this.readinessEl.className = `superpower-inside-chat-readiness ${snapshot.status}`;
     setHidden(this.readinessEl, snapshot.items.length === 0);
     if (this.sendBtn && !this.isStreaming) this.sendBtn.disabled = snapshot.blocksSend;
-    let list = this.readinessEl.querySelector<HTMLElement>('.superpower-inside-chat-readiness-items');
+    let list = this.readinessEl.querySelector<HTMLElement>(
+      '.superpower-inside-chat-readiness-items',
+    );
     if (!list) list = this.readinessEl.createDiv({ cls: 'superpower-inside-chat-readiness-items' });
     for (const row of Array.from(list.children)) {
       const visible = snapshot.items.some((item) =>
@@ -892,7 +919,8 @@ export class ChatView extends ItemView {
       if (item.kind === 'rag' && indexing) {
         row.toggleClass('has-progress', true);
         for (const child of Array.from(row.children)) {
-          if (!child.classList.contains('superpower-inside-indexing-progress')) setHidden(child as HTMLElement, true);
+          if (!child.classList.contains('superpower-inside-indexing-progress'))
+            setHidden(child as HTMLElement, true);
         }
         renderSearchIndexingProgress(row, indexing);
         const widget = row.querySelector<HTMLElement>('.superpower-inside-indexing-progress');
@@ -918,7 +946,9 @@ export class ChatView extends ItemView {
         setHidden(detail, false);
         if (detail.textContent !== item.detail) detail.setText(item.detail);
       }
-      const action = row.querySelector<HTMLButtonElement>('.superpower-inside-chat-readiness-action');
+      const action = row.querySelector<HTMLButtonElement>(
+        '.superpower-inside-chat-readiness-action',
+      );
       if (item.action) {
         if (!action) throw new Error('Readiness action control is missing.');
         action.setAttribute('data-action', item.action);
@@ -1587,9 +1617,9 @@ export class ChatView extends ItemView {
         hasAnswer: Boolean(content.trim() || assistantQuestion),
         hasWork: Boolean(
           reasoning?.trim() ||
-            calls.length ||
-            shouldShowStreamingPlaceholders ||
-            progressText?.trim(),
+          calls.length ||
+          shouldShowStreamingPlaceholders ||
+          progressText?.trim(),
         ),
         sourceCount,
         isComplete: !this.isStreaming && Boolean(content.trim() || assistantQuestion),
@@ -1786,9 +1816,9 @@ export class ChatView extends ItemView {
       hasAnswer: Boolean(content.trim() || assistantQuestion),
       hasWork: Boolean(
         reasoning?.trim() ||
-          toolCalls?.length ||
-          progressText?.trim() ||
-          (!isDone && !content.trim()),
+        toolCalls?.length ||
+        progressText?.trim() ||
+        (!isDone && !content.trim()),
       ),
       sourceCount: this.getAssistantResponseSourceCount({
         citations,
@@ -1944,7 +1974,7 @@ export class ChatView extends ItemView {
       await this.app.workspace.getLeaf(false).openFile(file);
       new Notice(t('sourceOpenedNotice', { path }));
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = formatUserFacingError(err);
       new Notice(t('sourceOpenFailedNotice', { message }), 5000);
     }
   }
@@ -1964,7 +1994,7 @@ export class ChatView extends ItemView {
       setIconButtonLabel(button, t('copied'));
       window.setTimeout(() => setIconButtonLabel(button, t('sourceCopyLinkAction')), 1500);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = formatUserFacingError(err);
       new Notice(t('sourceCopyLinkFailedNotice', { message }), 5000);
     }
   }
@@ -1991,7 +2021,7 @@ export class ChatView extends ItemView {
       );
       new Notice(t('sourceInsertedNotice'));
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = formatUserFacingError(err);
       new Notice(t('sourceInsertFailedNotice', { message }), 5000);
     }
   }
@@ -2337,10 +2367,7 @@ export class ChatView extends ItemView {
           rootClassName: 'superpower-inside-chat-error-diagnostics',
           buttonClassName: 'superpower-inside-chat-error-diagnostics-toggle',
         });
-        registerActionButton(
-          diagnostics.button,
-          createChatMessageActionId('error-diagnostics'),
-        );
+        registerActionButton(diagnostics.button, createChatMessageActionId('error-diagnostics'));
         diagnostics.panel.createEl('pre', {
           text: redactDebugDetail(msg.errorMessage),
         });
@@ -2492,13 +2519,11 @@ export class ChatView extends ItemView {
         return;
       case 'copy-debug':
         try {
-          await navigator.clipboard.writeText(
-            redactDebugDetail(msg.errorMessage ?? msg.content),
-          );
+          await navigator.clipboard.writeText(redactDebugDetail(msg.errorMessage ?? msg.content));
           setIconButtonLabel(button, t('copied'));
           window.setTimeout(() => setIconButtonLabel(button, action.label), 1500);
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
+          const message = formatUserFacingError(error);
           new Notice(t('messageCopyFailedNotice', { message }), 5000);
         }
         return;
@@ -2533,7 +2558,7 @@ export class ChatView extends ItemView {
       setIconButtonLabel(button, t('copied'));
       window.setTimeout(() => setIconButtonLabel(button, t('messageCopyAction')), 1500);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = formatUserFacingError(err);
       new Notice(t('messageCopyFailedNotice', { message }), 5000);
     }
   }
@@ -2549,7 +2574,7 @@ export class ChatView extends ItemView {
       await this.app.vault.append(active, `\n\n${formatAnswerNoteContent(msg)}\n`);
       new Notice(t('messageInsertedNotice'));
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = formatUserFacingError(err);
       new Notice(t('messageInsertFailedNotice', { message }), 5000);
     }
   }
@@ -2657,7 +2682,7 @@ export class ChatView extends ItemView {
       await this.saveCurrentSession();
       new Notice(t('branchSessionCreatedNotice'));
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = formatUserFacingError(err);
       new Notice(t('branchSessionFailedNotice', { message }), 5000);
     }
   }
@@ -2758,6 +2783,8 @@ export class ChatView extends ItemView {
 
   private markDirtyAndAutoSave(): void {
     this.session.isDirty = true;
+    this.sessionDirtyVersion = (this.sessionDirtyVersion ?? 0) + 1;
+    if (!this.isStreaming) this.sessionSaveQueue?.markPending();
     this.updateSessionTitle();
     this.updateHeaderTitle();
 
@@ -2812,29 +2839,48 @@ export class ChatView extends ItemView {
       this.resetMissingSession(this.session.filePath);
       return;
     }
+    await this.ensureSessionSaveQueue().run();
+  }
 
+  private ensureSessionSaveQueue(): CoalescingSaveQueue {
+    this.sessionSaveQueue ??= new CoalescingSaveQueue(() => this.persistCurrentSession());
+    return this.sessionSaveQueue;
+  }
+
+  private async persistCurrentSession(): Promise<void> {
+    const folder = this.plugin.settings.chat.saveFolder;
+    if (!folder || this.messages.length === 0 || !this.session.isDirty) return;
+    if (this.session.filePath && !this.getCurrentSessionFile()) {
+      this.resetMissingSession(this.session.filePath);
+      return;
+    }
+    const session = this.session;
+    const dirtyVersion = this.sessionDirtyVersion ?? 0;
+    const filePath = session.filePath;
+    const title = session.title;
+    const systemPrompt = this.sessionSystemPrompt;
+    const debugTrace = this.plugin.settings.chatDebugTrace.enabled
+      ? {
+          enabled: true,
+          config: buildChatTraceConfigSnapshot(this.plugin.settings),
+          runtime: buildChatTraceRuntimeSnapshot(this.plugin),
+        }
+      : undefined;
     try {
-      const file = await saveChat(
-        this.app.vault,
-        this.messages,
-        folder,
-        this.sessionSystemPrompt ?? undefined,
-        {
-          filePath: this.session.filePath ?? undefined,
-          title: this.session.title || undefined,
-          debugTrace: this.plugin.settings.chatDebugTrace.enabled
-            ? {
-                enabled: true,
-                config: buildChatTraceConfigSnapshot(this.plugin.settings),
-                runtime: buildChatTraceRuntimeSnapshot(this.plugin),
-              }
-            : undefined,
-        },
+      const file = await retryTransientFileOperation(() =>
+        saveChat(this.app.vault, this.messages, folder, systemPrompt ?? undefined, {
+          filePath: filePath ?? undefined,
+          title: title || undefined,
+          debugTrace,
+        }),
       );
-      this.session.filePath = file.path;
-      this.session.isDirty = false;
+      if (this.session !== session) return;
+      session.filePath = file.path;
+      if ((this.sessionDirtyVersion ?? 0) === dirtyVersion) {
+        session.isDirty = false;
+        this.clearAutoSaveTimer();
+      }
       this.plugin.refreshBus.emit('sessions', { status: 'success' });
-      this.clearAutoSaveTimer();
       this.updateHeaderTitle();
     } catch (err) {
       this.plugin.logger.error(t('chatAutoSaveFailedLog'), {
@@ -2867,9 +2913,7 @@ export class ChatView extends ItemView {
       this.rebuildMessagesDOM();
       this.updateHeaderTitle();
     } catch (err) {
-      new Notice(
-        t('chatLoadFailedNotice', { message: err instanceof Error ? err.message : String(err) }),
-      );
+      new Notice(t('chatLoadFailedNotice', { message: formatUserFacingError(err) }));
     }
   }
 
@@ -3096,7 +3140,7 @@ export class ChatView extends ItemView {
         updateDiagnostics();
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = formatUserFacingError(error);
       new Notice(t('chatProviderInitializationFailed', { message }), 7000);
       releaseSetupRun();
       return;
@@ -3183,8 +3227,7 @@ export class ChatView extends ItemView {
         this.pendingRegeneration = null;
         this.setLoading(false);
         this.setPreparationError(t('answerNotePreparing'));
-        const detail = error instanceof Error ? error.message : String(error);
-        new Notice(t('contextSearchLoadFailed', { error: redactDebugDetail(detail) }), 5000);
+        new Notice(t('contextSearchLoadFailed', { error: formatUserFacingError(error) }), 5000);
       }
       return;
     }
@@ -3201,6 +3244,15 @@ export class ChatView extends ItemView {
             modelContext: provider.contextBudget,
           }
         : undefined;
+    const compatibilityToolProtocol =
+      !providerCapability.toolCalling ||
+      this.compatibilityToolModels.has(`${key}\u0000${modelName}`);
+    const hasSystemPrompt =
+      Boolean(promptContext.systemPrompt) ||
+      promptContext.vaultSearchEnabled === true ||
+      wholeVaultResearch ||
+      (providerCapability.maxToolRounds > 0 &&
+        (compatibilityToolProtocol || mentionedServers.length > 0));
     const dataBoundarySnapshot = wholeVaultResearch
       ? createResearchDataBoundarySnapshot({
           providerLabel,
@@ -3212,7 +3264,7 @@ export class ChatView extends ItemView {
           model: modelName,
           hasUserQuestion: true,
           recentConversationMessageCount: this.messages.length,
-          hasSystemPrompt: true,
+          hasSystemPrompt,
           attachments: promptContext.attachments,
           citations: promptContext.citations,
           mcpServerNames: promptContext.preparedMcpServerNames ?? [],
@@ -3300,23 +3352,17 @@ export class ChatView extends ItemView {
       : providerCapability.streaming
         ? undefined
         : waitStatus.headline;
-    const assistantId = this.addMessage(
-      'assistant',
-      '',
-      undefined,
-      undefined,
-      {
-        providerKey: key,
-        usageSnapshot,
-        providerLabel,
-        model: modelName,
-        providerCapability,
-        progressText: initialProgressText,
-        ...toTurnMeta(),
-        ...contextMeta,
-        ...assistantVariantMeta,
-      },
-    );
+    const assistantId = this.addMessage('assistant', '', undefined, undefined, {
+      providerKey: key,
+      usageSnapshot,
+      providerLabel,
+      model: modelName,
+      providerCapability,
+      progressText: initialProgressText,
+      ...toTurnMeta(),
+      ...contextMeta,
+      ...assistantVariantMeta,
+    });
     diagnosticsTarget.messageId = assistantId;
     const assistantWrapper = this.messageEls.get(assistantId);
     if (assistantWrapper) {
@@ -3341,8 +3387,13 @@ export class ChatView extends ItemView {
         if (!isChatRunActive(this.activeRun, run)) return;
         if (waitResult !== 'ready') {
           const cancelled = waitResult === 'changed';
-          const content = t(cancelled ? 'chatRetrievalWaitChanged'
-            : waitResult === 'timeout' ? 'chatRetrievalWaitTimedOut' : 'chatRetrievalWaitFailed');
+          const content = t(
+            cancelled
+              ? 'chatRetrievalWaitChanged'
+              : waitResult === 'timeout'
+                ? 'chatRetrievalWaitTimedOut'
+                : 'chatRetrievalWaitFailed',
+          );
           this.updateMessage(assistantId, content, true, undefined, undefined, {
             ...contextMeta,
             ...applyTurnEvent(
@@ -3403,7 +3454,8 @@ export class ChatView extends ItemView {
         // 검색 계획 상한을 넘는 질문은 원문을 버리지 않고 첫 조각으로 시작하고 나머지는 변형으로 넘깁니다.
         const searchQuestion = splitLongQuestion(localSearchQuestion)[0] ?? localSearchQuestion;
         const scopeGuard = captureReviewGuard(
-          'send', () => isChatRunActive(this.activeRun, run),
+          'send',
+          () => isChatRunActive(this.activeRun, run),
           () => this.plugin.getRetrievalReadiness() === 'ready',
           () => JSON.stringify([this.plugin.settings.rag, this.plugin.settings.chat]),
         );
@@ -3428,105 +3480,117 @@ export class ChatView extends ItemView {
           true,
           12_000,
           loadQueryVariants,
-          restrictedSearch ? {
-            scopes: mentionedFolders.map((folder) => folder.name),
-            filters: mentionedTags.length > 0 ? { tags: mentionedTags } : undefined,
-          } : undefined,
+          restrictedSearch
+            ? {
+                scopes: mentionedFolders.map((folder) => folder.name),
+                filters: mentionedTags.length > 0 ? { tags: mentionedTags } : undefined,
+              }
+            : undefined,
         );
         const isReviewCurrent = () => scopeGuard.isCurrent(searchSource);
         const researchResult = await withSourceRelease(searchSource, async () => {
-        scopeGuard.assertCurrent(searchSource, 'collected');
-        const indexedPaths = searchSource ? await searchSource.getIndexedPaths() : [];
-        const reviewPaths = searchSource?.reviewPaths ?? indexedPaths;
-        const searchInventory = searchSource?.inventory;
-        let researchReasoning = '';
-        return reviewIndexedVault({
-          question: text,
-          indexedPaths: reviewPaths,
-          scopes: mentionedFolders.map((folder) => folder.name),
-          corpus: searchSource?.corpus,
-          candidates: searchSource?.candidates,
-          rankFollowup: searchSource?.rankFollowup,
-          discoveryCandidates: searchSource?.discoveryCandidates,
-          discoveryPaths: indexedPaths,
-          getFollowupPaths: async () => {
-            const { getSearchCandidateFiles } = await import('../utils/vault');
-            const files = await getSearchCandidateFiles(
-              this.app.vault, this.plugin.settings.rag, this.plugin.settings.chat,
-            );
-            return isReviewCurrent() ? files.map((file) => file.path) : [];
-          },
-          candidatesState: searchSource?.candidatesState,
-          inventory: searchInventory,
-          matchInventory: searchSource?.matchInventory,
-          expansionScope: searchSource?.expansionScope,
-          literalQuery: searchSource?.literalQuery,
-          openLiteralInventory: searchSource?.openLiteralInventory,
-          filters: mentionedTags.length > 0 ? { tags: mentionedTags } : undefined,
-          revisionReader: searchSource?.revisionReader,
-          sourceReader: searchSource?.sourceReader
-            ? (path, signal) => isReviewCurrent()
-              ? searchSource.sourceReader!(path, signal)
-              : Promise.resolve({ revision: null, text: null })
-            : undefined,
-          searchPlan: searchSource?.searchPlan,
-          queryVariants: combineEvidenceQueryVariants(
-            searchSource?.expandedQueryVariants,
-            searchSource?.queryVariants,
-          ),
-          provider,
-          systemPrompt: getEffectiveSystemPrompt(this.plugin.settings, this.sessionSystemPrompt),
-          previousUserQuestions,
-          scoringQuestion: localSearchQuestion,
-          deferAnswer,
-          documentScope: 'all',
-          exhaustiveReview: restrictedSearch ? false : searchSource?.exhaustiveReview === true,
-          isCurrent: isReviewCurrent,
-          onDiagnostics: (diagnostics) => {
-            if (!isChatRunActive(this.activeRun, run)) return;
-            indexedReviewDiagnostics = diagnostics;
-            contextMeta.indexedReviewDiagnostics = diagnostics;
-            updateDiagnostics();
-          },
-          signal: abortController.signal,
-          onProgress: (progress) => {
-            if (!isChatRunActive(this.activeRun, run)) return;
-            if (progress.phase === 'complete') return;
-            const progressText = t('vaultResearchProgress', {
-              phase: getVaultResearchPhaseLabel(progress.phase),
-              completed: progress.completedFiles,
-              total: progress.totalFiles,
-            });
-            this.updateMessage(assistantId, '', false, undefined, undefined, {
-              providerKey: key,
-              providerLabel,
-              model: modelName,
-              providerCapability,
-              progressText,
-              ...toTurnMeta(),
-              ...contextMeta,
-              ...assistantVariantMeta,
-            });
-          },
-          onReasoning: (delta) => {
-            if (!isChatRunActive(this.activeRun, run)) return;
-            researchReasoning += delta;
-            const message = this.messages.find((item) => item.id === assistantId);
-            this.updateMessage(assistantId, message?.content ?? '', false, researchReasoning);
-          },
-          onAnswer: (content) => {
-            if (!isChatRunActive(this.activeRun, run)) return;
-            this.updateMessage(assistantId, content, false, researchReasoning || undefined, undefined, {
-              providerKey: key,
-              providerLabel,
-              model: modelName,
-              providerCapability,
-              ...applyTurnEvent({ type: 'answer-delta' }),
-              ...contextMeta,
-              ...assistantVariantMeta,
-            });
-          },
-        });
+          scopeGuard.assertCurrent(searchSource, 'collected');
+          const indexedPaths = searchSource ? await searchSource.getIndexedPaths() : [];
+          const reviewPaths = searchSource?.reviewPaths ?? indexedPaths;
+          const searchInventory = searchSource?.inventory;
+          let researchReasoning = '';
+          return reviewIndexedVault({
+            question: text,
+            indexedPaths: reviewPaths,
+            scopes: mentionedFolders.map((folder) => folder.name),
+            corpus: searchSource?.corpus,
+            candidates: searchSource?.candidates,
+            rankFollowup: searchSource?.rankFollowup,
+            discoveryCandidates: searchSource?.discoveryCandidates,
+            discoveryPaths: indexedPaths,
+            getFollowupPaths: async () => {
+              const { getSearchCandidateFiles } = await import('../utils/vault');
+              const files = await getSearchCandidateFiles(
+                this.app.vault,
+                this.plugin.settings.rag,
+                this.plugin.settings.chat,
+              );
+              return isReviewCurrent() ? files.map((file) => file.path) : [];
+            },
+            candidatesState: searchSource?.candidatesState,
+            inventory: searchInventory,
+            matchInventory: searchSource?.matchInventory,
+            expansionScope: searchSource?.expansionScope,
+            literalQuery: searchSource?.literalQuery,
+            openLiteralInventory: searchSource?.openLiteralInventory,
+            filters: mentionedTags.length > 0 ? { tags: mentionedTags } : undefined,
+            revisionReader: searchSource?.revisionReader,
+            sourceReader: searchSource?.sourceReader
+              ? (path, signal) =>
+                  isReviewCurrent()
+                    ? searchSource.sourceReader!(path, signal)
+                    : Promise.resolve({ revision: null, text: null })
+              : undefined,
+            searchPlan: searchSource?.searchPlan,
+            queryVariants: combineEvidenceQueryVariants(
+              searchSource?.expandedQueryVariants,
+              searchSource?.queryVariants,
+            ),
+            provider,
+            systemPrompt: getEffectiveSystemPrompt(this.plugin.settings, this.sessionSystemPrompt),
+            previousUserQuestions,
+            scoringQuestion: localSearchQuestion,
+            deferAnswer,
+            documentScope: 'all',
+            exhaustiveReview: restrictedSearch ? false : searchSource?.exhaustiveReview === true,
+            isCurrent: isReviewCurrent,
+            onDiagnostics: (diagnostics) => {
+              if (!isChatRunActive(this.activeRun, run)) return;
+              indexedReviewDiagnostics = diagnostics;
+              contextMeta.indexedReviewDiagnostics = diagnostics;
+              updateDiagnostics();
+            },
+            signal: abortController.signal,
+            onProgress: (progress) => {
+              if (!isChatRunActive(this.activeRun, run)) return;
+              if (progress.phase === 'complete') return;
+              const progressText = t('vaultResearchProgress', {
+                phase: getVaultResearchPhaseLabel(progress.phase),
+                completed: progress.completedFiles,
+                total: progress.totalFiles,
+              });
+              this.updateMessage(assistantId, '', false, undefined, undefined, {
+                providerKey: key,
+                providerLabel,
+                model: modelName,
+                providerCapability,
+                progressText,
+                ...toTurnMeta(),
+                ...contextMeta,
+                ...assistantVariantMeta,
+              });
+            },
+            onReasoning: (delta) => {
+              if (!isChatRunActive(this.activeRun, run)) return;
+              researchReasoning += delta;
+              const message = this.messages.find((item) => item.id === assistantId);
+              this.updateMessage(assistantId, message?.content ?? '', false, researchReasoning);
+            },
+            onAnswer: (content) => {
+              if (!isChatRunActive(this.activeRun, run)) return;
+              this.updateMessage(
+                assistantId,
+                content,
+                false,
+                researchReasoning || undefined,
+                undefined,
+                {
+                  providerKey: key,
+                  providerLabel,
+                  model: modelName,
+                  providerCapability,
+                  ...applyTurnEvent({ type: 'answer-delta' }),
+                  ...contextMeta,
+                  ...assistantVariantMeta,
+                },
+              );
+            },
+          });
         });
         if (!isChatRunActive(this.activeRun, run)) return;
         scopeGuard.assertCurrent(searchSource, 'released');
@@ -4153,7 +4217,11 @@ export class ChatView extends ItemView {
         setHidden(this.typingIndicator, true);
       }
       if (err instanceof DOMException && err.name === 'AbortError') {
-        if (!run.controller.signal.aborted) appLogger.info('Upstream operation aborted with the chat signal still active.', { source: 'chat.run', data: { stage: 'send' } });
+        if (!run.controller.signal.aborted)
+          appLogger.info('Upstream operation aborted with the chat signal still active.', {
+            source: 'chat.run',
+            data: { stage: 'send' },
+          });
         if (ownsRun && assistantId) {
           const assistantMsg = this.messages.find((message) => message.id === assistantId);
           this.updateMessage(
@@ -5287,7 +5355,8 @@ export class ChatView extends ItemView {
             .map((mention) => mention.name);
           const resumeRestricted = resumeFolderScopes.length > 0 || resumeTags.length > 0;
           const scopeGuard = captureReviewGuard(
-            'resume', () => isChatRunActive(this.activeRun, run),
+            'resume',
+            () => isChatRunActive(this.activeRun, run),
             () => this.plugin.getRetrievalReadiness() === 'ready',
             () => JSON.stringify([this.plugin.settings.rag, this.plugin.settings.chat]),
           );
@@ -5312,55 +5381,57 @@ export class ChatView extends ItemView {
             true,
             12_000,
             undefined,
-            resumeRestricted ? {
-              scopes: resumeFolderScopes,
-              filters: resumeTags.length > 0 ? { tags: resumeTags } : undefined,
-            } : undefined,
+            resumeRestricted
+              ? {
+                  scopes: resumeFolderScopes,
+                  filters: resumeTags.length > 0 ? { tags: resumeTags } : undefined,
+                }
+              : undefined,
           );
           const isResumeReviewCurrent = () => scopeGuard.isCurrent(resumeSource);
           const researchResult = await withSourceRelease(resumeSource, async () => {
-          scopeGuard.assertCurrent(resumeSource, 'collected');
-          const indexedPaths = resumeSource ? await resumeSource.getIndexedPaths() : [];
-          const reviewPaths = resumeSource?.reviewPaths ?? indexedPaths;
-          const resumeInventory = resumeSource?.inventory;
-          return reviewIndexedVault({
-            question: currentQuestion,
-            indexedPaths: reviewPaths,
-            scopes: resumeFolderScopes,
-            corpus: resumeSource?.corpus,
-            candidates: resumeSource?.candidates,
-            discoveryCandidates: resumeSource?.discoveryCandidates,
-            discoveryPaths: indexedPaths,
-            candidatesState: resumeSource?.candidatesState,
-            inventory: resumeInventory,
-            matchInventory: resumeSource?.matchInventory,
-            expansionScope: resumeSource?.expansionScope,
-            literalQuery: resumeSource?.literalQuery,
-            openLiteralInventory: resumeSource?.openLiteralInventory,
-            filters: resumeTags.length > 0 ? { tags: resumeTags } : undefined,
-            revisionReader: resumeSource?.revisionReader,
-            sourceReader: resumeSource?.sourceReader,
-            searchPlan: resumeSource?.searchPlan,
-            queryVariants: combineEvidenceQueryVariants(
-              resumeSource?.expandedQueryVariants,
-              resumeSource?.queryVariants,
-            ),
-            provider,
-            previousUserQuestions,
-            scoringQuestion:
-              promptContext.scoringQuestion ??
-              expandVaultSearchQueryLocally(currentQuestion, previousUserQuestions),
-            deferAnswer: true,
-            documentScope: 'all',
-            exhaustiveReview: resumeRestricted ? false : resumeSource?.exhaustiveReview === true,
-            isCurrent: isResumeReviewCurrent,
-            signal: abortController.signal,
-            onDiagnostics: (diagnostics) => {
-              if (!isChatRunActive(this.activeRun, run)) return;
-              message.indexedReviewDiagnostics = diagnostics;
-              this.markDirtyAndAutoSave();
-            },
-          });
+            scopeGuard.assertCurrent(resumeSource, 'collected');
+            const indexedPaths = resumeSource ? await resumeSource.getIndexedPaths() : [];
+            const reviewPaths = resumeSource?.reviewPaths ?? indexedPaths;
+            const resumeInventory = resumeSource?.inventory;
+            return reviewIndexedVault({
+              question: currentQuestion,
+              indexedPaths: reviewPaths,
+              scopes: resumeFolderScopes,
+              corpus: resumeSource?.corpus,
+              candidates: resumeSource?.candidates,
+              discoveryCandidates: resumeSource?.discoveryCandidates,
+              discoveryPaths: indexedPaths,
+              candidatesState: resumeSource?.candidatesState,
+              inventory: resumeInventory,
+              matchInventory: resumeSource?.matchInventory,
+              expansionScope: resumeSource?.expansionScope,
+              literalQuery: resumeSource?.literalQuery,
+              openLiteralInventory: resumeSource?.openLiteralInventory,
+              filters: resumeTags.length > 0 ? { tags: resumeTags } : undefined,
+              revisionReader: resumeSource?.revisionReader,
+              sourceReader: resumeSource?.sourceReader,
+              searchPlan: resumeSource?.searchPlan,
+              queryVariants: combineEvidenceQueryVariants(
+                resumeSource?.expandedQueryVariants,
+                resumeSource?.queryVariants,
+              ),
+              provider,
+              previousUserQuestions,
+              scoringQuestion:
+                promptContext.scoringQuestion ??
+                expandVaultSearchQueryLocally(currentQuestion, previousUserQuestions),
+              deferAnswer: true,
+              documentScope: 'all',
+              exhaustiveReview: resumeRestricted ? false : resumeSource?.exhaustiveReview === true,
+              isCurrent: isResumeReviewCurrent,
+              signal: abortController.signal,
+              onDiagnostics: (diagnostics) => {
+                if (!isChatRunActive(this.activeRun, run)) return;
+                message.indexedReviewDiagnostics = diagnostics;
+                this.markDirtyAndAutoSave();
+              },
+            });
           });
           if (!isChatRunActive(this.activeRun, run)) return;
           scopeGuard.assertCurrent(resumeSource, 'released');
@@ -5399,7 +5470,11 @@ export class ChatView extends ItemView {
           model: message.model,
           hasUserQuestion: true,
           recentConversationMessageCount: Math.max(0, messageIndex),
-          hasSystemPrompt: true,
+          hasSystemPrompt:
+            Boolean(promptContext.systemPrompt) ||
+            toolDefinitions.length > 0 ||
+            !provider.capability.toolCalling ||
+            message.providerCapability?.toolCalling === false,
           attachments: promptContext.attachments,
           citations: promptContext.citations,
           mcpServerNames: promptContext.preparedMcpServerNames ?? [],
@@ -5475,7 +5550,11 @@ export class ChatView extends ItemView {
       setHidden(this.typingIndicator, true);
       const latestMessage = this.messages.find((item) => item.id === messageId);
       if (err instanceof DOMException && err.name === 'AbortError') {
-        if (!run.controller.signal.aborted) appLogger.info('Upstream operation aborted with the chat signal still active.', { source: 'chat.run', data: { stage: 'resume' } });
+        if (!run.controller.signal.aborted)
+          appLogger.info('Upstream operation aborted with the chat signal still active.', {
+            source: 'chat.run',
+            data: { stage: 'resume' },
+          });
         this.updateMessage(
           messageId,
           latestMessage?.content || t('chatGenerationStopped'),

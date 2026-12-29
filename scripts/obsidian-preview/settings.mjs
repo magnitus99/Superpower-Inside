@@ -603,32 +603,31 @@ export async function checkSettingsScreen({ root, tabName, params }) {
     const promptLabel = promptTextarea?.id
       ? systemPanel?.querySelector(`label[for="${CSS.escape(promptTextarea.id)}"]`)
       : null;
+    const promptSummary = systemButton
+      ?.querySelector('.superpower-inside-disclosure-summary')
+      ?.textContent?.trim();
+    const promptReset = systemPanel?.querySelector(
+      'button.superpower-inside-button.superpower-inside-chat-prompt-reset',
+    );
     check(
       Boolean(systemDisclosure) &&
         systemButton?.getAttribute('aria-expanded') === 'false' &&
         systemPanel?.classList.contains('is-collapsed') === true &&
-        (systemButton?.querySelector('.superpower-inside-disclosure-summary')?.textContent ?? '')
-          .trim().length > 0 &&
+        promptSummary === t('promptDefaultTitle') &&
+        promptTextarea?.value === '' &&
+        promptTextarea?.getAttribute('placeholder') === t('systemPromptPlaceholder') &&
         promptTextarea?.getAttribute('aria-label') === t('systemPrompt') &&
         Boolean(promptLabel) &&
-        Boolean(
-          systemPanel?.querySelector(
-            'button.superpower-inside-button.superpower-inside-chat-prompt-reset',
-          ),
-        ),
+        Boolean(promptReset) &&
+        (promptReset?.textContent ?? '').trim() === t('resetToDefault'),
       '시스템 프롬프트 접힘 행',
     );
-    const shortcutDisclosure = [...(systemPanel?.querySelectorAll('.superpower-inside-disclosure') ?? [])].find(
-      (disclosure) =>
-        disclosure.querySelector('.superpower-inside-disclosure-title')?.textContent?.trim() ===
-        t('chatPromptShortcutsTitle'),
-    );
     check(
-      Boolean(shortcutDisclosure) &&
-        shortcutDisclosure
-          ?.querySelector('.superpower-inside-disclosure-button')
-          ?.getAttribute('aria-expanded') === 'false',
-      '빠른 시작 프리셋 접힘',
+      !systemPanel?.querySelector('.superpower-inside-disclosure') &&
+        !activePanel?.querySelector(
+          '.superpower-inside-chat-preset-list, .superpower-inside-chat-preset-row, .superpower-inside-chat-preset-apply, .superpower-inside-settings-prompt-preview',
+        ),
+      '빠른 시작 프리셋 제거',
     );
 
     const folderControl = activePanel?.querySelector('.superpower-inside-folder-control');

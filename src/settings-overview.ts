@@ -25,6 +25,7 @@ import {
   PROVIDER_LABELS,
   resolveProviderProfileTone,
 } from './settings';
+import { formatUserFacingDetail } from './utils/user-facing-error';
 
 export type SettingsOverviewTone = 'neutral' | 'success' | 'warning' | 'danger';
 export type SettingsOverviewTarget = 'general' | 'providers' | 'rag' | 'chat' | 'mcp' | 'advanced';
@@ -308,7 +309,12 @@ function buildSearchMetric(runtime: SettingsOverviewRuntimeState): SettingsOverv
       value: t('chatReadinessSearchNotReady'),
       statusLabel: t('chatReadinessSearchNotReady'),
       detail: status
-        ? formatSearchFailureSummary(status.lastErrorStage, status.lastError)
+        ? formatSearchFailureSummary(
+            status.lastErrorStage,
+            status.lastError?.trim()
+              ? formatUserFacingDetail(status.lastError)
+              : status.lastError,
+          )
         : t('chatReadinessSearchNotReadyDetail'),
       tone: 'danger',
       target: 'rag',
@@ -430,8 +436,11 @@ function buildMcpRows(
       value: server.url ?? server.command,
       statusLabel: mcpStatusLabel(status),
       detail:
-        runtime?.error ??
-        (status === 'connected' ? t('overviewToolCallReady') : t('overviewConnectionCheck')),
+        runtime?.error?.trim()
+          ? formatUserFacingDetail(runtime.error)
+          : status === 'connected'
+            ? t('overviewToolCallReady')
+            : t('overviewConnectionCheck'),
       tone,
       target: 'mcp',
     };

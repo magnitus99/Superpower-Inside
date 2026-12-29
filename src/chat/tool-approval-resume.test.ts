@@ -153,11 +153,14 @@ describe('승인 대기 도구 provider 재개 계약', () => {
     const loopEnd = viewSource.indexOf('private getMentionedServerNames(', loopStart);
     const loopSource = viewSource.slice(loopStart, loopEnd);
 
-    expect(initialBoundarySource).toContain('hasSystemPrompt: true');
+    expect(initialBoundarySource).toContain('hasSystemPrompt,');
+    expect(handleSource).toContain('const hasSystemPrompt =');
+    expect(handleSource).toContain('Boolean(promptContext.systemPrompt)');
     expect(initialBoundarySource).toContain(
       'mcpServerNames: promptContext.preparedMcpServerNames ?? []',
     );
-    expect(resumeBoundarySource).toContain('hasSystemPrompt: true');
+    expect(resumeBoundarySource).toContain('hasSystemPrompt:');
+    expect(resumeBoundarySource).toContain('Boolean(promptContext.systemPrompt)');
     expect(resumeBoundarySource).toContain(
       'mcpServerNames: promptContext.preparedMcpServerNames ?? []',
     );

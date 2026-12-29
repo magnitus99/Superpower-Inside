@@ -2,6 +2,7 @@ import { Modal, Notice, type App } from 'obsidian';
 import { t } from '../i18n';
 import { createButton } from '../utils/ui-primitives';
 import { setIconButtonLabel } from '../utils/icon-button';
+import { formatUserFacingError } from '../utils/user-facing-error';
 import { saveAnswerNote } from './persistence';
 import type { ChatMessageWithMeta } from './types';
 
@@ -96,7 +97,7 @@ export class SaveAnswerModal extends Modal {
               .catch((error: unknown) => {
                 status.setText(
                   t('sourceOpenFailedNotice', {
-                    message: error instanceof Error ? error.message : String(error),
+                    message: formatUserFacingError(error),
                   }),
                 );
               });
@@ -104,22 +105,15 @@ export class SaveAnswerModal extends Modal {
           open.focus();
         })
         .catch((error: unknown) => {
+          const message = formatUserFacingError(error);
           if (!root.isConnected) {
-            new Notice(
-              t('savedAsNewNoteFailedNotice', {
-                message: error instanceof Error ? error.message : String(error),
-              }),
-            );
+            new Notice(t('savedAsNewNoteFailedNotice', { message }));
             return;
           }
           saving = false;
           name.disabled = folder.disabled = save.disabled = cancel.disabled = false;
           setIconButtonLabel(save, t('answerNoteSaveAction'));
-          status.setText(
-            t('savedAsNewNoteFailedNotice', {
-              message: error instanceof Error ? error.message : String(error),
-            }),
-          );
+          status.setText(t('savedAsNewNoteFailedNotice', { message }));
           save.focus();
         });
     });

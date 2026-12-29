@@ -938,21 +938,21 @@ describe('색인 엔진 근거 선별', () => {
     const forward = await collect(paths);
     const reversed = await collect([...paths].reverse());
     const forwardIds = forward?.evidence.map((item) => item.sourceId) ?? [];
-    // 전역 상위 32개만 엔진이 고르며 배치 순서는 결과에 남지 않습니다.
-    expect(forwardIds).toHaveLength(32);
+    // 전역 상위 64개만 엔진이 고르며 배치 순서는 결과에 남지 않습니다.
+    expect(forwardIds).toHaveLength(64);
     expect(forwardIds).toEqual(reversed?.evidence.map((item) => item.sourceId) ?? []);
     expect(forwardIds[0]).toBe(`${paths.at(-1)}#L1-L1`);
     expect(forward?.evidence.map((item) => item.rank)).toEqual(
       forwardIds.map((_, index) => index + 1),
     );
-    expect(forward?.plan.diagnostics.selectedChunks).toBe(32);
-    expect(forward?.plan.diagnostics.selectedDocuments).toBe(32);
+    expect(forward?.plan.diagnostics.selectedChunks).toBe(64);
+    expect(forward?.plan.diagnostics.selectedDocuments).toBe(64);
     expect(forward?.plan.diagnostics.truncated).toBe(true);
-    expect(forward?.plan.diagnostics.droppedDocuments.budget).toBe(225);
+    expect(forward?.plan.diagnostics.droppedDocuments.budget).toBe(193);
     expect(forward?.coverage.status).toBe('budget-exhausted');
     expect(forward?.coverage).toEqual(reversed?.coverage);
-    expect(forward?.rejected.filter((item) => item.status === 'unreviewed')).toHaveLength(225);
-    expect(reversed?.rejected.filter((item) => item.status === 'unreviewed')).toHaveLength(225);
+    expect(forward?.rejected.filter((item) => item.status === 'unreviewed')).toHaveLength(193);
+    expect(reversed?.rejected.filter((item) => item.status === 'unreviewed')).toHaveLength(193);
     expect(forward?.rejected.every((item) => item.status !== 'out-of-scope')).toBe(true);
     // path 배치가 나뉘어도 코퍼스 메타데이터가 plan 입력 문서마다 유지됩니다.
     const documents = vi
@@ -1002,7 +1002,7 @@ describe('색인 엔진 근거 선별', () => {
     expect(result?.plan.diagnostics.droppedDocuments.budget).toBe(1);
     expect(result?.plan.budget).toEqual({
       maxDocuments: 64,
-      maxPassages: 32,
+      maxPassages: 64,
       maxChars: 30,
       usedChars: 27,
     });

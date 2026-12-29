@@ -3,6 +3,7 @@ import { formatNumber, t } from '../i18n';
 import { isDomInstance } from '../utils/dom';
 import type { RefreshBus } from '../utils/refresh-bus';
 import { runActionWithFeedback } from '../utils/action-feedback';
+import { formatUserFacingError } from '../utils/user-facing-error';
 import { createButton, createIconButton, createListRow } from '../utils/ui-primitives';
 import { setIconButtonLabel } from '../utils/icon-button';
 import { deleteChat, listChatMetasAsync, renameChat } from './persistence';
@@ -281,7 +282,7 @@ export function openSessionHistoryModal(
                 return { status: 'success', detail: t('chatSessionDeletedNotice') };
               } catch (err) {
                 deleteConfirmPath = null;
-                const message = err instanceof Error ? err.message : String(err);
+                const message = formatUserFacingError(err);
                 return {
                   status: 'error',
                   detail: message,
@@ -351,7 +352,7 @@ export function openSessionHistoryModal(
             await loadMetas();
             return { status: 'success', detail: t('chatSessionRenamedNotice') };
           } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
+            const message = formatUserFacingError(err);
             return {
               status: 'error',
               detail: message,

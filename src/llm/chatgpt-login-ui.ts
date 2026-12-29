@@ -1,6 +1,7 @@
 import { Setting, type ButtonComponent } from 'obsidian';
 import { t } from '../i18n';
 import { chatGPTOAuth } from './chatgpt-oauth';
+import { formatUserFacingDetail } from '../utils/user-facing-error';
 
 /** 설정의 기존 행 구성으로 브라우저 로그인과 연결 상태를 표시한다. */
 export function buildChatGPTLoginSettings(
@@ -57,7 +58,13 @@ export function buildChatGPTLoginSettings(
       status.setText(t('chatGPTOAuthConnected'));
       await onChanged();
     } catch (error) {
-      status.setText(error instanceof Error ? error.message : t('chatGPTOAuthFailed'));
+      const detail =
+        error instanceof Error
+          ? error.message
+          : typeof error === 'string'
+            ? error
+            : t('chatGPTOAuthFailed');
+      status.setText(formatUserFacingDetail(detail));
     } finally {
       cancelLogin = undefined;
       update();

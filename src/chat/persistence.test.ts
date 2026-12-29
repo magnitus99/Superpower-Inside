@@ -3,7 +3,17 @@ import { TFile } from 'obsidian';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatMessageWithMeta } from './types';
 import { executeMcpToolCalls, type MCPRegistryLike } from './mcp-tool-execution';
-import { listChatMetasAsync, listChats, loadChat, saveChat, saveAnswerNote } from './persistence';
+import {
+  CHAT_SESSION_COMPACTION_THRESHOLD_BYTES,
+  MAX_MESSAGE_META_BYTES,
+  compactOversizedChatSessions,
+  listChatMetasAsync,
+  listChats,
+  loadChat,
+  normalizeChatSessionContent,
+  saveChat,
+  saveAnswerNote,
+} from './persistence';
 import { appendAssistantToolRound } from './tool-execution';
 import { planModelContextRust } from '../core/rust-core';
 import {
@@ -24,6 +34,198 @@ vi.mock('obsidian', () => {
 });
 
 describe('chat persistence', () => {
+  it('메시지 메타 인벤토리를 예산 안으로 제한하고 총계를 보존한다', async () => {
+    const vault = createVault();
+    const inventory = Array.from({ length: 48 }, (_, termIndex) => ({
+      query: `synthetic-term-${termIndex}`,
+      totalDocuments: 31,
+      totalChunks: 47,
+      totalOccurrences: 93,
+      documents: Array.from({ length: 24 }, (_, documentIndex) => ({
+        sourcePath: `Synthetic/Folder-${termIndex % 5}/Document-${documentIndex}-${'x'.repeat(80)}.md`,
+        occurrences: documentIndex + 1,
+      })),
+    }));
+    const message = createMessage({
+      role: 'assistant',
+      content: '합성 답변',
+      indexedMatchInventory: inventory,
+    });
+    const file = await saveChat(vault, [message], 'Chats');
+    const raw = await vault.cachedRead(file);
+    const comment = /<!-- superpower-inside-message\n([\s\S]*?)\n-->/.exec(raw);
+    expect(comment?.[1]).toBeDefined();
+    expect(new TextEncoder().encode(comment?.[1] ?? '').length).toBeLessThanOrEqual(
+      MAX_MESSAGE_META_BYTES,
+    );
+    const persisted = JSON.parse(comment?.[1] ?? '{}') as {
+      indexedMatchInventory?: Array<{
+        totalDocuments: number;
+        totalChunks: number;
+        totalOccurrences: number;
+        documents: unknown[];
+      }>;
+    };
+    expect(persisted.indexedMatchInventory).toHaveLength(48);
+    for (const [index, entry] of (persisted.indexedMatchInventory ?? []).entries()) {
+      expect(entry.totalDocuments).toBe(inventory[index].totalDocuments);
+      expect(entry.totalChunks).toBe(inventory[index].totalChunks);
+      expect(entry.totalOccurrences).toBe(inventory[index].totalOccurrences);
+      expect(entry.documents.length).toBeLessThanOrEqual(8);
+    }
+    const loaded = await loadChat(vault, file.path);
+    expect(loaded.messages[0].content).toBe(message.content);
+  });
+
+  it('비대한 레거시 세션 메타만 정규화하고 본문과 손상된 메타는 보존한다', () => {
+    const inventory = Array.from({ length: 80 }, (_, termIndex) => ({
+      query: `legacy-term-${termIndex}`,
+      totalDocuments: 300,
+      totalChunks: 400,
+      totalOccurrences: 900,
+      documents: Array.from({ length: 120 }, (_, documentIndex) => ({
+        sourcePath: `Legacy/Folder/Document-${documentIndex}-${'x'.repeat(40)}.md`,
+        occurrences: 2,
+      })),
+    }));
+    const meta = {
+      id: 'msg-legacy-huge',
+      role: 'assistant',
+      timestamp: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      status: 'complete',
+      indexedMatchInventory: inventory,
+      citations: [{ id: 'c1', filePath: 'Synthetic/A.md', preview: '요약' }],
+    };
+    const body = [
+      '---',
+      'title: "Synthetic Session"',
+      'messages: 1',
+      '---',
+      '',
+      '## Messages',
+      '',
+      '<!-- superpower-inside-message',
+      JSON.stringify(meta, null, 2),
+      '-->',
+      '### 1. Assistant',
+      '',
+      '#### Sources',
+      '',
+      '- **Synthetic/A.md**',
+      '',
+      '#### Answer',
+      '',
+      '<!-- superpower-inside-content-start -->',
+      '보존해야 할 본문입니다.',
+      '<!-- superpower-inside-content-end -->',
+      '<!-- /superpower-inside-message -->',
+      '',
+    ].join('\n');
+    const normalized = normalizeChatSessionContent(body);
+    expect(normalized.changed).toBe(true);
+    expect(normalized.content.length).toBeLessThan(body.length);
+    expect(normalized.content).toContain('---\ntitle: "Synthetic Session"\nmessages: 1\n---');
+    expect(normalized.content).toContain('#### Sources');
+    expect(normalized.content).toContain('보존해야 할 본문입니다.');
+    const persistedComment = /<!-- superpower-inside-message\n([\s\S]*?)\n-->/.exec(
+      normalized.content,
+    );
+    const persisted = JSON.parse(persistedComment?.[1] ?? '{}') as typeof meta;
+    expect(persisted.citations).toEqual(meta.citations);
+    expect(persisted.indexedMatchInventory).toHaveLength(80);
+    expect(persisted.indexedMatchInventory?.[0]?.totalDocuments).toBe(300);
+    expect(
+      persisted.indexedMatchInventory?.every((entry) => entry.documents.length <= 8) ?? false,
+    ).toBe(true);
+
+    const malformed = body.replace('"id": "msg-legacy-huge"', '"id": "broken"');
+    expect(normalizeChatSessionContent(malformed.replace('"status": "complete"', '"status"')).changed).toBe(false);
+    const unrelated = '---\ntitle: "Note"\n---\n\n일반 노트입니다.\n';
+    expect(normalizeChatSessionContent(unrelated)).toEqual({
+      content: unrelated,
+      changed: false,
+    });
+  });
+
+  it('비대한 채팅 세션 파일을 열려 있지 않을 때만 압축하고 실패 시 원본을 유지한다', async () => {
+    const vault = createVault();
+    const inventory = Array.from({ length: 40 }, (_, termIndex) => ({
+      query: `compact-term-${termIndex}`,
+      totalDocuments: 20,
+      totalChunks: 20,
+      totalOccurrences: 20,
+      documents: Array.from({ length: 20 }, (_, documentIndex) => ({
+        sourcePath: `Synthetic/Documents/Document-${documentIndex}-${'x'.repeat(320)}.md`,
+        occurrences: 1,
+      })),
+    }));
+    const meta = {
+      id: 'msg-compact',
+      role: 'assistant',
+      timestamp: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      status: 'complete',
+      indexedMatchInventory: inventory,
+    };
+    const fixture = (id: string) =>
+      [
+        '---',
+        'title: "Synthetic"',
+        'messages: 1',
+        '---',
+        '<!-- superpower-inside-message',
+        JSON.stringify({ ...meta, id }, null, 2),
+        '-->',
+        '### 1. Assistant',
+        '<!-- superpower-inside-content-start -->',
+        '본문',
+        '<!-- superpower-inside-content-end -->',
+        '<!-- /superpower-inside-message -->',
+      ].join('\n');
+    const big = fixture('msg-big');
+    const open = fixture('msg-open');
+    const failing = fixture('msg-fail');
+    expect(new TextEncoder().encode(big).length).toBeGreaterThan(
+      CHAT_SESSION_COMPACTION_THRESHOLD_BYTES,
+    );
+    vault.writeFile('Chats/big.md', big);
+    vault.writeFile('Chats/open.md', open);
+    vault.writeFile('Chats/fail.md', failing);
+    const originalModify = vault.modify.bind(vault);
+    vault.modify = async (file, content) => {
+      if (file.path === 'Chats/fail.md') throw new Error('EBUSY: synthetic');
+
+      return originalModify(file, content);
+    };
+    const result = await compactOversizedChatSessions(vault, 'Chats', {
+      isPathOpen: (path) => path === 'Chats/open.md',
+    });
+    expect(result.compacted).toBe(1);
+    expect(result.failed).toBe(1);
+    expect(result.skipped).toBe(1);
+    const compacted = await vault.cachedRead(vault.getAbstractFileByPath('Chats/big.md') as TFile);
+    expect(compacted.length).toBeLessThan(big.length);
+    expect(compacted).toContain('본문');
+    const skipped = await vault.cachedRead(vault.getAbstractFileByPath('Chats/open.md') as TFile);
+    expect(skipped).toBe(open);
+    const failed = await vault.cachedRead(vault.getAbstractFileByPath('Chats/fail.md') as TFile);
+    expect(failed).toBe(failing);
+  });
+
+  it('같은 세션 내용을 다시 저장할 때 파일을 다시 쓰지 않는다', async () => {
+    const vault = createVault();
+    const message = createMessage({ role: 'assistant', content: '중복 저장 확인' });
+    const file = await saveChat(vault, [message], 'Chats');
+    const before = await vault.cachedRead(file);
+    const modifySpy = vi.spyOn(vault, 'modify');
+    await saveChat(vault, [message], 'Chats', undefined, { filePath: file.path });
+    expect(modifySpy).not.toHaveBeenCalled();
+    expect(await vault.cachedRead(file)).toBe(before);
+  });
+
   it('발견 집계를 출처와 분리해 저장하고 손상된 집계만 제외한다', async () => {
     const inventory = [
       {
@@ -45,7 +247,7 @@ describe('chat persistence', () => {
     expect(loaded.messages[0].indexedMatchInventory).toEqual(inventory);
     expect(loaded.messages[0].citations).toEqual(message.citations);
     const raw = await vault.cachedRead(file);
-    await vault.modify(file, raw.replace('"totalDocuments": 5', '"totalDocuments": -1'));
+    await vault.modify(file, raw.replace('"totalDocuments":5', '"totalDocuments":-1'));
     const damaged = await loadChat(vault, file.path);
     expect(damaged.messages[0].indexedMatchInventory).toBeUndefined();
     expect(damaged.messages[0].content).toBe(message.content);
@@ -505,7 +707,7 @@ describe('chat persistence', () => {
     const raw = await vault.cachedRead(file);
     const loaded = await loadChat(vault, file.path);
 
-    expect(raw).toContain('"schemaVersion": 2');
+    expect(raw).toContain('"schemaVersion":2');
     expect(raw).toContain('[REDACTED]');
     expect(raw).not.toContain('secret-value');
     expect(raw).not.toContain('secret-token');
@@ -900,7 +1102,7 @@ describe('chat persistence', () => {
       filePath: 'Chats/legacy-skip.md',
     });
     const raw = await vault.cachedRead(saved);
-    expect(raw).toContain('"autoSearchReason": "disabled"');
+    expect(raw).toContain('"autoSearchReason":"disabled"');
     expect(raw).not.toContain('"autoRagReason"');
   });
 });

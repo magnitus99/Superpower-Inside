@@ -83,6 +83,30 @@ async function createService(): Promise<{ service: LexicalIndexService; host: Me
 }
 
 describe('collectLexicalSearchSource', () => {
+  it('caps match inventory documents per term while preserving whole-index totals', async () => {
+    const host = new MemoryHost(`lexical-inventory-cap-${crypto.randomUUID()}`);
+    for (let index = 0; index < 12; index += 1) {
+      host.put(`doc-${String(index).padStart(2, '0')}.md`, `alpha synthetic entry ${index}\n`);
+    }
+    const service = new LexicalIndexService(host);
+    try {
+      expect(await service.whenReady()).toBe(true);
+      const source = await collectLexicalSearchSource({
+        app: {} as App,
+        service,
+        settings,
+        question: 'alpha',
+        query: 'alpha',
+      });
+      const entry = source?.matchInventory?.find((item) => item.query === 'alpha');
+      expect(entry?.totalDocuments).toBe(12);
+      expect(entry?.totalChunks).toBe(12);
+      expect(entry?.documents).toHaveLength(8);
+    } finally {
+      service.dispose();
+    }
+  });
+
   it('maps lexical search documents to evidence candidates and inventory', async () => {
     const { service } = await createService();
     try {

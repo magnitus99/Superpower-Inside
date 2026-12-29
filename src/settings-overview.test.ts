@@ -303,7 +303,7 @@ describe('설정 Overview snapshot', () => {
 
     const degradedDetail = formatSearchFailureSummary(
       'indexing',
-      'SyntheticError: index build interrupted',
+      'index build interrupted',
     );
     const degraded = buildSettingsOverviewSnapshot({
       settings: buildSettings(),
@@ -335,6 +335,49 @@ describe('설정 Overview snapshot', () => {
       target: 'rag',
       actionLabel: t('overviewOpenRag'),
     });
+  });
+
+  it('검색 실패 이유와 MCP 오류에 절대 경로·코드·스택을 노출하지 않는다', () => {
+    const snapshot = buildSettingsOverviewSnapshot({
+      settings: buildSettings({
+        mcpServers: [{ name: 'local', command: 'node', args: [], env: {} }],
+      }),
+      runtime: buildRuntime({
+        searchStatus: buildSearchStatus({
+          indexedDocuments: 10,
+          failedDocuments: 2,
+          lastError:
+            "EPERM: operation not permitted, open 'C:\\Users\\Synthetic Vault\\index.json'\n    at async fs.open (node:internal/fs/promises:10:2)",
+          lastErrorStage: 'indexing',
+        }),
+        retrievalReadiness: 'degraded',
+        mcpConnectionState: 'error',
+        mcpServers: [
+          {
+            name: 'local',
+            status: 'error',
+            error:
+              "ENOENT: no such file or directory, open '/Users/synthetic/vault/mcp.json'\n    at async fs.open (node:internal/fs/promises:10:2)",
+          },
+        ],
+      }),
+    });
+
+    const ragDetail = snapshot.rag.detail;
+    expect(ragDetail).toBe(
+      formatSearchFailureSummary('indexing', t('userFacingErrorPermission')),
+    );
+    expect(ragDetail).not.toMatch(
+      /[A-Za-z]:[\\/]|\/Users\/|node:internal|\bEPERM\b|Synthetic/u,
+    );
+    const mcpDetail = snapshot.mcpRows[0]?.detail ?? '';
+    expect(mcpDetail).toBe(t('userFacingErrorNotFound'));
+    expect(mcpDetail).not.toMatch(
+      /[A-Za-z]:[\\/]|\/Users\/|node:internal|\bENOENT\b|Synthetic/u,
+    );
+    expect(snapshot.attentionItems).toContainEqual(
+      expect.objectContaining({ id: 'rag-retrieval-degraded', detail: ragDetail }),
+    );
   });
 
   it('모든 후보가 색인되면 최신으로 표시하고 실패 문서가 있으면 확인 필요로 표시한다', () => {

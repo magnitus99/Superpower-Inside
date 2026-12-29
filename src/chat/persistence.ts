@@ -1,6 +1,11 @@
 import { TFile, type FileManager, type Vault } from 'obsidian';
 import { t } from '../i18n';
 import type { ChatMessage } from '../llm/providers';
+import {
+  boundMatchInventory,
+  fitMatchInventoryWithinBytes,
+  MAX_PERSISTED_MATCH_INVENTORY_BYTES,
+} from '../search/match-inventory';
 import type {
   ChatMessageWithMeta,
   ChatSession,
@@ -38,6 +43,9 @@ const MESSAGE_COMMENT_CLOSE = `<!-- /${MESSAGE_PREFIX}-message -->`;
 const ENCODED_BLOCK_ATTR = 'encoding="base64"';
 const CHAT_SESSION_SCHEMA_VERSION = 2;
 const MAX_PERSISTED_TOOL_RESULT_SUMMARY_CHARS = 1_000;
+export const MAX_MESSAGE_META_BYTES = 64 * 1024;
+export const CHAT_SESSION_COMPACTION_THRESHOLD_BYTES = 256 * 1024;
+const MESSAGE_COMMENT_PATTERN = /<!-- superpower-inside-message\s*\r?\n([\s\S]*?)\r?\n-->/g;
 
 interface MessagePersistMeta {
   id: string;
@@ -223,6 +231,9 @@ export async function saveChat(
   const content = frontmatter + body.trimEnd() + '\n';
 
   if (existingFile instanceof TFile) {
+    if (comparableChatContent(existingContent) === comparableChatContent(content)) {
+      return existingFile;
+    }
     await vault.modify(existingFile, content);
     return existingFile;
   }
@@ -467,7 +478,7 @@ function formatMessage(
   };
   const lines = [
     `${MESSAGE_COMMENT_OPEN}`,
-    JSON.stringify(meta, null, 2),
+    serializeMessageMeta(meta),
     '-->',
     `### ${index}. ${formatRoleLabel(message.role)}`,
     '',
@@ -534,6 +545,115 @@ function formatMessage(
 
   lines.push(MESSAGE_COMMENT_CLOSE);
   return lines.join('\n');
+}
+
+function comparableChatContent(content: string): string {
+  return content
+    .replace(/^updated: .*$/m, 'updated: <timestamp>')
+    .replace(/^\| Updated \|.*\|$/m, '| Updated | <timestamp> |');
+}
+
+function utf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
+
+function serializeMessageMeta(meta: MessagePersistMeta): string {
+  const inventory = meta.indexedMatchInventory;
+  if (inventory) {
+    for (const cap of [8, 4, 2, 1, 0]) {
+      const bounded = boundMatchInventory(inventory, cap);
+      const serialized = JSON.stringify({ ...meta, indexedMatchInventory: bounded });
+      if (utf8ByteLength(serialized) <= MAX_MESSAGE_META_BYTES) return serialized;
+    }
+    const rest = { ...meta };
+    delete rest.indexedMatchInventory;
+    delete rest.indexedReviewDiagnostics;
+    const serialized = JSON.stringify(rest);
+    if (utf8ByteLength(serialized) <= MAX_MESSAGE_META_BYTES) return serialized;
+  }
+  const serialized = JSON.stringify(meta);
+  if (utf8ByteLength(serialized) <= MAX_MESSAGE_META_BYTES) return serialized;
+  const withoutDiagnostics = { ...meta };
+  delete withoutDiagnostics.indexedReviewDiagnostics;
+  return JSON.stringify(withoutDiagnostics);
+}
+
+/**
+ * 플러그인이 저장한 메시지 메타 주석만 압축·정규화합니다.
+ * 본문·출처 섹션·프런트매터·손상된 메타는 그대로 보존하며 더 작아질 때만 교체합니다.
+ */
+export function normalizeChatSessionContent(content: string): { content: string; changed: boolean } {
+  let changed = false;
+  const next = content.replace(
+    MESSAGE_COMMENT_PATTERN,
+    (block: string, rawJson: string): string => {
+      try {
+        const meta = JSON.parse(rawJson) as MessagePersistMeta;
+        if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return block;
+        if (meta.indexedMatchInventory) {
+          meta.indexedMatchInventory = fitMatchInventoryWithinBytes(
+            meta.indexedMatchInventory,
+            MAX_PERSISTED_MATCH_INVENTORY_BYTES,
+          );
+        }
+        const compacted = `${MESSAGE_COMMENT_OPEN}\n${serializeMessageMeta(meta)}\n-->`;
+        if (compacted.length >= block.length) return block;
+        changed = true;
+        return compacted;
+      } catch {
+        return block;
+      }
+    },
+  );
+  return changed ? { content: next, changed: true } : { content, changed: false };
+}
+
+export interface ChatSessionCompactionOptions {
+  thresholdBytes?: number;
+  isPathOpen?: (filePath: string) => boolean;
+}
+
+export interface ChatSessionCompactionResult {
+  compacted: number;
+  skipped: number;
+  failed: number;
+}
+
+/** 비대해진 기존 채팅 세션 메타를 한 번 정규화합니다. 실패한 파일은 원본을 유지합니다. */
+export async function compactOversizedChatSessions(
+  vault: Vault,
+  folderPath: string,
+  options: ChatSessionCompactionOptions = {},
+): Promise<ChatSessionCompactionResult> {
+  const threshold = options.thresholdBytes ?? CHAT_SESSION_COMPACTION_THRESHOLD_BYTES;
+  const result: ChatSessionCompactionResult = { compacted: 0, skipped: 0, failed: 0 };
+  for (const file of listChats(vault, folderPath)) {
+    if (file.stat.size < threshold || options.isPathOpen?.(file.path)) {
+      result.skipped += 1;
+      continue;
+    }
+    try {
+      const content = await vault.cachedRead(file);
+      if (!content.includes(MESSAGE_COMMENT_OPEN)) {
+        result.skipped += 1;
+        continue;
+      }
+      const normalized = normalizeChatSessionContent(content);
+      if (!normalized.changed) {
+        result.skipped += 1;
+        continue;
+      }
+      await vault.modify(file, normalized.content);
+      result.compacted += 1;
+    } catch (error) {
+      result.failed += 1;
+      appLogger.warn('Chat session metadata compaction failed.', {
+        source: 'chat.persistence',
+        error,
+      });
+    }
+  }
+  return result;
 }
 
 function formatToolCall(toolCall: ToolCallRecord): string {
@@ -616,7 +736,7 @@ function chatMessageFromRustPlan(plan: RustChatMessagePlan): ChatMessageWithMeta
     indexedReviewDiagnostics:
       plan.indexedReviewDiagnostics as ChatMessageWithMeta['indexedReviewDiagnostics'],
     indexedReviewNotice: plan.indexedReviewNotice,
-    indexedMatchInventory: plan.indexedMatchInventory,
+    indexedMatchInventory: boundMatchInventory(plan.indexedMatchInventory),
     errorKind: plan.errorKind as ChatMessageWithMeta['errorKind'],
     errorRetryAt: plan.errorRetryAt,
     actionHistory: plan.actionHistory as ChatMessageWithMeta['actionHistory'],

@@ -397,6 +397,30 @@ describe.each(cases.map((testCase) => [testCase.name, testCase] as const))(
       expect(harness.onChanged).not.toHaveBeenCalled();
     });
 
+    it.each([
+      [
+        "EACCES: permission denied, open 'C:\\Users\\Synthetic Vault\\oauth.json'\n    at async fs.writeFile (node:internal/fs/promises:10:2)",
+        'userFacingErrorPermission',
+      ],
+      [
+        "ENOENT: no such file or directory, open '/Users/synthetic/vault/oauth.json'\n    at async fs.readFile (node:internal/fs/promises:10:2)",
+        'userFacingErrorNotFound',
+      ],
+    ] as const)('경로·코드·스택이 포함된 시작 실패는 내부 정보 없이 상태에 표시한다', async (raw, key) => {
+      const harness = createLoginHarness(testCase, false);
+      harness.startLogin.mockRejectedValueOnce(new Error(raw));
+
+      harness.action.buttonEl.click();
+      await flush();
+
+      expect(harness.status.textContent).toBe(t(key));
+      expect(harness.status.textContent).not.toMatch(
+        /[A-Za-z]:[\\/]|\/Users\/|node:internal|\b(?:ENOENT|EACCES)\b|Synthetic/u,
+      );
+      expect(harness.action.buttonEl.disabled).toBe(false);
+      expect(harness.onChanged).not.toHaveBeenCalled();
+    });
+
     it('연결 상태에서 누르면 연결을 해제하고 변경 콜백 뒤 미연결 UI로 돌아간다', async () => {
       const harness = createLoginHarness(testCase, true);
       expect(harness.row.descEl.textContent).toBe(testCase.labels.connected);

@@ -1,4 +1,4 @@
-import { isLocalizedValue, t } from '../i18n';
+import { t } from '../i18n';
 import type { SuperpowerInsideSettings } from '../settings';
 
 export type PromptLibrarySource = 'default' | 'user' | 'generated';
@@ -9,72 +9,33 @@ export interface PromptLibraryEntry {
   description?: string;
   content: string;
   source: PromptLibrarySource;
-  directionPreset?: string;
-  directionText?: string;
   model?: string;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface PromptDirectionPreset {
-  id: string;
-  label: string;
-  instruction: string;
-}
-
 export const DEFAULT_OBSIDIAN_PROMPT_ID = 'default-obsidian-knowledge-work';
 
-export function getDefaultObsidianSystemPrompt(): string {
-  return t('defaultObsidianSystemPrompt');
+const LEGACY_BUILTIN_DEFAULT_PROMPTS = [
+  { hash: 'f8ef435e', length: 747 },
+  { hash: '4bd094cf', length: 1571 },
+] as const;
+
+function promptFingerprint(value: string): { hash: string; length: number } {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return { hash: (hash >>> 0).toString(16), length: value.length };
 }
 
-export interface ChatPromptPreset extends PromptDirectionPreset {
-  description: string;
-  prompt: string;
-}
-
-export function getChatPromptPresets(): ChatPromptPreset[] {
-  const cases: (PromptDirectionPreset & { description: string })[] = [
-    {
-      id: 'source-grounded',
-      label: t('promptPresetSourceGroundedLabel'),
-      description: t('promptPresetSourceGroundedDescription'),
-      instruction: t('promptPresetSourceGroundedInstruction'),
-    },
-    {
-      id: 'research-notes',
-      label: t('promptPresetResearchNotesLabel'),
-      description: t('promptPresetResearchNotesDescription'),
-      instruction: t('promptPresetResearchNotesInstruction'),
-    },
-    {
-      id: 'writing-draft',
-      label: t('promptPresetWritingDraftLabel'),
-      description: t('promptPresetWritingDraftDescription'),
-      instruction: t('promptPresetWritingDraftInstruction'),
-    },
-    {
-      id: 'study-coach',
-      label: t('promptPresetStudyCoachLabel'),
-      description: t('promptPresetStudyCoachDescription'),
-      instruction: t('promptPresetStudyCoachInstruction'),
-    },
-    {
-      id: 'project-notes',
-      label: t('promptPresetProjectNotesLabel'),
-      description: t('promptPresetProjectNotesDescription'),
-      instruction: t('promptPresetProjectNotesInstruction'),
-    },
-  ];
-  const sharedPrompt = getDefaultObsidianSystemPrompt();
-  return cases.map((preset) => ({
-    ...preset,
-    prompt: [sharedPrompt, preset.instruction].join('\n\n'),
-  }));
-}
-
-export function getPromptDirectionPresets(): PromptDirectionPreset[] {
-  return getChatPromptPresets().map(({ id, label, instruction }) => ({ id, label, instruction }));
+function isLegacyBuiltinDefaultPrompt(value: string): boolean {
+  const normalized = value.trim().replace(/\r\n/g, '\n');
+  const fingerprint = promptFingerprint(normalized);
+  return LEGACY_BUILTIN_DEFAULT_PROMPTS.some(
+    (entry) => entry.hash === fingerprint.hash && entry.length === fingerprint.length,
+  );
 }
 
 export function createDefaultPromptEntry(now = new Date().toISOString()): PromptLibraryEntry {
@@ -82,7 +43,7 @@ export function createDefaultPromptEntry(now = new Date().toISOString()): Prompt
     id: DEFAULT_OBSIDIAN_PROMPT_ID,
     title: t('promptDefaultTitle'),
     description: t('promptDefaultDescription'),
-    content: t('defaultObsidianSystemPrompt'),
+    content: '',
     source: 'default',
     createdAt: now,
     updatedAt: now,
@@ -94,8 +55,6 @@ export function createPromptEntry(input: {
   description?: string;
   content: string;
   source: PromptLibrarySource;
-  directionPreset?: string;
-  directionText?: string;
   model?: string;
   now?: string;
 }): PromptLibraryEntry {
@@ -106,8 +65,6 @@ export function createPromptEntry(input: {
     description: input.description?.trim() || undefined,
     content: input.content.trim(),
     source: input.source,
-    directionPreset: input.directionPreset || undefined,
-    directionText: input.directionText?.trim() || undefined,
     model: input.model || undefined,
     createdAt: now,
     updatedAt: now,
@@ -152,12 +109,7 @@ export function normalizePromptLibrary(
 
   const legacyPrompt = legacySystemPrompt?.trim();
   let legacyEntryId: string | null = null;
-  if (
-    !hasCanonicalPromptState &&
-    legacyPrompt &&
-    legacyPrompt !== getDefaultObsidianSystemPrompt() &&
-    !isLocalizedValue('defaultObsidianSystemPrompt', legacyPrompt)
-  ) {
+  if (!hasCanonicalPromptState && legacyPrompt && !isLegacyBuiltinDefaultPrompt(legacyPrompt)) {
     legacyEntryId = 'legacy-user-system-prompt';
     pushEntry({
       id: legacyEntryId,
@@ -242,12 +194,7 @@ export function getEffectiveSystemPrompt(
 ): string {
   const sessionPrompt = sessionSystemPrompt?.trim();
   if (sessionPrompt) return sessionPrompt;
-
-  const activePrompt = getActivePromptEntry(settings).content.trim();
-  if (activePrompt) return activePrompt;
-
-  const legacyPrompt = settings.chat.systemPrompt?.trim();
-  return legacyPrompt || t('defaultObsidianSystemPrompt');
+  return getActivePromptEntry(settings).content.trim();
 }
 
 function normalizePromptEntry(value: unknown): PromptLibraryEntry | null {
@@ -265,9 +212,6 @@ function normalizePromptEntry(value: unknown): PromptLibraryEntry | null {
     description: typeof item.description === 'string' ? item.description.trim() : undefined,
     content,
     source: source === 'default' || source === 'generated' || source === 'user' ? source : 'user',
-    directionPreset:
-      typeof item.directionPreset === 'string' ? item.directionPreset.trim() : undefined,
-    directionText: typeof item.directionText === 'string' ? item.directionText.trim() : undefined,
     model: typeof item.model === 'string' ? item.model.trim() : undefined,
     createdAt: typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString(),
     updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : new Date().toISOString(),

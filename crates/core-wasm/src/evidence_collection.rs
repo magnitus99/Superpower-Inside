@@ -465,6 +465,9 @@ fn query_terms_plan(value: &Value) -> Option<Value> {
                     EXPANDED_QUERY_TERM_WEIGHT,
                     EXPANDED_QUERY_SUBWORD_WEIGHT,
                 ) {
+                    if super::indexed_evidence::is_function_word(&token) {
+                        continue;
+                    }
                     push_weighted_query_term(&mut terms, token, weight, true);
                 }
             }

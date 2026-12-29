@@ -110,6 +110,31 @@ export function extractDocumentNames(paths) {
 }
 
 /**
+ * 저장된 채팅 세션 문서인지 확인합니다.
+ * @param {string} text 문서 본문
+ * @returns {boolean} 대화 기록 문서 여부
+ */
+export function isChatSessionDocument(text) {
+  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)?.[1];
+  if (!frontmatter) return false;
+  const tagsLine = /^tags:\s*(.*)$/m.exec(frontmatter);
+  if (!tagsLine) return false;
+  if (tagsLine[1].includes('superpower-inside-chat')) return true;
+  const rest = frontmatter.slice(tagsLine.index + tagsLine[0].length);
+  const block = /^(?:\r?\n[ \t]+-\s*[^\r\n]*)+/.exec(rest)?.[0] ?? '';
+  return block.includes('superpower-inside-chat');
+}
+
+/**
+ * 볼트 원문으로 사용할 문서만 고릅니다.
+ * @param {Array<{ path: string, text: string }>} documents 수집한 문서
+ * @returns {Array<{ path: string, text: string }>} 대화 기록을 제외한 문서
+ */
+export function filterVaultSourceDocuments(documents) {
+  return documents.filter((document) => !isChatSessionDocument(document.text));
+}
+
+/**
  * 볼트 텍스트를 검색 가능한 형태로 정규화합니다.
  * @param {string} text 볼트 본문
  * @returns {string} 공백이 접힌 본문
@@ -273,10 +298,17 @@ function main() {
     console.log('vault-leak check skipped: no local test vault');
     return;
   }
-  const documents = collectTextDocuments(vaultDirectory);
-  const vaultText = documents.map((path) => readFileSync(path, 'utf8')).join('\n');
+  const documents = filterVaultSourceDocuments(
+    collectTextDocuments(vaultDirectory).map((path) => ({
+      path,
+      text: readFileSync(path, 'utf8'),
+    })),
+  );
+  const vaultText = documents.map((document) => document.text).join('\n');
   const vaultDocumentNames = extractDocumentNames(
-    documents.map((path) => relative(vaultDirectory, path).split('\\').join('/')),
+    documents.map((document) =>
+      relative(vaultDirectory, document.path).split('\\').join('/'),
+    ),
   );
   const files = readTrackedFiles(staged);
   const leakage = findVaultLeakage({

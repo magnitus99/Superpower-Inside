@@ -71,6 +71,7 @@ const NUMBER_ONLY_DEMOTION: f64 = 0.45;
 const TEXT_COVERAGE_BONUS: f64 = 0.6;
 
 /// 질의에서 파싱한 토큰 하나입니다.
+#[derive(Clone)]
 struct QueryToken {
     /// 정규화된 토큰입니다.
     text: String,
@@ -91,6 +92,7 @@ struct QueryToken {
 }
 
 /// 질의에서 파싱한 정확 구문입니다.
+#[derive(Clone)]
 struct QueryPhrase {
     /// 소문자·단일 공백으로 정규화한 비교 문자열입니다.
     text: String,
@@ -1499,6 +1501,8 @@ struct PassageDraft {
     query_indexes: BTreeSet<usize>,
     /// 다른 질의 점수와 합치기 전에 독립 질의가 최상위로 지목한 귀속입니다.
     preferred_query_indexes: BTreeSet<usize>,
+    /// 원 질의(`0`) 또는 번역 질의 variant 그룹 index입니다.
+    scoring_group: usize,
 }
 /// 제목·경로 신호를 제외하고 선택한 구절 안의 실제 질의어만 모읍니다.
 fn passage_body_terms(
@@ -1864,6 +1868,7 @@ fn build_passage(
         preferred_query_indexes: BTreeSet::new(),
         field_matches: score.field_matches.clone(),
         highlights,
+        scoring_group: 0,
     }
 }
 
@@ -2276,6 +2281,71 @@ fn draft_chars(draft: &PassageDraft) -> usize {
         + draft.context_after.encode_utf16().count()
 }
 
+/// 교차 언어 질의 variant가 있으면 언어 그룹별 근거를 먼저 나눠 예약합니다.
+/// 원 질의와 같은 문자권 문서가 점수를 독점해도 다른 문자권의 검증 근거가 빠지지 않게 합니다.
+fn reserve_language_group_drafts(
+    drafts: &[PassageDraft],
+    max_passages: usize,
+    max_chars: usize,
+    selected: &mut BTreeSet<usize>,
+    selected_terms: &mut BTreeMap<String, BTreeSet<String>>,
+    used_chars: &mut usize,
+) {
+    let scoring_groups = drafts
+        .iter()
+        .map(|draft| draft.scoring_group)
+        .collect::<BTreeSet<_>>();
+    if scoring_groups.len() <= 1 {
+        return;
+    }
+    let quota = max_passages
+        .div_ceil(scoring_groups.len().saturating_mul(2))
+        .max(1);
+    let mut cursors = BTreeMap::<usize, usize>::new();
+    let mut selected_paths = BTreeSet::<String>::new();
+    for _ in 0..quota {
+        let mut added = false;
+        for group in &scoring_groups {
+            if selected.len() >= max_passages {
+                break;
+            }
+            let cursor = cursors.entry(*group).or_insert(0);
+            let mut chosen = None;
+            for (index, draft) in drafts.iter().enumerate().skip(*cursor) {
+                if draft.scoring_group != *group {
+                    continue;
+                }
+                *cursor = index.saturating_add(1);
+                if selected.contains(&index) || selected_paths.contains(&draft.path) {
+                    continue;
+                }
+                if (*used_chars).saturating_add(draft_chars(draft)) > max_chars {
+                    continue;
+                }
+                chosen = Some(index);
+                break;
+            }
+            let Some(index) = chosen else {
+                continue;
+            };
+            let Some(draft) = drafts.get(index) else {
+                continue;
+            };
+            *used_chars = (*used_chars).saturating_add(draft_chars(draft));
+            selected.insert(index);
+            selected_paths.insert(draft.path.clone());
+            selected_terms
+                .entry(draft.path.clone())
+                .or_default()
+                .extend(draft.body_terms.iter().cloned());
+            added = true;
+        }
+        if !added {
+            break;
+        }
+    }
+}
+
 /// facet 예약·문서 다양성·점수 순서로 선택할 구절 인덱스를 정합니다.
 fn select_evidence_indices(
     drafts: &[PassageDraft],
@@ -2286,6 +2356,14 @@ fn select_evidence_indices(
     let mut used_chars = 0_usize;
     let mut selected = BTreeSet::<usize>::new();
     let mut selected_terms = BTreeMap::<String, BTreeSet<String>>::new();
+    reserve_language_group_drafts(
+        drafts,
+        max_passages,
+        max_chars,
+        &mut selected,
+        &mut selected_terms,
+        &mut used_chars,
+    );
     // facet 예약은 일반 순위의 깊이 제한과 분리하되 최종 구절·문자 예산은 공유합니다.
     let nonzero_query_indexes = drafts
         .iter()
@@ -2436,10 +2514,69 @@ fn build_evidence_rows(
     (evidence, depth, used_chars, truncated, below_threshold)
 }
 
+/// 원 질의와 번역 variant를 각각 독립 점수 그룹으로 평가해 근거 초안을 모읍니다.
+fn language_group_drafts(
+    input: &PlanInput,
+    original_tokens: Vec<QueryToken>,
+    phrases: &[QueryPhrase],
+    variant_groups: Vec<Vec<QueryToken>>,
+    has_positive_phrase: bool,
+    has_comparison_facets: bool,
+) -> Vec<PassageDraft> {
+    let mut groups: Vec<(Vec<QueryToken>, Vec<QueryPhrase>)> = Vec::new();
+    if !original_tokens.is_empty() {
+        groups.push((original_tokens, phrases.to_vec()));
+    }
+    for group in variant_groups {
+        groups.push((group, Vec::new()));
+    }
+    let mut combined = Vec::new();
+    for (group_index, (group_tokens, group_phrases)) in groups.into_iter().enumerate() {
+        let group_terms = positive_terms(&group_tokens);
+        let Some(statistics) = batch_statistics(&input.documents, &group_terms) else {
+            continue;
+        };
+        let allowed = allowed_fields(&group_tokens);
+        let kinds = term_kinds(&group_tokens);
+        let atomic = atomic_identifiers(&group_tokens);
+        let negated = negated_terms(&group_tokens);
+        let scoring = PlanScoringContext {
+            candidates: &input.candidates,
+            statistics: &statistics,
+            allowed: &allowed,
+            kinds: &kinds,
+            atomic: &atomic,
+            phrases: &group_phrases,
+            negated: &negated,
+        };
+        let mut group_drafts = input
+            .documents
+            .iter()
+            .flat_map(|document| document_passage_drafts(document, &scoring))
+            .collect::<Vec<_>>();
+        for draft in &mut group_drafts {
+            draft.scoring_group = group_index;
+        }
+        // 구문 일치 초안이 하나라도 있으면 그 초안만 채택합니다. 배치 안에 전부
+        // 미일치면 구문이 코퍼스에 없는 경우이므로 토큰 일치 초안을 유지하고,
+        // 구문 보너스(`PHRASE_SIGNAL_BONUS`)만 받지 못하게 합니다.
+        if group_index == 0
+            && has_positive_phrase
+            && !has_comparison_facets
+            && group_drafts.iter().any(|draft| draft.phrase_matches > 0)
+        {
+            group_drafts.retain(|draft| draft.phrase_matches > 0);
+        }
+        combined.extend(group_drafts);
+    }
+    combined
+}
+
 /// 원문 구절·진단 계획을 조립합니다.
 fn plan_evidence(value: &Value) -> Option<Value> {
     let input = plan_input(value)?;
-    let (mut tokens, phrases) = parse_query(&input.question);
+    let (original_tokens, phrases) = parse_query(&input.question);
+    let mut tokens = original_tokens.clone();
     let variants = optional_string_array(value.get("queryVariants"))?;
     let facets = optional_string_array(value.get("queryFacets"))?;
     if value.get("queryFacets").is_some_and(|item| !item.is_null())
@@ -2461,8 +2598,10 @@ fn plan_evidence(value: &Value) -> Option<Value> {
     }
     // 기존 번역 구문은 후보 수집뿐 아니라 원문 구절의 lexical 평가에도 사용합니다.
     // 번역은 검색 힌트이므로 원래 부정·필드 연산자를 덮거나 직접 인용 구문을 만들지 않습니다.
+    let mut variant_groups: Vec<Vec<QueryToken>> = Vec::new();
     for variant in variants.iter().chain(&facets) {
         let (variant_tokens, _) = parse_query(variant);
+        let mut group = Vec::new();
         for mut token in variant_tokens {
             if token.negated || tokens.iter().any(|existing| existing.text == token.text) {
                 continue;
@@ -2476,12 +2615,13 @@ fn plan_evidence(value: &Value) -> Option<Value> {
             if token.kind == "quoted" {
                 token.kind = "term";
             }
+            group.push(token.clone());
             tokens.push(token);
         }
+        if !group.is_empty() {
+            variant_groups.push(group);
+        }
     }
-    let terms = positive_terms(&tokens);
-    let kinds = term_kinds(&tokens);
-    let negated = negated_terms(&tokens);
     let has_positive_phrase = phrases
         .iter()
         .any(|phrase| !phrase.negated && !phrase.text.is_empty());
@@ -2489,37 +2629,18 @@ fn plan_evidence(value: &Value) -> Option<Value> {
         .candidates
         .values()
         .any(|candidate| candidate.has_comparison_facet);
-    let statistics = batch_statistics(&input.documents, &terms)?;
-    let allowed = allowed_fields(&tokens);
-    let atomic = atomic_identifiers(&tokens);
-    let scoring = PlanScoringContext {
-        candidates: &input.candidates,
-        statistics: &statistics,
-        allowed: &allowed,
-        kinds: &kinds,
-        atomic: &atomic,
-        phrases: &phrases,
-        negated: &negated,
-    };
     let mut drafts = if facets.is_empty() {
-        input
-            .documents
-            .iter()
-            .flat_map(|document| document_passage_drafts(document, &scoring))
-            .collect()
+        language_group_drafts(
+            &input,
+            original_tokens,
+            &phrases,
+            variant_groups,
+            has_positive_phrase,
+            has_comparison_facets,
+        )
     } else {
         independent_facet_drafts(&input, &facets)?
     };
-    // 구문 일치 초안이 하나라도 있으면 그 초안만 채택합니다. 배치 안에 전부
-    // 미일치면 구문이 코퍼스에 없는 경우이므로 토큰 일치 초안을 유지하고,
-    // 구문 보너스(`PHRASE_SIGNAL_BONUS`)만 받지 못하게 합니다.
-    if has_positive_phrase
-        && facets.is_empty()
-        && !has_comparison_facets
-        && drafts.iter().any(|draft| draft.phrase_matches > 0)
-    {
-        drafts.retain(|draft| draft.phrase_matches > 0);
-    }
     let (evidence, depth, used_chars, truncated, below_threshold) = build_evidence_rows(
         &mut drafts,
         input.max_documents,
@@ -4017,6 +4138,60 @@ mod tests {
                 .and_then(Value::as_array)
                 .is_some_and(Vec::is_empty)
         );
+        assert_eq!(plan.pointer("/evidence/0/phraseMatches"), Some(&json!(0)));
+        assert!(
+            plan.get("queryTokens")
+                .and_then(Value::as_array)
+                .is_some_and(|tokens| tokens
+                    .iter()
+                    .any(|token| token.get("text") == Some(&json!("latency"))))
+        );
+    }
+
+    #[test]
+    fn plan_reserves_cross_language_variant_documents_against_dominant_original_script() {
+        let mut documents = (0..50)
+            .map(|index| {
+                json!({
+                    "path": format!("korean-{index:02}.md"),
+                    "text": "별빛 기록 보관 지연 분석 별빛 기록 보관 지연 분석",
+                    "revision": "1:1",
+                    "indexed": true
+                })
+            })
+            .collect::<Vec<_>>();
+        for index in 1..=6 {
+            documents.push(json!({
+                "path": format!("variant-{index}.md"),
+                "text": "Storage latency batching writes improve synthetic indexing.",
+                "revision": "1:1",
+                "indexed": true
+            }));
+        }
+        let input = json!({
+            "question": "별빛 기록 보관 지연 분석",
+            "queryVariants": ["storage latency batching writes"],
+            "documents": documents,
+            "budget": {"maxPassages": 32, "maxChars": 262_144, "maxDocuments": 64}
+        });
+        let plan = plan_of(&input);
+        let paths = plan
+            .get("evidence")
+            .and_then(Value::as_array)
+            .map_or(Vec::new(), |rows| {
+                rows.iter()
+                    .filter_map(|row| row.get("path").and_then(Value::as_str))
+                    .collect::<Vec<_>>()
+            });
+        for index in 1..=6 {
+            let path = format!("variant-{index}.md");
+            assert!(
+                paths.contains(&path.as_str()),
+                "variant document {path} missing"
+            );
+        }
+        assert!(paths.iter().any(|path| path.starts_with("korean-")));
+        assert!(paths.len() <= 32);
         assert_eq!(plan.pointer("/evidence/0/phraseMatches"), Some(&json!(0)));
         assert!(
             plan.get("queryTokens")
@@ -5704,6 +5879,7 @@ mod tests {
             candidate_rank: usize::MAX,
             query_indexes: BTreeSet::new(),
             preferred_query_indexes: BTreeSet::new(),
+            scoring_group: 0,
         };
         let drafts = [draft("abc"), draft("too long"), draft("def")];
         let (selected, used_chars) = super::select_evidence_indices(&drafts, 3, 3, 6);
@@ -5734,6 +5910,7 @@ mod tests {
             candidate_rank: query_index.map_or(usize::MAX, |_| 1000),
             query_indexes: query_index.into_iter().collect(),
             preferred_query_indexes: BTreeSet::new(),
+            scoring_group: 0,
         };
         let mut drafts = (0..8)
             .map(|index| draft(100.0 - f64::from(index), None))

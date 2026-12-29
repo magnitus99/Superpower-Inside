@@ -73,7 +73,6 @@ import { openUnreadableFilesModal } from './core/unreadable-files-modal';
 import {
   isValidSettingsFolderRust,
   parseSettingsNumberRust,
-  findReusablePromptRust,
   planChatModelStateRust,
   isExcludedPathRust,
   planProviderProfileStateRust,
@@ -89,11 +88,8 @@ import {
   type ProviderValidationSnapshot,
 } from './core/settings-display';
 import {
-  createPromptEntry,
   getActivePromptEntry,
-  getChatPromptPresets,
   resetActivePromptToDefault,
-  setActivePromptEntry,
   type PromptLibraryEntry,
   updateActivePromptContent,
 } from './chat/prompt-library';
@@ -156,6 +152,7 @@ import {
   type SettingsOverviewSnapshot,
 } from './settings-overview';
 import { type AppLogger, type LoggerConfig } from './utils/logger';
+import { formatUserFacingDetail, formatUserFacingError } from './utils/user-facing-error';
 import type { ProviderValidationFailureKind } from './llm/validation';
 interface StandardMcpServerEntry {
   command?: string;
@@ -1232,7 +1229,7 @@ export class ProviderModelImportModal extends Modal {
     try {
       if (await this.onSubmit([...this.selectedIds])) this.close();
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = formatUserFacingError(err);
       new Notice(t('autoSaveFailedNotice', { message }), 7000);
     } finally {
       if (this.addButton?.isConnected) this.addButton.disabled = false;
@@ -1820,9 +1817,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       action: actionControl,
     });
     actionHost?.remove();
-    const titleEl = elements.header.querySelector<HTMLElement>(
-      '.superpower-inside-section-title',
-    );
+    const titleEl = elements.header.querySelector<HTMLElement>('.superpower-inside-section-title');
     titleEl?.setAttribute('role', 'heading');
     titleEl?.setAttribute('aria-level', '3');
     const extraClasses = [options.variantClass, options.className]
@@ -1860,8 +1855,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       elements.headlineEl.setAttribute('role', 'status');
       elements.headlineEl.setAttribute('aria-atomic', 'true');
     }
-    const bodyEl =
-      band.querySelector<HTMLElement>('.superpower-inside-status-band-body') ?? band;
+    const bodyEl = band.querySelector<HTMLElement>('.superpower-inside-status-band-body') ?? band;
     const extra = bodyEl.createDiv({ cls: 'superpower-inside-status-band-extra' });
     const actions = band.createDiv({ cls: 'superpower-inside-status-band-action' });
     const createActionButton = (
@@ -2296,7 +2290,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           await this.plugin.resetPluginData();
           return { status: 'success', detail: t('pluginDataResetDone') };
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
+          const message = formatUserFacingError(err);
           return {
             status: 'error',
             detail: message,
@@ -2506,7 +2500,8 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     const lexical = this.plugin.getLexicalIndexService?.()?.getStatus() ?? null;
     const progressSummary = this.plugin.getSearchIndexingProgressSummary?.() ?? null;
     const paused = this.isSearchIndexPaused(lexical, progressSummary);
-    const unreadableDocuments = lexical?.unreadableDocuments ?? progressSummary?.unreadableFiles ?? 0;
+    const unreadableDocuments =
+      lexical?.unreadableDocuments ?? progressSummary?.unreadableFiles ?? 0;
     const counts = lexical ? { ...lexical, unreadableDocuments } : null;
     const terminalUnreadable =
       counts !== null &&
@@ -2547,7 +2542,10 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       statusLabel = t('chatReadinessSearchNotReady');
       tone = 'danger';
       detail = lexical
-        ? formatSearchFailureSummary(lexical.lastErrorStage, lexical.lastError)
+        ? formatSearchFailureSummary(
+            lexical.lastErrorStage,
+            lexical.lastError ? formatUserFacingDetail(lexical.lastError) : null,
+          )
         : t('chatReadinessSearchNotReadyDetail');
     } else if (readiness === 'preparing') {
       statusLabel = t('chatReadinessSearchIndexing');
@@ -2618,7 +2616,9 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           const status = service.getStatus();
           this.updateSearchStats();
           if (status.state === 'failed' || status.lastError) {
-            const message = status.lastError ?? t('autoSaveUnknownError');
+            const message = status.lastError
+              ? formatUserFacingError(status.lastError)
+              : t('autoSaveUnknownError');
             return {
               status: 'error' as const,
               detail: message,
@@ -2630,7 +2630,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
             detail: t('settingsAuto171', { v0: formatNumber(status.indexedDocuments) }),
           };
         } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
+          const msg = formatUserFacingError(err);
           this.updateSearchStats();
           return {
             status: 'error' as const,
@@ -2668,7 +2668,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         try {
           await service.syncNow();
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
+          const message = formatUserFacingError(err);
           this.updateSearchStats();
           return {
             status: 'error' as const,
@@ -2679,7 +2679,9 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         const status = service.getStatus();
         this.updateSearchStats();
         if (status.state === 'failed' || status.lastError) {
-          const message = status.lastError ?? t('autoSaveUnknownError');
+          const message = status.lastError
+            ? formatUserFacingError(status.lastError)
+            : t('autoSaveUnknownError');
           return {
             status: 'error' as const,
             detail: message,
@@ -2861,10 +2863,10 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         if (currentRevision !== revision || this.fileScopeRenderer !== refresh) return;
         destroyPopovers();
         host.empty();
-        const msg = err instanceof Error ? err.message : String(err);
+        const msg = formatUserFacingError(err);
         host.createDiv({
           cls: 'superpower-inside-settings-empty',
-          text: t('settingsAuto076', { v0: String(msg) }),
+          text: t('settingsAuto076', { v0: msg }),
         });
       }
     };
@@ -2994,9 +2996,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           )
         : 0;
     const descriptionFor = (): string | undefined =>
-      input.countMeta
-        ? input.countMeta.getSummaryLabel(totalExcludedCount())
-        : input.description;
+      input.countMeta ? input.countMeta.getSummaryLabel(totalExcludedCount()) : input.description;
     const row = createRow(input.containerEl, {
       label: input.name,
       description: descriptionFor(),
@@ -3533,35 +3533,6 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       this.debouncedSave();
     });
 
-    const shortcuts = this.createSettingsDisclosure(
-      systemPrompt.content,
-      'chat-prompt-shortcuts',
-      t('chatPromptShortcutsTitle'),
-    );
-    const presetList = shortcuts.content.createDiv({ cls: 'superpower-inside-chat-preset-list' });
-    for (const [presetIndex, preset] of getChatPromptPresets().entries()) {
-      const preview = this.createSettingsDisclosure(
-        presetList,
-        'preset-' + presetIndex,
-        preset.label,
-        preset.description,
-        { className: 'superpower-inside-chat-preset-row' },
-      );
-      preview.button.setAttribute('aria-label', t('settingsPresetPreview') + ': ' + preset.label);
-      preview.button.setAttribute('title', t('settingsPresetPreview'));
-      const applyButton = createButton(preview.root, {
-        label: t('chatApplyPreset'),
-        variant: 'secondary',
-        className: 'superpower-inside-chat-preset-apply',
-        ariaLabel: t('chatApplyPreset') + ': ' + preset.label,
-        onClick: () => this.applyChatPromptPreset(preset),
-      });
-      preview.content.before(applyButton);
-      preview.content.createEl('pre', {
-        cls: 'superpower-inside-settings-prompt-preview',
-        text: preset.prompt,
-      });
-    }
     const promptActions = systemPrompt.content.createDiv({
       cls: 'superpower-inside-chat-prompt-footer',
     });
@@ -3579,36 +3550,6 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         })();
       },
     });
-  }
-  private applyChatPromptPreset(preset: {
-    label: string;
-    description: string;
-    prompt: string;
-  }): void {
-    const reusableIndex = findReusablePromptRust(
-      this.plugin.settings.chat.promptLibrary,
-      preset.prompt,
-    );
-    if (reusableIndex === null) {
-      new Notice(t('settingsApplyFailed'));
-      return;
-    }
-    const existing =
-      reusableIndex < 0 ? null : this.plugin.settings.chat.promptLibrary[reusableIndex];
-    const entry =
-      existing ??
-      createPromptEntry({
-        title: preset.label,
-        description: preset.description,
-        content: preset.prompt,
-        source: 'user',
-      });
-    if (!existing)
-      this.plugin.settings.chat.promptLibrary = [entry, ...this.plugin.settings.chat.promptLibrary];
-    setActivePromptEntry(this.plugin.settings, entry);
-    this.debouncedSave();
-    this.refreshChatTab();
-    new Notice(t('settingsAuto219', { v0: String(preset.label) }));
   }
   private buildChatStorageSection(containerEl: HTMLElement): void {
     const { body } = this.createSettingsSection(containerEl, t('chatStorageSectionTitle'), {
@@ -3796,11 +3737,9 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       },
     });
     lintStatus.hidden = true;
-    const advancedSection = this.createSettingsSection(
-      workspace,
-      t('mcpAdvancedSectionTitle'),
-      { icon: 'wrench' },
-    );
+    const advancedSection = this.createSettingsSection(workspace, t('mcpAdvancedSectionTitle'), {
+      icon: 'wrench',
+    });
     const jsonDetails = this.createSettingsDisclosure(
       advancedSection.body,
       'mcp-json',
@@ -4721,9 +4660,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         status.toggleClass(`is-${candidate}`, candidate === statusTone);
       }
       status.dataset.providerTone = tone;
-      const statusText = status.querySelector<HTMLElement>(
-        '.superpower-inside-tone-status-text',
-      );
+      const statusText = status.querySelector<HTMLElement>('.superpower-inside-tone-status-text');
       if (statusText) statusText.setText(this.getProviderProfileStatusLabel(tone, profile));
       else status.setText(this.getProviderProfileStatusLabel(tone, profile));
     }
@@ -4744,9 +4681,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         ?.setText('');
     }
     if (options.refreshModels) this.providerModelSectionRenderers.get(profile.id)?.();
-    const chevron = disclosureRoot.querySelector<HTMLElement>(
-      '.superpower-inside-disclosure-icon',
-    );
+    const chevron = disclosureRoot.querySelector<HTMLElement>('.superpower-inside-disclosure-icon');
     if (chevron) setIcon(chevron, 'chevron-right');
     this.refreshProviderStatusSection();
   }
@@ -4805,9 +4740,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       disclosure
         .querySelector<HTMLElement>('.superpower-inside-disclosure-button')
         ?.setAttribute('aria-expanded', String(expanded));
-      const panel = disclosure.querySelector<HTMLElement>(
-        '.superpower-inside-disclosure-panel',
-      );
+      const panel = disclosure.querySelector<HTMLElement>('.superpower-inside-disclosure-panel');
       panel?.toggleClass('is-collapsed', !expanded);
       if (panel) panel.inert = !expanded;
     }
@@ -4998,7 +4931,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
             models: profile.models.map((model) => model.id),
           });
           if (!result.valid) {
-            const detail = String(result.error);
+            const detail = formatUserFacingDetail(result.error);
             statusEl.setText(detail);
             return { status: 'error', detail, notice: detail };
           }
@@ -5077,8 +5010,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       }
       const chatStatus = model.verification.chatStatus;
       const capability = createToneStatus(row.control, {
-        tone:
-          chatStatus === 'success' ? 'success' : chatStatus === 'failed' ? 'danger' : 'neutral',
+        tone: chatStatus === 'success' ? 'success' : chatStatus === 'failed' ? 'danger' : 'neutral',
         text: this.getCapabilityLabel(chatStatus),
         className: 'superpower-inside-provider-model-capability',
       });
@@ -5086,7 +5018,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       if (model.verification.lastError) {
         row.main.createDiv({
           cls: 'superpower-inside-row-description superpower-inside-provider-model-error',
-          text: model.verification.lastError,
+          text: formatUserFacingDetail(model.verification.lastError),
         });
       }
       const actions = row.control.createSpan({ cls: 'superpower-inside-row-actions' });
@@ -5165,7 +5097,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           return true;
         } catch (err) {
           profile.models = previousModels;
-          const message = err instanceof Error ? err.message : String(err);
+          const message = formatUserFacingError(err);
           statusEl.setText(t('autoSaveFailedNotice', { message }));
           new Notice(t('autoSaveFailedNotice', { message }), 7000);
           return false;
@@ -5235,13 +5167,14 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         );
         await persistVerification();
         this.notifyProviderModelsChanged();
+        const failureDetail = result.valid ? '' : formatUserFacingDetail(result.error);
         const detail = result.valid
           ? t('settingsAuto264', { v0: String(modelId) })
-          : t('settingsAuto265', { v0: String(result.error) });
+          : t('settingsAuto265', { v0: failureDetail });
         statusEl.setText(detail);
         return result.valid
           ? { status: 'success' as const, detail }
-          : { status: 'error' as const, detail: String(result.error), notice: detail };
+          : { status: 'error' as const, detail: failureDetail, notice: detail };
       },
     });
     this.refreshProvidersTab(profile.id);
@@ -5363,15 +5296,12 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     const band = this.createSettingsStatusBand(containerEl, {
       tone: overallTone,
       headline: overallLabel,
-      meta: totalCount > 0
-        ? `${formatNumber(connectedCount)}/${formatNumber(totalCount)}`
-        : '',
+      meta: totalCount > 0 ? `${formatNumber(connectedCount)}/${formatNumber(totalCount)}` : '',
     });
     const refreshBtn = createButton(band.actions, {
       label: t('mcpReconnect'),
       icon: 'refresh-cw',
-      variant:
-        overallTone === 'danger' || state === 'partial-error' ? 'primary' : 'secondary',
+      variant: overallTone === 'danger' || state === 'partial-error' ? 'primary' : 'secondary',
       ariaLabel: t('mcpReconnect'),
     });
     refreshBtn.title = t('mcpReconnect');
@@ -5393,8 +5323,8 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           this.renderMCPStatus(containerEl);
           this.mcpServerListRenderer?.();
           if (errors.length > 0) {
-            const errorDetails = errors.map((err) => `• ${err}`).join('\n');
-            new Notice(t('settingsAuto227', { v0: String(errorDetails) }), 10000);
+            const errorDetails = errors.map((err) => `• ${formatUserFacingDetail(err)}`).join('\n');
+            new Notice(t('settingsAuto227', { v0: errorDetails }), 10000);
             return {
               status: 'partial',
               detail: t('settingsAuto270', { v0: errors.length }),

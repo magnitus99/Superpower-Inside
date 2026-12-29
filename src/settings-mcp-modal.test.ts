@@ -451,6 +451,40 @@ describe('MCP 서버 초안 편집 모달', () => {
     expect(added).not.toHaveBeenCalled();
   });
 
+  it.each([
+    new SyntaxError(
+      "Unexpected token 'x', \"C:\\Users\\Synthetic Vault\\args.json\" is not valid JSON (EACCES)\n    at JSON.parse (node:internal/process/task_queues:10:2)",
+    ),
+    new SyntaxError(
+      "Unexpected token 'x', \"/Users/synthetic/vault/args.json\" is not valid JSON (EACCES)\n    at JSON.parse (node:internal/process/task_queues:10:2)",
+    ),
+  ])('JSON 구문 오류의 경로·코드·스택을 필드 피드백에 노출하지 않는다', (syntaxError) => {
+    const added = vi.fn<(value: MCPServerConfig) => boolean>(() => true);
+    const modal = openDraft(null, added);
+    setFieldValue(byId(modal.contentEl, 'superpower-inside-mcp-name'), 'local-tools');
+    setFieldValue(byId(modal.contentEl, 'superpower-inside-mcp-command'), 'node');
+    const args = byId(modal.contentEl, 'superpower-inside-mcp-args');
+    setFieldValue(args, 'synthetic-lines');
+    const parseSpy = vi.spyOn(JSON, 'parse').mockImplementationOnce(() => {
+      throw syntaxError;
+    });
+    try {
+      submitDraft(modal);
+    } finally {
+      parseSpy.mockRestore();
+    }
+
+    const feedback = feedbackText(modal.contentEl);
+    expect(feedback).toBe(
+      t('mcpJsonLintError', { error: t('userFacingErrorPermission') }),
+    );
+    expect(feedback).not.toMatch(
+      /[A-Za-z]:[\\/]|\/Users\/|node:internal|\bEACCES\b|Synthetic|at JSON\.parse|synthetic-lines/u,
+    );
+    expect(args.getAttribute('aria-invalid')).toBe('true');
+    expect(added).not.toHaveBeenCalled();
+  });
+
   it('form submit 이벤트에서도 검증·반영하고 기본 동작을 막는다', () => {
     const added = vi.fn<(value: MCPServerConfig) => boolean>(() => true);
     const modal = openDraft(null, added);
