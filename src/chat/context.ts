@@ -1,25 +1,18 @@
 import { TFile, TFolder, type App } from 'obsidian';
 import { t } from '../i18n';
 import type { MCPRegistry } from '../mcp/registry';
-import type { QueryResult } from '../rag/query';
-import type { RetrievalProviderDiagnostic } from '../rag/retrieval-pipeline';
-import { readSourceFileSnapshot } from '../rag/source-snapshot';
-import { readSourceText } from '../rag/source-access';
-import { isSourceRevisionCurrentRust } from '../rag/rust-core';
+import { readSourceText } from '../core/source-access';
 import {
   planChatContextMentionsRust,
   planTagMentionsRust,
-  planContextSourcesRust,
   planChatEvidenceRust,
-  planChatUniqueResultIndicesRust,
   planFolderLexicalEvidenceIndicesRust,
   planFolderMentionFilesRust,
   planImplicitFolderQueryPathsRust,
   planModelContextRust,
-  type RustAutoRagReason,
+  type RustAutoSearchReason,
   type RustContextSourceInput,
-  type RustContextSourceVerification,
-} from '../rag/rust-core';
+} from '../core/rust-core';
 import type { ContextAttachment, FolderLimitReason, SourceCitation } from './types';
 import { createContextBudget, type ContextBlock } from './context-budget';
 import { createContextBudgetSnapshot } from './context-composer';
@@ -27,27 +20,20 @@ import { expandReferencedVaultFiles } from './context-expansion';
 import { parseMentions, type MentionResolver } from './mention-parser';
 import { appLogger } from '../utils/logger';
 import { selectByRustIndices } from '../utils/rust-index-plan';
-import { isRagIndexableFile } from '../utils/vault';
+import { isSearchIndexableFile } from '../utils/vault';
 import { captureWorkspaceMentionFiles, type WorkspaceMentionFiles } from './workspace-mentions';
 import { collectTagMentionFiles, resolveTagMentionFiles } from './tag-mentions';
 export {
   parseMentions,
-  shouldUseAutoRagForMentions,
+  shouldUseAutoSearchForMentions,
   type MentionResolver,
   type ParsedMention,
 } from './mention-parser';
 
-export interface RagQueryLike {
-  query(
-    question: string,
-    topK: number,
-    minScore?: number,
-    filePathPrefixes?: readonly string[],
-  ): Promise<QueryResult[]>;
-  getLastRetrievalDiagnostics?(): RetrievalProviderDiagnostic[];
-}
-
 export interface ContextBuildResult {
+  vaultSearchEnabled?: boolean;
+  searchQueries?: readonly string[];
+  scoringQuestion?: string;
   preparedMcpServerNames?: string[];
   pluginDocumentationFailure?: string;
   systemPrompt: string | null;
@@ -57,40 +43,35 @@ export interface ContextBuildResult {
   contextBudgetSnapshot?: import('./types').ContextBudgetSnapshot;
 }
 
-export async function resolveChatRagEngine(
-  skipAutoRag: boolean,
-  prepare: () => Promise<unknown>,
-  getEngine: () => RagQueryLike | null,
-): Promise<RagQueryLike | null> {
-  if (skipAutoRag) return null;
-  await prepare();
-  return getEngine();
-}
-
 interface BuildContextOptions {
   app: App;
+  signal?: AbortSignal;
   workspaceFiles?: WorkspaceMentionFiles;
   candidatePaths?: ReadonlySet<string>;
   /** 사용자가 직접 지정한 파일을 읽을 수 있는지 확인합니다(확장자 제외는 허용). */
   isExplicitReadAllowed?: (file: TFile) => Promise<boolean>;
-  ragEngine?: RagQueryLike | null;
   mcpRegistry?: MCPRegistry | null;
   maxFolderFiles?: number;
   maxContextChars?: number;
   maxReferenceFiles?: number;
-  ragTopK?: number;
-  ragMinScore?: number;
-  queryExpander?: (question: string) => Promise<string | { query: string; variants: string[] }>;
+  queryExpander?: (
+    question: string,
+  ) =>
+    | string
+    | { query: string; variants: string[] }
+    | Promise<string | { query: string; variants: string[] }>;
   /** 활성 도구 루프가 후보 검색·읽기를 맡을 때 비싼 암시적 폴더 전체 선별을 건너뜁니다. */
   deferImplicitFolderEvidenceToTools?: boolean;
   /** 플러그인 전용 생성에서는 명시한 자료만 읽고 자동 검색을 하지 않습니다. */
   explicitContextOnly?: boolean;
+  enableVaultSearch?: boolean;
+  /** 후속 엔진 검토에서 같은 질의 계획을 한 번만 실행합니다. */
+  deferAutoSearchToReview?: boolean;
 }
 
 const DEFAULT_MAX_FOLDER_FILES = 12;
 const DEFAULT_MAX_CONTEXT_CHARS = planModelContextRust({})?.evidenceChars ?? 0;
 const DEFAULT_MAX_REFERENCE_FILES = 6;
-const DEFAULT_RAG_TOP_K = 5;
 function getVaultContextRules(): string {
   return [
     t('contextRuleNoSourceOutsideVault'),
@@ -119,7 +100,6 @@ export async function buildChatContext(
   const maxFolderFiles = options.maxFolderFiles ?? DEFAULT_MAX_FOLDER_FILES;
   const maxContextChars = options.maxContextChars ?? DEFAULT_MAX_CONTEXT_CHARS;
   const maxReferenceFiles = options.maxReferenceFiles ?? DEFAULT_MAX_REFERENCE_FILES;
-  const ragTopK = options.ragTopK ?? DEFAULT_RAG_TOP_K;
   const budget = createContextBudget(maxContextChars);
   const attachments: ContextAttachment[] = [];
   const citations: SourceCitation[] = [];
@@ -136,23 +116,23 @@ export async function buildChatContext(
     folderIndices: [],
     tagIndices: [],
     serverIndices: [],
-    useAutoRag: false,
-    autoRagReason: 'disabled',
+    useAutoSearch: false,
+    autoSearchReason: 'disabled',
   };
   // 명시 태그는 해당 문서의 원문을 첨부하며 전체 볼트 RAG로 범위를 넓히지 않는다.
-  const shouldUseAutoRag = mentionPlan.useAutoRag && options.explicitContextOnly !== true;
+  const shouldUseAutoSearch = mentionPlan.useAutoSearch && options.explicitContextOnly !== true;
   const expansion =
     options.queryExpander &&
     options.explicitContextOnly !== true &&
-    (shouldUseAutoRag || mentionPlan.folderIndices.length > 0)
-      ? await options.queryExpander(question).catch((error: unknown) => {
+    (shouldUseAutoSearch || mentionPlan.folderIndices.length > 0)
+      ? await Promise.resolve(options.queryExpander(question)).catch((error: unknown) => {
           if (error instanceof DOMException && error.name === 'AbortError') throw error;
           return question;
         })
       : question;
   const queryPlan = typeof expansion === 'string' ? { query: expansion, variants: [] } : expansion;
   const queries = [queryPlan.query, ...queryPlan.variants];
-  const expandedQuery = queryPlan.variants.length ? JSON.stringify(queries) : queryPlan.query;
+  const expandedQuery = queryPlan.variants[0] ?? queryPlan.query;
 
   const appendBlock = (block: ContextBlock): boolean => {
     return budget.append({
@@ -219,10 +199,8 @@ export async function buildChatContext(
       maxFolderFiles,
       options.candidatePaths,
       expandedQuery,
-      options.ragEngine,
       explicitFolders.length - index - 1,
       options.deferImplicitFolderEvidenceToTools,
-      queries,
     );
   }
 
@@ -261,7 +239,7 @@ export async function buildChatContext(
     ),
   );
   const implicitFolderPaths =
-    shouldUseAutoRag && options.deferImplicitFolderEvidenceToTools !== true
+    shouldUseAutoSearch && options.deferImplicitFolderEvidenceToTools !== true
       ? (
           planImplicitFolderQueryPathsRust(question, collectTopLevelFolderPaths(options.app)) ?? []
         ).filter((path) => !explicitFolderPaths.has(path))
@@ -285,135 +263,39 @@ export async function buildChatContext(
   );
 
   const deferredFolder = attachments.some((attachment) => attachment.scopeOnly);
-  if (options.ragEngine && shouldUseAutoRag && !hasImplicitFolderEvidence && !deferredFolder) {
-    try {
-      const prefixes = explicitFolders.length
-        ? explicitFolders.map((folder) => folder.name)
-        : undefined;
-      const retrieve = (query: string, topK: number, minScore?: number): Promise<QueryResult[]> =>
-        prefixes
-          ? options.ragEngine!.query(query, topK, minScore, prefixes)
-          : options.ragEngine!.query(query, topK, minScore);
-      let results = (
-        await Promise.all(queries.map((query) => retrieve(query, ragTopK, options.ragMinScore)))
-      ).flat();
-      if (results.length === 0) {
-        const fallbackCandidates = (
-          await Promise.all(queries.map((query) => retrieve(query, ragTopK * 3, 0)))
-        ).flat();
-        const fallbackIndices =
-          planFolderLexicalEvidenceIndicesRust(
-            expandedQuery,
-            fallbackCandidates.map(
-              (result) =>
-                `${result.entry.metadata.filePath}\n${result.entry.metadata.heading ?? ''}\n${result.entry.metadata.text}`,
-            ),
-            ragTopK,
-            'any',
-          ) ?? [];
-        results = selectByRustIndices(fallbackCandidates, fallbackIndices, {
-          dedupe: true,
-        });
-      }
-      const deduped = dedupeQueryResults(results);
-      const uniqueResults = selectByRustIndices(
-        deduped,
-        planChatUniqueResultIndicesRust(
-          deduped.map(contextSourceInputFromQueryResult),
-          citations,
-        ) ?? [],
-        { dedupe: true },
-      ).filter(
-        (result) =>
-          (!options.candidatePaths || options.candidatePaths.has(result.entry.metadata.filePath)) &&
-          (!prefixes ||
-            prefixes.some((prefix) => result.entry.metadata.filePath.startsWith(`${prefix}/`))),
-      );
-      const sourceInputs: RustContextSourceInput[] = [];
-      const verifications: RustContextSourceVerification[] = [];
-      for (const result of uniqueResults) {
-        const verified = await verifyQueryResult(result, options.app);
-        sourceInputs.push(contextSourceInputFromQueryResult(result));
-        verifications.push(verified);
-      }
-      const sourcePlan = planContextSourcesRust(
-        sourceInputs,
-        verifications,
-        citations.length + 1,
-        'rag',
-      ) ?? { citations: [], blocks: [], sourceIds: [], rejectedCount: 0 };
-      citations.push(...sourcePlan.citations.filter((citation) => citation.status !== 'verified'));
-      const ragSourceIds: string[] = [];
-      let ragChars = 0;
-      let ragPartial = false;
-      for (const [index, source] of sourceInputs.entries()) {
-        if (verifications[index]?.status !== 'verified') continue;
-        const result = appendEvidence(source, 'rag', 'Source');
-        ragSourceIds.push(...result.sourceIds);
-        ragChars += result.actualChars;
-        ragPartial ||= !result.complete;
-      }
-      const diagnosticsText = formatRetrievalDiagnostics(
-        options.ragEngine.getLastRetrievalDiagnostics?.() ?? [],
-      );
-      attachments.push({
-        id: 'rag:auto',
-        type: 'rag',
-        name: 'auto',
-        label: t('contextAutoRagDetail', { count: ragSourceIds.length }),
-        status: ragPartial ? 'partial' : ragSourceIds.length > 0 ? 'attached' : 'low-relevance',
-        alreadyAttached: results.length > 0 && uniqueResults.length === 0,
-        detail:
-          ragSourceIds.length > 0
-            ? combineAttachmentDetails([
-                formatAutoRagReason(mentionPlan.autoRagReason),
-                sourcePlan.rejectedCount > 0
-                  ? t('contextRejectedCandidatesExcluded', { count: sourcePlan.rejectedCount })
-                  : null,
-                diagnosticsText,
-              ])
-            : combineAttachmentDetails([
-                results.length > 0 && uniqueResults.length === 0
-                  ? t('contextRagAlreadyAttached')
-                  : sourcePlan.rejectedCount > 0
-                    ? t('contextRejectedCandidatesExcluded', { count: sourcePlan.rejectedCount })
-                    : uniqueResults.length > 0
-                      ? t('contextFolderPartialBudget')
-                      : t('contextNoRelevantDocs'),
-                diagnosticsText,
-              ]),
-        reason: t('contextAutoRagTitle'),
-        estimatedChars: sourcePlan.blocks.reduce((total, block) => total + block.text.length, 0),
-        actualChars: ragChars,
-        sourceIds: ragSourceIds,
-        excluded: ragPartial && ragSourceIds.length === 0,
-        autoRagReason: mentionPlan.autoRagReason,
-      });
-    } catch (err) {
-      appLogger.warn('Auto RAG context build failed.', {
-        source: 'chat.context',
-        error: err,
-      });
-      warnings.push(t('contextRagLoadFailed', { error: stringifyError(err) }));
-      attachments.push({
-        id: 'rag:auto',
-        type: 'rag',
-        name: 'auto',
-        label: t('contextAutoRagTitle'),
-        status: 'error',
-        detail: stringifyError(err),
-      });
-    }
-  } else if (options.ragEngine && !shouldUseAutoRag && mentionPlan.tagIndices.length === 0) {
+  if (
+    shouldUseAutoSearch &&
+    options.deferAutoSearchToReview &&
+    !hasImplicitFolderEvidence &&
+    !deferredFolder &&
+    mentionPlan.tagIndices.length === 0
+  ) {
     attachments.push({
       id: 'rag:auto',
       type: 'rag',
       name: 'auto',
-      label: t('contextAutoRagTitle'),
+      label: t('contextAutoSearchTitle'),
       status: 'missing',
-      detail: formatAutoRagReason(mentionPlan.autoRagReason),
-      reason: t('contextAutoRagTitle'),
-      autoRagReason: mentionPlan.autoRagReason,
+      detail: formatAutoSearchReason(mentionPlan.autoSearchReason),
+      reason: t('contextAutoSearchTitle'),
+      autoSearchReason: mentionPlan.autoSearchReason,
+    });
+  }
+
+  if (
+    !shouldUseAutoSearch &&
+    mentionPlan.autoSearchReason === 'server-only' &&
+    mentionPlan.tagIndices.length === 0
+  ) {
+    attachments.push({
+      id: 'rag:auto',
+      type: 'rag',
+      name: 'auto',
+      label: t('contextAutoSearchTitle'),
+      status: 'missing',
+      detail: formatAutoSearchReason(mentionPlan.autoSearchReason),
+      reason: t('contextAutoSearchTitle'),
+      autoSearchReason: mentionPlan.autoSearchReason,
     });
   }
 
@@ -438,6 +320,9 @@ export async function buildChatContext(
     ? t('contextTagScopePrompt', { tags: JSON.stringify(explicitTags.map((tag) => tag.name)) })
     : '';
   return {
+    vaultSearchEnabled: shouldUseAutoSearch && options.enableVaultSearch !== false,
+    searchQueries: queries,
+    scoringQuestion: expandedQuery,
     systemPrompt:
       [
         scopeText,
@@ -476,7 +361,7 @@ async function appendImplicitFolderEvidence(
       (file) => file.path.startsWith(prefix) && (!candidatePaths || candidatePaths.has(file.path)),
     );
   const indexableFlags = await Promise.all(
-    folderFiles.map((file) => isRagIndexableFile(app.vault, file)),
+    folderFiles.map((file) => isSearchIndexableFile(app.vault, file)),
   );
   const indexableFiles = folderFiles.filter((_file, index) => indexableFlags[index] === true);
   const readable = (
@@ -526,7 +411,7 @@ async function appendImplicitFolderEvidence(
       sourceIds.length === 0
         ? t('contextImplicitFolderNoMatch', { name: folderPath })
         : t('contextImplicitFolderReason', { name: folderPath }),
-    reason: t('contextAutoRagTitle'),
+    reason: t('contextAutoSearchTitle'),
     estimatedChars: selected.reduce((total, item) => total + item.content.length, 0),
     actualChars: attachedChars,
     excluded: partial && sourceIds.length === 0,
@@ -544,15 +429,6 @@ function collectTopLevelFolderPaths(app: App): string[] {
     if (topLevel && file.path.includes('/')) folders.add(topLevel);
   }
   return [...folders].sort();
-}
-
-function dedupeQueryResults(results: readonly QueryResult[]): QueryResult[] {
-  const seen = new Set<string>();
-  return results.filter((result) => {
-    if (seen.has(result.entry.id)) return false;
-    seen.add(result.entry.id);
-    return true;
-  });
 }
 
 export function createAppMentionResolver(
@@ -580,129 +456,22 @@ export function createAppMentionResolver(
   };
 }
 
-function contextSourceInputFromQueryResult(result: QueryResult): RustContextSourceInput {
-  const metadata = result.entry.metadata;
-  return {
-    filePath: metadata.filePath,
-    heading: metadata.heading,
-    startLine: metadata.startLine,
-    endLine: metadata.endLine,
-    text: metadata.text,
-    score: result.score,
-    vectorScore: result.vectorScore,
-    bm25Score: result.bm25Score,
-    selectionReason: result.selectionReason,
-  };
-}
-
-function formatRetrievalDiagnostics(
-  diagnostics: readonly RetrievalProviderDiagnostic[],
-): string | null {
-  if (diagnostics.length === 0) return null;
-  const summary = diagnostics
-    .map((diagnostic) => {
-      if (diagnostic.source === 'reranker') {
-        return t('contextDiagnosticRerankerSummary', {
-          status: formatRerankDiagnosticStatus(diagnostic.skippedReason, diagnostic.status),
-          count: diagnostic.candidateCount,
-        });
-      }
-      return t('contextDiagnosticProviderSummary', {
-        provider: diagnostic.providerId,
-        status: diagnostic.status,
-        readiness: diagnostic.readiness,
-        count: diagnostic.candidateCount,
-      });
-    })
-    .join(', ');
-  return t('contextSearchDiagnostic', { summary });
-}
-
-function formatRerankDiagnosticStatus(
-  reason: string | undefined,
-  status: RetrievalProviderDiagnostic['status'],
-): string {
-  if (status === 'ok') return t('contextRerankStatusApplied');
-  switch (reason) {
-    case 'empty-rank-plan':
-    case 'skipped-empty-allowed-ids':
-      return t('contextRerankStatusEmpty');
-    case 'invalid-json':
-      return t('contextRerankStatusInvalidJson');
-    default:
-      return t('contextRerankStatusError');
-  }
-}
-
-function formatAutoRagReason(reason: RustAutoRagReason): string {
+function formatAutoSearchReason(reason: RustAutoSearchReason): string {
   switch (reason) {
     case 'server-only':
-      return t('contextAutoRagReasonServerOnly');
+      return t('contextAutoSearchReasonServerOnly');
     case 'server-and-vault':
-      return t('contextAutoRagReasonServerAndVault');
+      return t('contextAutoSearchReasonServerAndVault');
     case 'vault-mention':
-      return t('contextAutoRagReasonVaultMention');
+      return t('contextAutoSearchReasonVaultMention');
     case 'no-mentions':
-      return t('contextAutoRagReasonNoMentions');
+      return t('contextAutoSearchReasonNoMentions');
     case 'implicit':
-      return t('contextAutoRagReasonImplicit');
+      return t('contextAutoSearchReasonImplicit');
     case 'disabled':
-      return t('contextAutoRagReasonDisabled');
+      return t('contextAutoSearchReasonDisabled');
   }
 }
-
-function combineAttachmentDetails(
-  details: readonly (string | null | undefined)[],
-): string | undefined {
-  const text = details.filter((detail): detail is string => Boolean(detail)).join(' ');
-  return text || undefined;
-}
-
-async function verifyQueryResult(result: QueryResult, app: App): Promise<QueryResultVerification> {
-  const metadata = result.entry.metadata;
-  const file = app.vault.getAbstractFileByPath(metadata.filePath);
-  if (!(file instanceof TFile)) {
-    return { status: 'missing', detail: t('contextFileMissing') };
-  }
-  if (
-    typeof metadata.sourceMtime !== 'number' ||
-    typeof metadata.sourceSize !== 'number' ||
-    typeof metadata.contentHash !== 'string' ||
-    typeof metadata.endLine !== 'number'
-  ) {
-    return { status: 'stale', detail: t('contextLegacyIndexNeedsReindex') };
-  }
-  if (metadata.sourceMtime !== file.stat.mtime || metadata.sourceSize !== file.stat.size) {
-    return { status: 'stale', detail: t('contextFileModified') };
-  }
-  const snapshot = await readSourceFileSnapshot(app.vault, file);
-  if (
-    !snapshot ||
-    !isSourceRevisionCurrentRust(
-      {
-        filePath: metadata.filePath,
-        sourceMtime: metadata.sourceMtime,
-        sourceSize: metadata.sourceSize,
-        contentHash: metadata.contentHash,
-      },
-      snapshot.revision,
-    )
-  ) {
-    return { status: 'stale', detail: t('contextHashChanged') };
-  }
-  const content = snapshot.content;
-  const lineCount = content.split('\n').length;
-  if (
-    metadata.startLine < 0 ||
-    metadata.endLine < metadata.startLine ||
-    metadata.endLine >= lineCount
-  ) {
-    return { status: 'stale', detail: t('contextLineMismatch') };
-  }
-  return { status: 'verified' };
-}
-
-type QueryResultVerification = RustContextSourceVerification;
 
 /** 파일 mention을 붙이지 못한 이유를 남기는 chip을 만든다. */
 function createMissingFileAttachment(path: string, detail: string): ContextAttachment {
@@ -820,7 +589,7 @@ async function appendTagMention(
     matches.map(
       async ({ file }) =>
         (!options.candidatePaths || options.candidatePaths.has(file.path)) &&
-        (await isRagIndexableFile(options.app.vault, file)),
+        (await isSearchIndexableFile(options.app.vault, file)),
     ),
   );
   const files = matches.filter((_file, index) => eligible[index]);
@@ -886,10 +655,8 @@ async function appendFolderMention(
   maxFolderFiles: number,
   candidatePaths?: ReadonlySet<string>,
   question = '',
-  ragEngine?: RagQueryLike | null,
   remainingFolders = 0,
   deferEvidenceToTools = false,
-  queries: readonly string[] = [question],
 ): Promise<void> {
   const folder = app.vault.getAbstractFileByPath(path);
   if (!(folder instanceof TFolder)) {
@@ -912,7 +679,7 @@ async function appendFolderMention(
         file.path.startsWith(folderPrefix) && (!candidatePaths || candidatePaths.has(file.path)),
     );
   const indexableFlags = await Promise.all(
-    folderFiles.map((file) => isRagIndexableFile(app.vault, file)),
+    folderFiles.map((file) => isSearchIndexableFile(app.vault, file)),
   );
   const indexableFiles = folderFiles.filter((_file, index) => indexableFlags[index] === true);
   const filePlan = planFolderMentionFilesRust(
@@ -941,44 +708,17 @@ async function appendFolderMention(
   let files = selectByRustIndices(indexableFiles, filePlan?.indices, { dedupe: true });
   // 작은 폴더는 그대로 첨부하고, 제한된 폴더는 기존 검색으로 질문에 맞는 원문을 우선합니다.
   if (filePlan?.partial && question) {
-    const results = ragEngine
-      ? (
-          await Promise.all(
-            queries.map((query) =>
-              ragEngine.query(query, maxFolderFiles, undefined, [path]).catch(() => []),
-            ),
-          )
-        ).flat()
-      : [];
-    const filesByPath = new Map(indexableFiles.map((file) => [file.path, file]));
-    const rankedFiles = [
-      ...new Map(
-        results.flatMap((result) => {
-          const file = filesByPath.get(result.entry.metadata.filePath);
-          return file ? [[file.path, file] as const] : [];
-        }),
-      ).values(),
-    ];
-    if (rankedFiles.length > 0) {
-      const rankedPlan = planFolderMentionFilesRust(
-        path,
-        rankedFiles.map((file) => file.path),
-        maxFolderFiles,
-      );
-      files = selectByRustIndices(rankedFiles, rankedPlan?.indices, { dedupe: true });
-    } else {
+    {
       const samples: string[] = [];
       for (let offset = 0; offset < indexableFiles.length; offset += 8) {
         samples.push(
           ...(await Promise.all(
-            indexableFiles
-              .slice(offset, offset + 8)
-              .map(
-                async (file) =>
-                  `${file.path}\n${await readSourceText(app.vault, file)
-                    .then((source) => source.text)
-                    .catch(() => '')}`,
-              ),
+            indexableFiles.slice(offset, offset + 8).map(
+              async (file) =>
+                `${file.path}\n${await readSourceText(app.vault, file)
+                  .then((source) => source.text)
+                  .catch(() => '')}`,
+            ),
           )),
         );
       }
@@ -1002,7 +742,7 @@ async function appendFolderMention(
         { filePath: file.path, text: content },
         'folder',
         'Folder File',
-        files.length - index + remainingFolders + (filePlan?.partial ? DEFAULT_RAG_TOP_K : 0),
+        files.length - index + remainingFolders + (filePlan?.partial ? 5 : 0),
       );
       sourceIds.push(...result.sourceIds);
       actualChars += result.actualChars;

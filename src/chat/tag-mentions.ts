@@ -1,5 +1,5 @@
 import { getAllTags, type App, type TFile } from 'obsidian';
-import { isRagFrontmatterExcludedRust, planTagMentionsRust } from '../rag/rust-core';
+import { isSearchFrontmatterExcludedRust, planTagMentionsRust } from '../core/rust-core';
 import { selectByRustIndices } from '../utils/rust-index-plan';
 
 /** 본문 태그와 속성 태그는 Obsidian 캐시에서 읽고 범위 계산은 Rust에 맡긴다. */
@@ -8,7 +8,7 @@ export function collectTagMentionFiles(app: App): { files: TFile[]; tags: string
   const tags: string[][] = [];
   for (const file of app.vault.getMarkdownFiles()) {
     const cache = app.metadataCache.getFileCache(file);
-    if (!cache || isRagFrontmatterExcludedRust(cache.frontmatter) !== false) continue;
+    if (!cache || isSearchFrontmatterExcludedRust(cache.frontmatter) !== false) continue;
     files.push(file);
     tags.push(getAllTags(cache) ?? []);
   }

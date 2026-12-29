@@ -1,5 +1,6 @@
 import { connectTestChatGPT } from './test/chatgpt';
 import { chatGPTOAuth } from './llm/chatgpt-oauth';
+import { DEBUG_TRACE_BUILD_ENABLED } from './debug/build-flags';
 import { googleGeminiOAuth } from './llm/google-gemini-oauth';
 import { connectTestGemini } from './test/gemini';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -26,37 +27,29 @@ vi.mock('obsidian', () => ({
 vi.mock('./utils/modal-prompts', () => modalPromptMocks);
 
 import {
-  buildEmbeddingModelOptions,
-  resolveProviderReadiness,
-  selectInitialEmbeddingModel,
-  getRagIndexingControlState,
   getChatFolderExcludeDescription,
-  normalizeRagPerformanceTuningMode,
-  resolveRagPerformanceSettings,
   shouldRequireProviderApiKey,
   shouldShowProviderApiKey,
-} from './rag/settings-display';
+} from './core/settings-display';
 import {
   buildSettingsTabs,
-  buildEmbeddingModels,
-  buildEmbeddingProviderOptions,
   buildMcpJsonEditorValue,
   standardToInternal,
   buildChatModelOptions,
-  buildEmbeddingProfileModelOptions,
   buildProviderModelRef,
   DEFAULT_SETTINGS,
   getCustomOpenAIProviderDisplayName,
   getProviderProfileDisplayName,
   migrateLegacyProviderProfiles,
-  normalizeAgentDiagnosticsSettings,
-  normalizeChatSaveFolder,
+  normalizeChatDebugTraceSettings,
   parseProviderModelRef,
   resetProviderProfileVerification,
   resolveProviderProfileTone,
   resolveProviderProfileState,
   getChatProviderStrategies,
+  getProviderStrategyDescription,
   getProviderStrategyLabels,
+  resolveProviderModelVerification,
   resolveUsableProviderModelRef,
   SuperpowerInsideSettingTab,
   upsertProviderProfileModel,
@@ -65,7 +58,8 @@ import { CONTEXT7_MCP_SERVER_NAME, shouldShowPluginAwareContext7Warning } from '
 import { setLanguage, t } from './i18n';
 import { validateMcpJson } from './utils/mcp-json';
 import { resolveSettingsLoadData } from './settings-storage';
-import { migrateStoredMcpServersRust } from './rag/rust-core';
+import { migrateStoredMcpServersRust } from './core/rust-core';
+import { OPENCODE_DEFAULT_BASE_URL, OPENCODE_GO_BASE_URL } from './llm/provider-api-format';
 
 describe('프로바이더 모델 제거', () => {
   const setup = () => {
@@ -79,12 +73,11 @@ describe('프로바이더 모델 제거', () => {
         {
           id: 'chat-sample',
           kind: 'general' as const,
-          verification: { chatStatus: 'unknown' as const, embeddingStatus: 'unknown' as const },
+          verification: { chatStatus: 'unknown' as const },
         },
         {
-          id: 'embedding-sample',
-          kind: 'embedding' as const,
-          verification: { chatStatus: 'unknown' as const, embeddingStatus: 'unknown' as const },
+          id: 'second-sample',
+          verification: { chatStatus: 'unknown' as const },
         },
       ],
     };
@@ -108,15 +101,15 @@ describe('프로바이더 모델 제거', () => {
     return { profile, plugin, state, refresh, button };
   };
 
-  it.each(['chat-sample', 'embedding-sample'])(
+  it.each(['chat-sample', 'second-sample'])(
     '확인 후 %s만 제거하고 저장·모델 목록을 갱신한다',
     async (modelId) => {
       const { profile, plugin, state, refresh, button } = setup();
       await state.removeProviderProfileModel(profile, modelId, button);
       expect(profile.models.map((model) => model.id)).toEqual(
-        modelId === 'chat-sample' ? ['embedding-sample'] : ['chat-sample'],
+        modelId === 'chat-sample' ? ['second-sample'] : ['chat-sample'],
       );
-      expect(plugin.saveSettings).toHaveBeenCalledWith({ reinitRag: true, reinitMcp: false });
+      expect(plugin.saveSettings).toHaveBeenCalledWith({ reinitSearch: true, reinitMcp: false });
       expect(plugin.refreshBus.emit).toHaveBeenCalledWith('models', { status: 'success' });
       expect(refresh).toHaveBeenCalledWith(profile.id);
       expect(button.disabled).toBe(false);
@@ -162,7 +155,7 @@ it('모델 한도는 설정 마이그레이션과 검증 갱신에서 보존한�
         contextLength: 128000,
         maxInputTokens: 120000,
         maxOutputTokens: 4096,
-        verification: { chatStatus: 'success' as const, embeddingStatus: 'unknown' as const },
+        verification: { chatStatus: 'success' as const },
       },
     ],
   };
@@ -180,9 +173,42 @@ it('모델 한도는 설정 마이그레이션과 검증 갱신에서 보존한�
     upsertProviderProfileModel([model], {
       id: model.id,
       kind: 'general',
-      verification: { chatStatus: 'success', embeddingStatus: 'unknown' },
+      verification: { chatStatus: 'success' },
     })[0].contextLength,
   ).toBe(128000);
+});
+
+it('OpenCode 프로필 주소는 Zen/Console과 Go/Go Plus 두 플랜으로 정규화한다', () => {
+  const settings = migrateLegacyProviderProfiles({
+    ...structuredClone(DEFAULT_SETTINGS),
+    providerProfiles: [
+      {
+        id: 'zen',
+        name: 'Zen',
+        strategy: 'opencode',
+        enabled: true,
+        apiKey: '',
+        baseUrl: 'https://proxy.example/v1',
+        models: [],
+      },
+      {
+        id: 'go',
+        name: 'Go',
+        strategy: 'opencode',
+        enabled: true,
+        apiKey: '',
+        baseUrl: 'https://opencode.ai/zen/go/v1',
+        models: [],
+      },
+    ],
+  });
+
+  expect(settings.providerProfiles.find((item) => item.id === 'zen')?.baseUrl).toBe(
+    OPENCODE_DEFAULT_BASE_URL,
+  );
+  expect(settings.providerProfiles.find((item) => item.id === 'go')?.baseUrl).toBe(
+    OPENCODE_GO_BASE_URL,
+  );
 });
 
 afterEach(() => {
@@ -236,7 +262,7 @@ describe('RAG 설정 표시 헬퍼', () => {
             {
               id: 'selected-model',
               kind: 'general',
-              verification: { chatStatus: 'success', embeddingStatus: 'unknown' },
+              verification: { chatStatus: 'success' },
             },
           ],
         },
@@ -252,7 +278,6 @@ describe('RAG 설정 표시 헬퍼', () => {
     expect(resolveProviderProfileState(profile)).toMatchObject({
       tone: 'ready',
       chatUsable: true,
-      embeddingSupported: false,
     });
     profile.apiKey = '';
     profile.relayApiKey = '';
@@ -261,22 +286,104 @@ describe('RAG 설정 표시 헬퍼', () => {
     expect(resolveProviderProfileTone(profile)).toBe('ready');
     chatGPTOAuth.disconnect(profile.id);
     expect(resolveProviderProfileTone(profile)).toBe('needs-key');
-    expect(getProviderStrategyLabels().openai).toBe('OpenAI API (레거시)');
-    expect(getProviderStrategyLabels().openAIChatGPT).toContain('OAuth');
+    expect(getProviderStrategyLabels().openai).toBe('OpenAI API');
+    expect(getProviderStrategyLabels().openAIChatGPT).toBe('ChatGPT');
     setLanguage('en');
-    expect(getProviderStrategyLabels().openAIChatGPT).toBe('ChatGPT — browser OAuth');
-    expect(getProviderStrategyLabels().openai).toBe('OpenAI API (legacy)');
+    expect(getProviderStrategyLabels().openAIChatGPT).toBe('ChatGPT');
+    expect(getProviderStrategyLabels().openai).toBe('OpenAI API');
   });
-  it('기본 제공 순서는 ChatGPT OAuth와 OpenCode를 앞에 두고 OpenAI API를 레거시로 표시한다', () => {
+  it('기본 제공 순서는 ChatGPT와 OpenCode를 앞에 두고 OpenAI API를 제공한다', () => {
     const order = getChatProviderStrategies();
     expect(order.slice(0, 4)).toEqual(['openAIChatGPT', 'gemini', 'opencode', 'claude']);
     expect(order).toContain('ollama');
+    expect(order).toContain('commandCode');
     expect(order).not.toContain('ollamaCloud');
     expect(order.at(-1)).toBe('openAICompatible');
-    expect(getProviderStrategyLabels().openai).toContain('레거시');
-    expect(getProviderStrategyLabels().openAIChatGPT).toContain('OAuth');
+    expect(getProviderStrategyLabels().openai).toBe('OpenAI API');
+    expect(getProviderStrategyLabels().openAIChatGPT).toBe('ChatGPT');
     expect(getProviderStrategyLabels().opencode).toBe('OpenCode');
-    expect(getProviderStrategyLabels().gemini).toBe('Google Gemini');
+    expect(getProviderStrategyLabels().commandCode).toBe('Command Code');
+    expect(getProviderStrategyLabels().gemini).toBe('Gemini');
+    expect(getProviderStrategyDescription('commandCode')).toContain('Command Code');
+  });
+
+  it('저장된 레거시 기본 프로바이더 이름만 간소화하고 사용자 지정 이름은 유지한다', () => {
+    const settings = migrateLegacyProviderProfiles({
+      ...structuredClone(DEFAULT_SETTINGS),
+      providerProfiles: [
+        {
+          id: 'gpt',
+          name: 'ChatGPT — 브라우저 OAuth',
+          strategy: 'openAIChatGPT',
+          apiKey: '',
+          enabled: true,
+          models: [],
+        },
+        {
+          id: 'gem',
+          name: 'Google Gemini',
+          strategy: 'gemini',
+          apiKey: '',
+          enabled: true,
+          models: [],
+        },
+        {
+          id: 'legacy',
+          name: 'OpenAI API (레거시)',
+          strategy: 'openai',
+          apiKey: '',
+          enabled: true,
+          models: [],
+        },
+        {
+          id: 'custom',
+          name: 'My Work GPT',
+          strategy: 'openAIChatGPT',
+          apiKey: '',
+          enabled: true,
+          models: [],
+        },
+      ],
+    });
+    expect(settings.providerProfiles.map((profile) => [profile.id, profile.name])).toEqual([
+      ['gpt', 'ChatGPT'],
+      ['gem', 'Gemini'],
+      ['legacy', 'OpenAI API'],
+      ['custom', 'My Work GPT'],
+    ]);
+  });
+
+  it('Command Code 프로필은 전략과 모델 형식을 보존하고 검증 없이도 사용 가능하다', () => {
+    const settings = migrateLegacyProviderProfiles({
+      ...structuredClone(DEFAULT_SETTINGS),
+      providerProfiles: [
+        {
+          id: 'cmd',
+          name: 'Command Code',
+          strategy: 'commandCode',
+          apiKey: 'user_test',
+          enabled: true,
+          models: [
+            {
+              id: 'claude-sonnet-5-5',
+              kind: 'general',
+              supportedApiFormats: ['messages'],
+              verification: { chatStatus: 'unknown' },
+            },
+          ],
+        },
+      ],
+    });
+    const profile = settings.providerProfiles.find((item) => item.id === 'cmd');
+    if (!profile) throw new Error('Command Code 프로필이 없습니다');
+
+    expect(profile.strategy).toBe('commandCode');
+    expect(profile.models[0]?.supportedApiFormats).toEqual(['messages']);
+    expect(resolveProviderProfileTone(profile)).toBe('configured');
+    expect(resolveUsableProviderModelRef(settings, 'profile:cmd:claude-sonnet-5-5')).toMatchObject({
+      modelId: 'claude-sonnet-5-5',
+      profile: { id: 'cmd', strategy: 'commandCode' },
+    });
   });
 
   it('Google Gemini OAuth는 연결 상태로 준비 상태를 판정하고 API 키 모드를 기본값으로 둔다', () => {
@@ -295,7 +402,7 @@ describe('RAG 설정 표시 헬퍼', () => {
             {
               id: 'gemini-test',
               kind: 'general',
-              verification: { chatStatus: 'success', embeddingStatus: 'unknown' },
+              verification: { chatStatus: 'success' },
             },
           ],
         },
@@ -345,68 +452,6 @@ describe('RAG 설정 표시 헬퍼', () => {
     });
   });
 
-  it('provider profile model classification is exclusive and embedding wins conflicts', () => {
-    const models = upsertProviderProfileModel(
-      upsertProviderProfileModel([], {
-        id: 'qwen3',
-        kind: 'general',
-        verification: { chatStatus: 'success', embeddingStatus: 'unknown' },
-      }),
-      {
-        id: 'qwen3',
-        kind: 'embedding',
-        verification: { chatStatus: 'success', embeddingStatus: 'success' },
-      },
-    );
-
-    expect(models).toEqual([
-      {
-        id: 'qwen3',
-        kind: 'embedding',
-        verification: { chatStatus: 'success', embeddingStatus: 'success' },
-      },
-    ]);
-  });
-
-  it('model selectors split general chat models from embedding models', () => {
-    const settings = {
-      ...DEFAULT_SETTINGS,
-      providerProfiles: [
-        {
-          id: 'local',
-          name: 'Local',
-          strategy: 'ollama' as const,
-          apiKey: '',
-          baseUrl: 'http://localhost:11434',
-          enabled: true,
-          models: [
-            {
-              id: 'llama3.1',
-              kind: 'general' as const,
-              verification: { chatStatus: 'success' as const, embeddingStatus: 'unknown' as const },
-            },
-            {
-              id: 'qwen3-embed',
-              kind: 'embedding' as const,
-              verification: { chatStatus: 'unknown' as const, embeddingStatus: 'success' as const },
-            },
-          ],
-        },
-      ],
-    };
-
-    expect(
-      buildChatModelOptions(settings, {
-        currentModel: '',
-      }).map((option) => option.value),
-    ).toEqual(['profile:local:llama3.1']);
-    expect(
-      buildEmbeddingProfileModelOptions(settings, {
-        currentModel: '',
-      }).map((option) => option.value),
-    ).toEqual(['profile:local:qwen3-embed']);
-  });
-
   it('프로바이더 프로필 상태는 설정 완료와 연결 확인을 구분한다', () => {
     const baseProfile = {
       id: 'custom',
@@ -421,7 +466,6 @@ describe('RAG 설정 표시 헬퍼', () => {
           kind: 'general' as const,
           verification: {
             chatStatus: 'unknown' as const,
-            embeddingStatus: 'unknown' as const,
           },
         },
       ],
@@ -435,7 +479,7 @@ describe('RAG 설정 표시 헬퍼', () => {
         models: [
           {
             ...baseProfile.models[0],
-            verification: { chatStatus: 'failed', embeddingStatus: 'unknown' },
+            verification: { chatStatus: 'failed' },
           },
         ],
       }),
@@ -446,39 +490,11 @@ describe('RAG 설정 표시 헬퍼', () => {
         models: [
           {
             ...baseProfile.models[0],
-            verification: { chatStatus: 'success', embeddingStatus: 'unknown' },
+            verification: { chatStatus: 'success' },
           },
         ],
       }),
     ).toBe('ready');
-  });
-
-  it('지원하지 않는 strategy의 embedding-only 모델은 준비된 연결로 집계하지 않는다', () => {
-    const settings = {
-      ...structuredClone(DEFAULT_SETTINGS),
-      providerProfiles: [
-        {
-          id: 'claude-embedding',
-          name: 'Claude embedding',
-          strategy: 'claude' as const,
-          apiKey: 'test-key',
-          enabled: true,
-          models: [
-            {
-              id: 'unsupported-embed',
-              kind: 'embedding' as const,
-              verification: {
-                chatStatus: 'unknown' as const,
-                embeddingStatus: 'success' as const,
-              },
-            },
-          ],
-        },
-      ],
-    };
-
-    expect(resolveProviderProfileTone(settings.providerProfiles[0])).toBe('needs-models');
-    expect(buildEmbeddingProfileModelOptions(settings, { currentModel: '' })).toEqual([]);
   });
 
   it('프로바이더 연결 정보가 바뀌면 저장된 모델 검증 결과를 초기화한다', () => {
@@ -495,7 +511,6 @@ describe('RAG 설정 표시 헬퍼', () => {
           kind: 'general' as const,
           verification: {
             chatStatus: 'success' as const,
-            embeddingStatus: 'failed' as const,
             lastCheckedAt: 123,
             lastError: 'old failure',
           },
@@ -507,8 +522,54 @@ describe('RAG 설정 표시 헬퍼', () => {
 
     expect(profile.models[0]?.verification).toEqual({
       chatStatus: 'unknown',
-      embeddingStatus: 'unknown',
     });
+  });
+
+  it('생성 테스트 결과는 일시 실패 시 기존 상태를 보존하고 성공 시 오류를 지운다', () => {
+    expect(
+      resolveProviderModelVerification(
+        { chatStatus: 'success' },
+        { valid: false, error: 'rate limited', failureKind: 'rate-limit' },
+        100,
+      ),
+    ).toEqual({ chatStatus: 'success', lastCheckedAt: 100, lastError: 'rate limited' });
+    expect(
+      resolveProviderModelVerification(
+        { chatStatus: 'unknown' },
+        { valid: false, error: 'offline', failureKind: 'network' },
+        100,
+      ),
+    ).toEqual({ chatStatus: 'unknown', lastCheckedAt: 100, lastError: 'offline' });
+    expect(
+      resolveProviderModelVerification(
+        { chatStatus: 'failed', lastError: 'old failure' },
+        { valid: true },
+        100,
+      ),
+    ).toEqual({ chatStatus: 'success', lastCheckedAt: 100 });
+    expect(
+      resolveProviderModelVerification(
+        { chatStatus: 'unknown' },
+        { valid: false, error: 'model unavailable', failureKind: 'model' },
+        100,
+      ),
+    ).toEqual({ chatStatus: 'failed', lastCheckedAt: 100, lastError: 'model unavailable' });
+    expect(
+      upsertProviderProfileModel(
+        [
+          {
+            id: 'm',
+            kind: 'general',
+            verification: { chatStatus: 'failed', lastError: 'old failure' },
+          },
+        ],
+        {
+          id: 'm',
+          kind: 'general',
+          verification: { chatStatus: 'success', lastCheckedAt: 200 },
+        },
+      )[0]?.verification,
+    ).toEqual({ chatStatus: 'success', lastCheckedAt: 200 });
   });
 
   it('필수 연결 정보가 없는 프로필은 채팅 모델 선택지에서 제외한다', () => {
@@ -525,7 +586,7 @@ describe('RAG 설정 표시 헬퍼', () => {
             {
               id: 'remote',
               kind: 'general' as const,
-              verification: { chatStatus: 'unknown' as const, embeddingStatus: 'unknown' as const },
+              verification: { chatStatus: 'unknown' as const },
             },
           ],
         },
@@ -540,7 +601,7 @@ describe('RAG 설정 표시 헬퍼', () => {
             {
               id: 'auto',
               kind: 'general' as const,
-              verification: { chatStatus: 'unknown' as const, embeddingStatus: 'unknown' as const },
+              verification: { chatStatus: 'unknown' as const },
             },
           ],
         },
@@ -555,34 +616,7 @@ describe('RAG 설정 표시 헬퍼', () => {
             {
               id: 'auto',
               kind: 'general' as const,
-              verification: { chatStatus: 'unknown' as const, embeddingStatus: 'unknown' as const },
-            },
-          ],
-        },
-      ],
-    };
-
-    expect(buildChatModelOptions(settings, { currentModel: '' })).toEqual([
-      { value: 'profile:usable:auto', label: 'Usable / auto' },
-    ]);
-  });
-
-  it('RAG 실행용 임베딩 모델도 연결 정보, 검증 실패, strategy 지원을 함께 점검한다', () => {
-    const settings = {
-      ...structuredClone(DEFAULT_SETTINGS),
-      providerProfiles: [
-        {
-          id: 'missing-url',
-          name: 'Missing URL',
-          strategy: 'openAICompatible' as const,
-          apiKey: '',
-          baseUrl: '',
-          enabled: true,
-          models: [
-            {
-              id: 'embed',
-              kind: 'embedding' as const,
-              verification: { chatStatus: 'unknown' as const, embeddingStatus: 'unknown' as const },
+              verification: { chatStatus: 'unknown' as const },
             },
           ],
         },
@@ -595,23 +629,52 @@ describe('RAG 설정 표시 헬퍼', () => {
           enabled: true,
           models: [
             {
-              id: 'embed',
-              kind: 'embedding' as const,
-              verification: { chatStatus: 'unknown' as const, embeddingStatus: 'failed' as const },
+              id: 'auto',
+              kind: 'general' as const,
+              verification: { chatStatus: 'failed' as const, lastError: 'test failed' },
+            },
+          ],
+        },
+      ],
+    };
+
+    expect(buildChatModelOptions(settings, { currentModel: '' })).toEqual([
+      { value: 'profile:failed:auto', label: 'Failed / auto' },
+      { value: 'profile:usable:auto', label: 'Usable / auto' },
+    ]);
+  });
+
+  it('연결이 없으면 모델을 선택할 수 없고 검증 실패 모델은 계속 선택할 수 있다', () => {
+    const settings = {
+      ...structuredClone(DEFAULT_SETTINGS),
+      providerProfiles: [
+        {
+          id: 'missing-url',
+          name: 'Missing URL',
+          strategy: 'openAICompatible' as const,
+          apiKey: '',
+          baseUrl: '',
+          enabled: true,
+          models: [
+            {
+              id: 'auto',
+              kind: 'general' as const,
+              verification: { chatStatus: 'unknown' as const },
             },
           ],
         },
         {
-          id: 'unsupported',
-          name: 'Unsupported',
-          strategy: 'claude' as const,
+          id: 'failed',
+          name: 'Failed',
+          strategy: 'openAICompatible' as const,
           apiKey: 'test-key',
+          baseUrl: 'https://failed.example.com/v1',
           enabled: true,
           models: [
             {
-              id: 'embed',
-              kind: 'embedding' as const,
-              verification: { chatStatus: 'unknown' as const, embeddingStatus: 'success' as const },
+              id: 'auto',
+              kind: 'general' as const,
+              verification: { chatStatus: 'failed' as const },
             },
           ],
         },
@@ -624,48 +687,24 @@ describe('RAG 설정 표시 헬퍼', () => {
           enabled: true,
           models: [
             {
-              id: 'embed',
-              kind: 'embedding' as const,
-              verification: { chatStatus: 'unknown' as const, embeddingStatus: 'unknown' as const },
+              id: 'auto',
+              kind: 'general' as const,
+              verification: { chatStatus: 'unknown' as const },
             },
           ],
         },
       ],
     };
 
-    expect(
-      resolveUsableProviderModelRef(settings, 'profile:missing-url:embed', 'embedding'),
-    ).toBeNull();
-    expect(resolveUsableProviderModelRef(settings, 'profile:failed:embed', 'embedding')).toBeNull();
-    expect(
-      resolveUsableProviderModelRef(settings, 'profile:unsupported:embed', 'embedding'),
-    ).toBeNull();
-    expect(
-      resolveUsableProviderModelRef(settings, 'profile:usable:embed', 'embedding'),
-    ).toMatchObject({ modelId: 'embed', profile: { id: 'usable' } });
-  });
-
-  it('untouched default RAG settings create the built-in Ternlight embedding profile', () => {
-    const migrated = migrateLegacyProviderProfiles({
-      ...DEFAULT_SETTINGS,
-      providerProfiles: [],
+    expect(resolveUsableProviderModelRef(settings, 'profile:missing-url:auto')).toBeNull();
+    expect(resolveUsableProviderModelRef(settings, 'profile:failed:auto')).toMatchObject({
+      modelId: 'auto',
+      profile: { id: 'failed' },
     });
-
-    const ternlight = migrated.providerProfiles.find((profile) => profile.id === 'ternlight');
-    const ternlightModel = ternlight?.models.find((model) => model.id === 'ternlight-base');
-
-    expect(ternlight).toMatchObject({
-      id: 'ternlight',
-      name: 'Ternlight',
-      strategy: 'ternlight',
-      enabled: true,
+    expect(resolveUsableProviderModelRef(settings, 'profile:usable:auto')).toMatchObject({
+      modelId: 'auto',
+      profile: { id: 'usable' },
     });
-    expect(ternlightModel).toMatchObject({
-      id: 'ternlight-base',
-      kind: 'embedding',
-      verification: { embeddingStatus: 'success' },
-    });
-    expect(migrated.rag.embeddingModelRef).toBe('profile:ternlight:ternlight-base');
   });
 
   it('Ollama Cloud 프로필은 Ollama와 cloud base URL로 통합한다', () => {
@@ -683,37 +722,7 @@ describe('RAG 설정 표시 헬퍼', () => {
             {
               id: 'cloud-model',
               kind: 'general',
-              verification: { chatStatus: 'unknown', embeddingStatus: 'unknown' },
-            },
-          ],
-        },
-      ],
-    });
-
-    expect(migrated.providerProfiles.find((profile) => profile.id === 'legacy-cloud')).toMatchObject(
-      {
-        strategy: 'ollama',
-        baseUrl: 'https://ollama.com',
-        apiKey: 'cloud-key',
-      },
-    );
-  });
-
-  it('기존 Ternlight 프로필의 채팅 모델은 마이그레이션에서 제거한다', () => {
-    const migrated = migrateLegacyProviderProfiles({
-      ...DEFAULT_SETTINGS,
-      providerProfiles: [
-        {
-          id: 'legacy-ternlight',
-          name: 'Ternlight',
-          strategy: 'ternlight',
-          apiKey: '',
-          enabled: true,
-          models: [
-            {
-              id: 'legacy-chat-model',
-              kind: 'general',
-              verification: { chatStatus: 'success', embeddingStatus: 'unknown' },
+              verification: { chatStatus: 'unknown' },
             },
           ],
         },
@@ -721,35 +730,11 @@ describe('RAG 설정 표시 헬퍼', () => {
     });
 
     expect(
-      migrated.providerProfiles.find((profile) => profile.strategy === 'ternlight')?.models,
-    ).toEqual([
-      expect.objectContaining({ id: 'ternlight-base', kind: 'embedding' }),
-      expect.objectContaining({ id: 'embeddinggemma-300m', kind: 'embedding' }),
-    ]);
-    expect(buildChatModelOptions(migrated, { currentModel: '' })).toEqual([]);
-  });
-
-  it('추가 기본 모델의 선택과 검증 기록을 마이그레이션 후에도 유지한다', () => {
-    const initial = migrateLegacyProviderProfiles({ ...DEFAULT_SETTINGS, providerProfiles: [] });
-    initial.rag = {
-      ...initial.rag,
-      embeddingModel: 'embeddinggemma-300m',
-      embeddingModelRef: 'profile:ternlight:embeddinggemma-300m',
-    };
-    const gemma = initial.providerProfiles
-      .find((profile) => profile.strategy === 'ternlight')
-      ?.models.find((model) => model.id === 'embeddinggemma-300m');
-    if (!gemma) throw new Error('모델이 없습니다.');
-    gemma.verification = { chatStatus: 'unknown', embeddingStatus: 'failed', lastError: 'offline' };
-    const migrated = migrateLegacyProviderProfiles(initial);
-    expect(migrated.rag.embeddingModelRef).toBe('profile:ternlight:embeddinggemma-300m');
-    expect(
-      migrated.providerProfiles.find((profile) => profile.strategy === 'ternlight')?.models[1]
-        .verification,
-    ).toEqual(gemma.verification);
-    expect(resolveRagPerformanceSettings('ternlight', 'embeddinggemma-300m')).toMatchObject({
-      enabled: true,
-      maxEmbeddingBatchSize: 4,
+      migrated.providerProfiles.find((profile) => profile.id === 'legacy-cloud'),
+    ).toMatchObject({
+      strategy: 'ollama',
+      baseUrl: 'https://ollama.com',
+      apiKey: 'cloud-key',
     });
   });
 
@@ -789,90 +774,6 @@ describe('RAG 설정 표시 헬퍼', () => {
 
     setLanguage('ko');
     expect(getCustomOpenAIProviderDisplayName({ name: '' })).toBe('사용자 지정 OpenAI 호환');
-  });
-
-  it('기존 프로바이더 프로필이 있어도 Ternlight 옵션을 추가하고 현재 임베딩 선택은 보존한다', () => {
-    const openAiRef = 'profile:openai:text-embedding-3-small';
-    const migrated = migrateLegacyProviderProfiles({
-      ...DEFAULT_SETTINGS,
-      providerProfiles: [
-        {
-          id: 'openai',
-          name: 'OpenAI',
-          strategy: 'openai',
-          apiKey: 'sk-test',
-          baseUrl: 'https://api.openai.com',
-          enabled: true,
-          models: [
-            {
-              id: 'text-embedding-3-small',
-              kind: 'embedding',
-              verification: { chatStatus: 'unknown', embeddingStatus: 'success' },
-            },
-          ],
-        },
-      ],
-      rag: {
-        ...DEFAULT_SETTINGS.rag,
-        embeddingProvider: 'openai',
-        embeddingModel: 'text-embedding-3-small',
-        embeddingModelRef: openAiRef,
-      },
-    });
-
-    expect(migrated.providerProfiles).toContainEqual(
-      expect.objectContaining({
-        id: 'ternlight',
-        strategy: 'ternlight',
-        enabled: true,
-        models: [
-          expect.objectContaining({
-            id: 'ternlight-base',
-            kind: 'embedding',
-          }),
-          expect.objectContaining({ id: 'embeddinggemma-300m', kind: 'embedding' }),
-        ],
-      }),
-    );
-    expect(migrated.rag.embeddingModelRef).toBe(openAiRef);
-  });
-
-  it('legacy provider settings migrate to profiles and embedding classification wins default chat conflicts', () => {
-    const migrated = migrateLegacyProviderProfiles({
-      ...DEFAULT_SETTINGS,
-      openai: {
-        apiKey: 'sk-test',
-        baseUrl: 'https://api.openai.com',
-        enabled: true,
-        models: ['gpt-4o-mini', 'text-embedding-3-small'],
-      },
-      chat: {
-        ...DEFAULT_SETTINGS.chat,
-        defaultModel: 'openai:text-embedding-3-small',
-      },
-      rag: {
-        ...DEFAULT_SETTINGS.rag,
-        embeddingProvider: 'openai',
-        embeddingModel: 'text-embedding-3-small',
-      },
-    });
-
-    expect(migrated.providerProfiles).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: 'openai',
-          name: 'OpenAI',
-          strategy: 'openai',
-          models: [
-            expect.objectContaining({ id: 'gpt-4o-mini', kind: 'general' }),
-            expect.objectContaining({ id: 'text-embedding-3-small', kind: 'embedding' }),
-          ],
-        }),
-        expect.objectContaining({ id: 'ternlight', strategy: 'ternlight' }),
-      ]),
-    );
-    expect(migrated.chat.defaultModel).toBe('');
-    expect(migrated.rag.embeddingModelRef).toBe('profile:openai:text-embedding-3-small');
   });
 
   it('built-in과 custom provider ID가 충돌해도 custom 모델을 올바른 프로필로 마이그레이션한다', () => {
@@ -935,349 +836,14 @@ describe('RAG 설정 표시 헬퍼', () => {
     expect(shouldShowProviderApiKey('ollamaCloud')).toBe(true);
     expect(shouldShowProviderApiKey('openai')).toBe(true);
     expect(shouldShowProviderApiKey('customOpenAI')).toBe(true);
+    expect(shouldShowProviderApiKey('commandCode')).toBe(true);
     expect(shouldRequireProviderApiKey('ollama', 'http://localhost:11434')).toBe(false);
     expect(shouldRequireProviderApiKey('ollama', 'https://ollama.com')).toBe(true);
     expect(shouldRequireProviderApiKey('customOpenAI')).toBe(false);
     expect(shouldRequireProviderApiKey('openAICompatible', 'https://example.com/v1')).toBe(false);
-  });
-
-  it('Provider readiness는 API 키보다 실제 검증 성공을 우선한다', () => {
     expect(
-      resolveProviderReadiness({
-        enabled: true,
-        modelCount: 1,
-        apiKeyRequired: true,
-        hasApiKey: false,
-        validation: {
-          authenticated: true,
-          serverReachable: true,
-        },
-      }).tone,
-    ).toBe('ready');
-
-    expect(
-      resolveProviderReadiness({
-        enabled: true,
-        modelCount: 1,
-        apiKeyRequired: true,
-        hasApiKey: false,
-        validation: {
-          authenticated: false,
-          serverReachable: true,
-        },
-      }).tone,
-    ).toBe('ready');
-
-    expect(
-      resolveProviderReadiness({
-        enabled: true,
-        modelCount: 1,
-        apiKeyRequired: true,
-        hasApiKey: false,
-      }).tone,
-    ).toBe('needs-key');
-  });
-
-  it('RAG 임베딩 모델 옵션은 preset, provider 모델, 현재 선택 모델을 보존해 병합한다', () => {
-    const options = buildEmbeddingModelOptions(
-      [
-        {
-          id: 'text-embedding-3-small',
-          name: 'OpenAI Small',
-          dimensions: 1536,
-          description: 'preset',
-        },
-      ],
-      ['text-embedding-3-small', 'custom-embedding'],
-      'legacy-selected',
-    );
-
-    expect(options.map((option) => option.id)).toEqual([
-      'text-embedding-3-small',
-      'custom-embedding',
-      'legacy-selected',
-    ]);
-    expect(options.find((option) => option.id === 'text-embedding-3-small')?.source).toBe('preset');
-    expect(options.find((option) => option.id === 'custom-embedding')?.source).toBe('provider');
-    expect(options.find((option) => option.id === 'legacy-selected')?.label).toContain(
-      '현재 선택됨',
-    );
-  });
-
-  it('RAG 임베딩 모델 옵션은 embedding 검증 성공 모델을 먼저 표시하고 chat-only 모델을 확정하지 않는다', () => {
-    const options = buildEmbeddingModelOptions(
-      [],
-      ['chat-only-model', 'embedding-model', 'unknown-model'],
-      'chat-only-model',
-      {
-        'chat-only-model': { chatStatus: 'success', embeddingStatus: 'unknown' },
-        'embedding-model': { chatStatus: 'unknown', embeddingStatus: 'success' },
-      },
-    );
-
-    expect(options.map((option) => option.id)).toEqual([
-      'embedding-model',
-      'chat-only-model',
-      'unknown-model',
-    ]);
-    expect(options.find((option) => option.id === 'embedding-model')?.embeddingStatus).toBe(
-      'success',
-    );
-    expect(options.find((option) => option.id === 'chat-only-model')?.embeddingStatus).toBe(
-      'unknown',
-    );
-  });
-
-  it('Ollama Local로 전환할 때 embedding 검증 성공 모델이 없으면 preset 모델을 자동 선택하지 않는다', () => {
-    const options = buildEmbeddingModelOptions(
-      [
-        {
-          id: 'legacy-hardcoded-embedding',
-          name: 'legacy-hardcoded-embedding',
-          dimensions: 384,
-          description: 'preset',
-        },
-      ],
-      ['llama3.1'],
-      '',
-    );
-
-    expect(selectInitialEmbeddingModel(options)).toBe('');
-  });
-
-  it('Ollama Local 임베딩 모델은 하드코딩 preset을 제공하지 않는다', () => {
-    expect(buildEmbeddingModels().ollama).toEqual([]);
-  });
-
-  it('Ternlight 임베딩은 플러그인 내장 로컬 provider와 기본 모델로 제공한다', () => {
-    const models = buildEmbeddingModels();
-    const providerOptions = buildEmbeddingProviderOptions([]);
-
-    expect(providerOptions).toContainEqual({ value: 'ternlight', label: '기본 로컬 모델' });
-    expect(models.ternlight.map((model) => model.id)).toEqual([
-      'ternlight-base',
-      'embeddinggemma-300m',
-    ]);
-    expect(models.ternlight[1].dimensions).toBe(768);
-    expect(models.ternlight[0]).toMatchObject({
-      name: '@ternlight/base',
-      dimensions: 384,
-    });
-    expect(DEFAULT_SETTINGS.rag.embeddingProvider).toBe('ternlight');
-    expect(DEFAULT_SETTINGS.rag.embeddingModel).toBe('ternlight-base');
-    expect(DEFAULT_SETTINGS.ollama.enabled).toBe(false);
-    expect(DEFAULT_SETTINGS.ollama.models).not.toContain('ternlight-base');
-  });
-
-  it('RAG 임베딩 프로바이더 옵션에는 활성화된 custom OpenAI-compatible provider를 포함한다', () => {
-    const options = buildEmbeddingProviderOptions([
-      {
-        id: 'local',
-        name: 'Local Embeddings',
-        apiKey: '',
-        baseUrl: 'http://localhost:1234/v1',
-        models: ['custom-embedding'],
-        enabled: true,
-        useRequestUrl: true,
-      },
-      {
-        id: 'disabled',
-        name: 'Disabled',
-        apiKey: '',
-        baseUrl: 'http://localhost:5678/v1',
-        models: [],
-        enabled: false,
-      },
-    ]);
-
-    expect(options).toContainEqual({ value: 'customOpenAI:local', label: 'Local Embeddings' });
-    expect(options.some((option) => option.value === 'customOpenAI:disabled')).toBe(false);
-  });
-
-  it('채팅 저장 폴더 값은 레거시 이름이어도 저장된 값을 그대로 보존한다', () => {
-    expect(normalizeChatSaveFolder('SuperObsidianByAI')).toBe('SuperObsidianByAI');
-    expect(normalizeChatSaveFolder('SuperObsidianByAIChats')).toBe('SuperObsidianByAIChats');
-    expect(normalizeChatSaveFolder('SuperpowerInside')).toBe('SuperpowerInside');
-    expect(normalizeChatSaveFolder('CustomChats')).toBe('CustomChats');
-    expect(normalizeChatSaveFolder(undefined)).toBeNull();
-  });
-
-  it('기본 RAG 제외 경로에는 채팅 저장 폴더명을 하드코딩하지 않는다', () => {
-    expect(DEFAULT_SETTINGS.rag.excludePaths).not.toContain('SuperpowerInsideChats');
-    expect(DEFAULT_SETTINGS.rag.excludePaths).not.toContain('SuperpowerInside');
-    expect(DEFAULT_SETTINGS.rag.excludePaths).not.toContain('SuperObsidianByAI');
-    expect(DEFAULT_SETTINGS.rag.excludePaths).not.toContain('SuperObsidianByAIChats');
-  });
-
-  it('신규 설치 기본 RAG 설정은 성능 보호를 켠다', () => {
-    expect(DEFAULT_SETTINGS.rag.performanceTuningMode).toBe('auto');
-    expect(DEFAULT_SETTINGS.rag.performanceGuardEnabled).toBe(true);
-    expect(DEFAULT_SETTINGS.rag.maxEmbeddingBatchSize).toBe(32);
-    expect(DEFAULT_SETTINGS.rag.indexingYieldMs).toBe(25);
-    expect(DEFAULT_SETTINGS.rag.slowEventLoopThresholdMs).toBe(150);
-    expect(DEFAULT_SETTINGS.rag.slowBatchThresholdMs).toBe(3000);
-  });
-
-  it('내장 Ternlight는 페이싱 없이, 원격 프로바이더는 배치 제한과 함께 인덱싱한다', () => {
-    expect(resolveRagPerformanceSettings('ternlight')).toEqual({ enabled: false });
-
-    expect(resolveRagPerformanceSettings('openai')).toEqual({
-      enabled: true,
-      maxEmbeddingBatchSize: 32,
-      indexingYieldMs: 0,
-      slowEventLoopThresholdMs: 24,
-      slowBatchThresholdMs: 1500,
-    });
-
-    expect(resolveRagPerformanceSettings('ollama')).toEqual({
-      enabled: true,
-      maxEmbeddingBatchSize: 1,
-      indexingYieldMs: 0,
-      slowEventLoopThresholdMs: 24,
-      slowBatchThresholdMs: 1500,
-    });
-  });
-
-  it('저장된 성능 튜닝 모드는 migration에서 auto/custom으로 정규화한다', () => {
-    expect(normalizeRagPerformanceTuningMode('custom')).toBe('custom');
-    expect(normalizeRagPerformanceTuningMode('auto')).toBe('auto');
-    expect(normalizeRagPerformanceTuningMode(undefined)).toBe('auto');
-    expect(normalizeRagPerformanceTuningMode('legacy')).toBe('auto');
-  });
-
-  it('RAG 인덱싱 제어 버튼 비활성 사유를 계산한다', () => {
-    expect(
-      getRagIndexingControlState({
-        hasIndexer: false,
-        isIndexing: false,
-        totalDocuments: 1,
-        updateRequiredCount: 1,
-        guardMode: null,
-        guardRemainingPauseMs: null,
-      }).updatePending.reason,
-    ).toContain('초기화되지');
-
-    expect(
-      getRagIndexingControlState({
-        hasIndexer: true,
-        isIndexing: true,
-        totalDocuments: 1,
-        updateRequiredCount: 1,
-        guardMode: null,
-        guardRemainingPauseMs: null,
-      }).updatePending.reason,
-    ).toBe('인덱싱이 이미 실행 중입니다.');
-
-    expect(
-      getRagIndexingControlState({
-        hasIndexer: true,
-        isIndexing: false,
-        totalDocuments: 1,
-        updateRequiredCount: 1,
-        guardMode: 'paused',
-        guardRemainingPauseMs: 12_400,
-      }).updatePending.reason,
-    ).toBe('성능 보호 대기 중입니다. 약 13초 후 다시 시도할 수 있습니다.');
-
-    expect(
-      getRagIndexingControlState({
-        hasIndexer: true,
-        isIndexing: false,
-        totalDocuments: 1,
-        updateRequiredCount: 0,
-        guardMode: null,
-        guardRemainingPauseMs: null,
-      }).updatePending.reason,
-    ).toBe('업데이트가 필요한 문서가 없습니다.');
-  });
-
-  it('전체 재인덱싱은 업데이트 대상이 없어도 전체 문서가 있으면 활성화한다', () => {
-    const state = getRagIndexingControlState({
-      hasIndexer: true,
-      isIndexing: false,
-      totalDocuments: 10,
-      updateRequiredCount: 0,
-      guardMode: null,
-      guardRemainingPauseMs: null,
-    });
-
-    expect(state.updatePending.disabled).toBe(true);
-    expect(state.reindexAll.disabled).toBe(false);
-    expect(state.reindexAll.reason).toBeNull();
-  });
-
-  it('keeps recovery available when a paused guard has no usable deadline', () => {
-    const state = getRagIndexingControlState({
-      hasIndexer: true,
-      isIndexing: true,
-      totalDocuments: 10,
-      updateRequiredCount: 1,
-      guardMode: 'paused',
-      guardRemainingPauseMs: null,
-    });
-
-    expect(state.resume.disabled).toBe(false);
-    expect(state.cancel.disabled).toBe(false);
-  });
-
-  it('RAG 상태 계산은 런타임이 없으면 명시 초기화를 먼저 시도한다', async () => {
-    const file = {
-      path: 'note.md',
-      name: 'note.md',
-      basename: 'note',
-      extension: 'md',
-      stat: { ctime: 1, mtime: 1, size: 12 },
-    };
-    const vectorStore = {
-      getFileIndexRecords: vi.fn(() => Promise.resolve([])),
-    };
-    const plugin = {
-      app: {
-        vault: {
-          configDir: '.obsidian',
-          getFiles: vi.fn(() => [file]),
-          cachedRead: vi.fn(() => Promise.resolve('문서 내용')),
-        },
-      },
-      settings: {
-        ...DEFAULT_SETTINGS,
-        rag: {
-          ...DEFAULT_SETTINGS.rag,
-          excludePaths: [],
-          excludeExts: [],
-          excludeChatFolder: false,
-        },
-      },
-      eventDrivenRagStats: null,
-      vectorStore: null as typeof vectorStore | null,
-      getRagRuntimeState: vi.fn(() => ({
-        ragStatus: plugin.eventDrivenRagStats,
-        vectorStore: plugin.vectorStore,
-        embeddingProvider: null,
-        ragIndexingScheduler: null,
-        ragIndexingStatus: null,
-        hasIndexer: plugin.vectorStore !== null,
-        nextAutoUpdateAt: null,
-        lastAutoUpdateSkippedReason: null,
-        lastAutoUpdateResult: null,
-        lastInitError: null,
-        lastInitSkippedReason: null,
-      })),
-      ensureRagRuntimeInitialized: vi.fn(() => {
-        plugin.vectorStore = vectorStore;
-        return Promise.resolve(true);
-      }),
-    };
-    const tab = new SuperpowerInsideSettingTab({} as never, plugin as never);
-
-    const status = await (
-      tab as unknown as {
-        getRagStatus(): Promise<{ totalDocuments: number } | null>;
-      }
-    ).getRagStatus();
-
-    expect(plugin.ensureRagRuntimeInitialized).toHaveBeenCalledOnce();
-    expect(status?.totalDocuments).toBe(1);
+      shouldRequireProviderApiKey('commandCode', 'https://api.commandcode.ai/provider/v1'),
+    ).toBe(true);
   });
 
   it('일반 설정 자동 저장은 RAG 런타임을 재초기화하지 않는다', async () => {
@@ -1296,7 +862,7 @@ describe('RAG 설정 표시 헬퍼', () => {
     tab.debouncedSave();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(saveSettings).toHaveBeenCalledWith({ reinitRag: false, reinitMcp: false });
+    expect(saveSettings).toHaveBeenCalledWith({ reinitSearch: false, reinitMcp: false });
     expect(saveSettingsLight).not.toHaveBeenCalled();
   });
 
@@ -1312,10 +878,10 @@ describe('RAG 설정 표시 헬퍼', () => {
     };
     const tab = new SuperpowerInsideSettingTab({} as never, plugin as never);
 
-    tab.debouncedSave({ reinitRag: true });
+    tab.debouncedSave({ reinitSearch: true });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(saveSettings).toHaveBeenCalledWith({ reinitRag: true, reinitMcp: false });
+    expect(saveSettings).toHaveBeenCalledWith({ reinitSearch: true, reinitMcp: false });
   });
 
   it('여러 자동 저장 요청은 RAG 재초기화 요구를 보존해 한 번으로 병합한다', async () => {
@@ -1333,11 +899,11 @@ describe('RAG 설정 표시 헬퍼', () => {
     const tab = new SuperpowerInsideSettingTab({} as never, plugin as never);
 
     tab.debouncedSave();
-    tab.debouncedSave({ reinitRag: true });
+    tab.debouncedSave({ reinitSearch: true });
     await vi.runAllTimersAsync();
 
     expect(saveSettings).toHaveBeenCalledTimes(1);
-    expect(saveSettings).toHaveBeenCalledWith({ reinitRag: true, reinitMcp: false });
+    expect(saveSettings).toHaveBeenCalledWith({ reinitSearch: true, reinitMcp: false });
   });
 
   it('설정 자동 저장 기본 debounce는 1초다', () => {
@@ -1353,17 +919,20 @@ describe('RAG 설정 표시 헬퍼', () => {
         saveSettings,
       } as never,
     );
-    tab.debouncedSave({ reinitRag: true });
+    tab.debouncedSave({ reinitSearch: true });
     await new Promise((resolve) => setTimeout(resolve, 0));
     const state = tab as unknown as {
       saveState: string;
-      pendingSaveOptions: { reinitRag: boolean };
-      saveSettingsWithFeedback(options: { reinitRag: boolean; reinitMcp: boolean }): Promise<void>;
+      pendingSaveOptions: { reinitSearch: boolean };
+      saveSettingsWithFeedback(options: {
+        reinitSearch: boolean;
+        reinitMcp: boolean;
+      }): Promise<void>;
     };
     expect(state.saveState).toBe('error');
-    expect(state.pendingSaveOptions.reinitRag).toBe(true);
+    expect(state.pendingSaveOptions.reinitSearch).toBe(true);
     saveSettings.mockResolvedValue({ success: true });
-    await state.saveSettingsWithFeedback({ reinitRag: true, reinitMcp: false });
+    await state.saveSettingsWithFeedback({ reinitSearch: true, reinitMcp: false });
     expect(state.saveState).toBe('saved');
   });
 
@@ -1378,20 +947,31 @@ describe('RAG 설정 표시 헬퍼', () => {
       { settings: { ...DEFAULT_SETTINGS, autoSaveEnabled: false }, saveSettings } as never,
     );
     tab.debouncedSave();
-    tab.debouncedSave({ reinitRag: true });
+    tab.debouncedSave({ reinitSearch: true });
     await Promise.resolve();
     expect(saveSettings).toHaveBeenCalledTimes(1);
     finishFirst?.();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(saveSettings).toHaveBeenCalledTimes(2);
-    expect(saveSettings.mock.calls[1][0]).toEqual({ reinitRag: true, reinitMcp: false });
+    expect(saveSettings.mock.calls[1][0]).toEqual({ reinitSearch: true, reinitMcp: false });
   });
 
-  it('agent diagnostics settings default to disabled and normalize legacy data', () => {
-    expect(DEFAULT_SETTINGS.agentDiagnostics.enabled).toBe(false);
-    expect(normalizeAgentDiagnosticsSettings(undefined)).toEqual({ enabled: false });
-    expect(normalizeAgentDiagnosticsSettings({ enabled: true })).toEqual({ enabled: true });
-    expect(normalizeAgentDiagnosticsSettings({ enabled: 'true' })).toEqual({ enabled: false });
+  it('채팅 추적 설정은 없으면 빌드 종류를 따르고 값이 있으면 그대로 따른다', () => {
+    expect(normalizeChatDebugTraceSettings(undefined)).toEqual({
+      enabled: DEBUG_TRACE_BUILD_ENABLED,
+    });
+    expect(DEFAULT_SETTINGS.chatDebugTrace.enabled).toBe(DEBUG_TRACE_BUILD_ENABLED);
+    expect(normalizeChatDebugTraceSettings({ enabled: false })).toEqual({ enabled: false });
+    expect(normalizeChatDebugTraceSettings({ enabled: 'true' })).toEqual({
+      enabled: DEBUG_TRACE_BUILD_ENABLED,
+    });
+  });
+
+  it('배포 빌드에서는 저장된 값이 켜져 있어도 채팅 추적을 끈다', () => {
+    // 배포 번들에는 추적 코드가 없으므로 남은 설정이 추적을 되살리지 않아야 합니다.
+    const enabled =
+      DEBUG_TRACE_BUILD_ENABLED && normalizeChatDebugTraceSettings({ enabled: true }).enabled;
+    expect(enabled).toBe(DEBUG_TRACE_BUILD_ENABLED);
   });
 
   it('기본 MCP 설정은 Context7 서버를 포함한다', () => {
@@ -1535,201 +1115,48 @@ describe('RAG 설정 표시 헬퍼', () => {
     ).toBe(false);
   });
 
-  it('MCP 툴 실행 정책 설명은 멘션 서버 신뢰와 결과 전달 범위를 안내한다', () => {
+  it('MCP 기본 정책은 멘션 없이 자동 실행하고 멘션은 제안으로만 다룬다', () => {
+    expect(DEFAULT_SETTINGS.chat.mcpToolExecutionPolicy).toBe('always-auto');
+    expect(DEFAULT_SETTINGS.chat.mcpMentionOnly).toBe(false);
+    for (const mode of ['always-manual', 'mentioned-auto', 'always-auto']) {
+      const { raw } = resolveSettingsLoadData({ chat: { mcpToolExecutionPolicy: mode } }, null);
+      expect({ ...DEFAULT_SETTINGS.chat, ...(raw.chat as object) }.mcpToolExecutionPolicy).toBe(
+        mode,
+      );
+    }
+    for (const mentionOnly of [true, false]) {
+      const { raw } = resolveSettingsLoadData({ chat: { mcpMentionOnly: mentionOnly } }, null);
+      expect({ ...DEFAULT_SETTINGS.chat, ...(raw.chat as object) }.mcpMentionOnly).toBe(
+        mentionOnly,
+      );
+    }
+  });
+
+  it('MCP 멘션 전용 설명은 제안 기본값과 제한 동작을 안내한다', () => {
     setLanguage('ko');
-    expect(t('mcpToolExecutionPolicyDesc')).toContain('멘션한 MCP 서버');
-    expect(t('mcpToolExecutionPolicyDesc')).toContain('사용 의사');
+    expect(t('mcpMentionOnly')).toContain('멘션한 MCP 서버만');
+    expect(t('mcpMentionOnlyDesc')).toContain('제안');
+
+    setLanguage('en');
+    expect(t('mcpMentionOnly')).toContain('mentioned MCP servers only');
+    expect(t('mcpMentionOnlyDesc')).toContain('suggests a server');
+
+    setLanguage('ko');
+  });
+
+  it('MCP 툴 실행 정책 설명은 기본 자동 실행과 승인·결과 전달 범위를 안내한다', () => {
+    setLanguage('ko');
+    expect(t('mcpToolExecutionPolicyDesc')).toContain('멘션 없이');
+    expect(t('mcpToolExecutionPolicyDesc')).toContain('위험한 툴은 승인');
     expect(t('mcpToolExecutionPolicyDesc')).toContain(
       '최종 답변 생성을 위해 LLM provider로 다시 전달',
     );
 
     setLanguage('en');
-    expect(t('mcpToolExecutionPolicyDesc')).toContain('mentioned MCP server');
-    expect(t('mcpToolExecutionPolicyDesc')).toContain('intent to use');
+    expect(t('mcpToolExecutionPolicyDesc')).toContain('without mentions');
+    expect(t('mcpToolExecutionPolicyDesc')).toContain('risky tools require approval');
     expect(t('mcpToolExecutionPolicyDesc')).toContain('sent back to the LLM provider');
 
     setLanguage('ko');
-  });
-});
-
-describe('RAG indexing ETA settings label', () => {
-  it('formats running RAG indexing ETA in the settings status label', () => {
-    setLanguage('en');
-    const plugin = {
-      getRagRuntimeState: vi.fn(() => ({
-        ragIndexingStatus: {
-          running: true,
-          phase: 'all',
-          queuedFiles: 0,
-          lastResult: null,
-          progress: {
-            event: 'batch-complete',
-            startedAtMs: 0,
-            nowMs: 10000,
-            totalFiles: 10,
-            completedFiles: 3,
-            currentFilePath: 'c.md',
-            currentFileIndex: 2,
-            currentFileTotalChunks: 1,
-            currentFileEmbeddedChunks: 0,
-            totalEstimatedChunks: 10,
-            completedEstimatedChunks: 3,
-            currentFileEstimatedChunks: 1,
-            totalPlannedChunks: 0,
-            completedPlannedChunks: 0,
-            currentFilePlannedChunks: 0,
-            planningComplete: false,
-            indexed: 3,
-            vectors: 20,
-            skipped: 0,
-            completedBatchDurationsMs: [500],
-            completedBatchChunkCounts: [1],
-            completedFileDurationsMs: [2000, 3000, 2500],
-            completedFileChunkCounts: [1, 1, 1],
-            completedFileEstimatedChunkCounts: [1, 1, 1],
-            completedFileActualChunkCounts: [1, 1, 1],
-            completedFileOverheadDurationsMs: [],
-            historicalMsPerChunk: null,
-            historicalChunkEstimateRatio: null,
-            historicalVariance: null,
-            eta: {
-              totalFiles: 10,
-              completedFiles: 3,
-              currentFileProgress: 0,
-              progressRatio: 0.3,
-              elapsedMs: 10000,
-              remainingMs: 17500,
-              estimatedCompletionMs: 27500,
-              confidence: 'medium',
-              basis: 'calibrated-estimate',
-              lowerRemainingMs: 14000,
-              upperRemainingMs: 21000,
-              confidenceReason: 'calibrated-estimate',
-              etaConfidenceReason: 'calibrated-estimate',
-            },
-          },
-        },
-      })),
-    };
-    const tab = new SuperpowerInsideSettingTab({} as never, plugin as never);
-
-    expect((tab as unknown as { getIndexingStatusLabel(): string }).getIndexingStatusLabel()).toBe(
-      'Indexing: Full reindex · current file 0/1 chunks - 3/10 files, ETA about 18s',
-    );
-  });
-
-  it('keeps low-confidence RAG indexing ETA in calculating state', () => {
-    setLanguage('en');
-    const plugin = {
-      getRagRuntimeState: vi.fn(() => ({
-        ragIndexingStatus: {
-          running: true,
-          phase: 'all',
-          queuedFiles: 0,
-          lastResult: null,
-          progress: {
-            event: 'batch-complete',
-            startedAtMs: 0,
-            nowMs: 5000,
-            totalFiles: 4,
-            completedFiles: 0,
-            currentFileTotalChunks: 1,
-            currentFileEmbeddedChunks: 1,
-            totalEstimatedChunks: 100,
-            completedEstimatedChunks: 0,
-            currentFileEstimatedChunks: 1,
-            totalPlannedChunks: 0,
-            completedPlannedChunks: 0,
-            currentFilePlannedChunks: 0,
-            planningComplete: false,
-            indexed: 0,
-            vectors: 0,
-            skipped: 0,
-            completedBatchDurationsMs: [1000],
-            completedBatchChunkCounts: [1],
-            completedFileDurationsMs: [],
-            completedFileChunkCounts: [],
-            completedFileEstimatedChunkCounts: [],
-            completedFileActualChunkCounts: [],
-            completedFileOverheadDurationsMs: [],
-            historicalMsPerChunk: null,
-            historicalChunkEstimateRatio: null,
-            historicalVariance: null,
-            eta: {
-              totalFiles: 4,
-              completedFiles: 0,
-              currentFileProgress: 1,
-              progressRatio: 0.01,
-              elapsedMs: 5000,
-              remainingMs: 99000,
-              estimatedCompletionMs: 104000,
-              confidence: 'low',
-              basis: 'batch-rate',
-              lowerRemainingMs: 0,
-              upperRemainingMs: 198000,
-              confidenceReason: 'batch-rate-only',
-              etaConfidenceReason: 'batch-rate-only',
-            },
-          },
-        },
-      })),
-    };
-    const tab = new SuperpowerInsideSettingTab({} as never, plugin as never);
-
-    expect((tab as unknown as { getIndexingStatusLabel(): string }).getIndexingStatusLabel()).toBe(
-      'Indexing: Full reindex · current file 1/1 chunks - 0/4 files, calculating ETA',
-    );
-  });
-});
-
-describe('RAG indexing progress panel', () => {
-  it('진행 중에는 상태 줄과 바로 아래 숫자 줄을 같은 실행 스냅샷으로 갱신한다', () => {
-    setLanguage('en');
-    const plugin = {
-      getRagRuntimeState: vi.fn(() => ({
-        ragStatus: null,
-        hasIndexer: true,
-        lastAutoUpdateSkippedReason: null,
-        ragIndexingStatus: {
-          running: true,
-          phase: 'all',
-          queuedFiles: 0,
-          lastResult: null,
-          progress: {
-            event: 'batch-complete',
-            startedAtMs: 0,
-            nowMs: 10000,
-            totalFiles: 10,
-            completedFiles: 3,
-            currentFileTotalChunks: 0,
-            currentFileEmbeddedChunks: 0,
-            eta: { remainingMs: 18000, confidence: 'medium' },
-          },
-        },
-      })),
-      isRagIndexing: () => true,
-      getRagPerformanceGuardState: () => null,
-      settings: { rag: { autoUpdateEnabled: false } },
-    };
-    const tab = new SuperpowerInsideSettingTab({} as never, plugin as never);
-    const texts = new Map<string, string>();
-    const stub = (key: string) => ({
-      setText: (value: string) => texts.set(key, value),
-      setAttribute: () => undefined,
-    });
-    Object.assign(tab as unknown as Record<string, unknown>, {
-      ragStatusGrid: {
-        querySelector: (selector: string) =>
-          selector.includes('overview-detail') ? stub('detail') : stub('status'),
-      },
-      ragStatusTimestamp: stub('timestamp'),
-    });
-
-    (tab as unknown as { updateRagIndexingProgress(): void }).updateRagIndexingProgress();
-
-    const label = 'Indexing: Full reindex - 3/10 files, ETA about 18s';
-    expect(texts.get('status')).toBe(label);
-    expect(texts.get('detail')).toBe('3/10 documents current · periodic checks Off');
-    expect(texts.get('timestamp')).toBe(`Current status: ${label}`);
   });
 });

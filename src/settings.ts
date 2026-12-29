@@ -1,14 +1,17 @@
 import type { PluginUpdateChecker } from './plugin-update';
+import type { ChatRetrievalReadiness } from './chat/chat-readiness';
 import { chatGPTOAuth } from './llm/chatgpt-oauth';
 import { buildRetiredArtifactSettings } from './storage/retired-artifacts-settings';
 import type { RetiredArtifactService } from './storage/retired-artifacts';
 import { buildChatGPTLoginSettings } from './llm/chatgpt-login-ui';
 import { buildGeminiLoginSettings } from './llm/gemini-login-ui';
 import { googleGeminiOAuth } from './llm/google-gemini-oauth';
-import { DEFAULT_CHUNK_CONTRACT, DEFAULT_SEARCH_QUALITY } from './rag/search-defaults';
+import { DEBUG_TRACE_BUILD_ENABLED } from './debug/build-flags';
 import { providerKeyState, type ProviderSecretConfig } from './secrets/provider-secrets';
+import { renderProviderQuota, createProviderQuotaDisplay } from './llm/provider-quota-display';
 import {
   App,
+  DropdownComponent,
   Modal,
   Notice,
   Plugin,
@@ -17,11 +20,32 @@ import {
   Setting,
   TFile,
   TFolder,
+  TextComponent,
+  ToggleComponent,
   setIcon,
   type EventRef,
   type Events,
 } from 'obsidian';
 import { McpServerDraftModal } from './settings-mcp-modal';
+import {
+  ExcludePathPopoverController,
+  renderExcludeExtensionPopoverContent,
+  renderExcludeFilePathPopoverContent,
+} from './settings-exclude-popover';
+import { refreshIconButtonIcon, setIconButtonLabel } from './utils/icon-button';
+import {
+  createButton,
+  createDisclosure,
+  createIconButton,
+  createListRow,
+  createRow,
+  createSection,
+  createStatusBand,
+  createTabs,
+  createToneStatus,
+  type StatusTone,
+  type TabsElements,
+} from './utils/ui-primitives';
 import { ProviderPickerModal, type ProviderPickerOption } from './provider-picker-modal';
 import { validateMcpJson } from './utils/mcp-json';
 import type { MCPRegistry } from './mcp/registry';
@@ -34,48 +58,38 @@ import { isMcpStdioAvailable } from './mcp/platform';
 import { RefreshAction } from './utils/refresh-action';
 import { runActionWithFeedback } from './utils/action-feedback';
 import { confirmWithModal } from './utils/modal-prompts';
-import { buildLocalEmbeddingModelSettings } from './llm/local-embedding-settings';
-import { buildEmbeddingGemmaCaution } from './llm/embeddinggemma-caution';
-import type { LocalEmbeddingModelId } from './llm/local-embedding-models';
-import type { VectorStore } from './rag/store';
-import { isIndexingCancelledError, type IndexingResult } from './rag/indexer';
-import type { RAGIndexingScheduler, RagIndexingSchedulerStatus } from './rag/indexing-scheduler';
-import type { PerformanceGuardState } from './rag/performance-guard';
-import { calculateRagStatus, type RagDocumentUpdate, type RagStatusSummary } from './rag/status';
+import {
+  getPendingSearchDocuments,
+  isSearchStatusUpToDate,
+  type SearchStatusSummary,
+} from './core/status-summary';
+import {
+  formatSearchFailureSummary,
+  getSearchIndexingProgressDisplay,
+} from './core/indexing-progress-view';
+import type { SearchIndexingProgressSummary } from './core/indexing-progress';
+import type { LexicalIndexStatus } from './core/lexical-index-service';
+import { openUnreadableFilesModal } from './core/unreadable-files-modal';
 import {
   isValidSettingsFolderRust,
   parseSettingsNumberRust,
-  findReusablePromptRust,
-  isLocalSettingsProviderRust,
   planChatModelStateRust,
   isExcludedPathRust,
   planProviderProfileStateRust,
   planProviderModelDetailsRust,
   planProviderVerificationResetRust,
   type RustChatModelStatePlan,
-  type RustProviderProfileStatePlan,
   type RustProviderStateInput,
-} from './rag/rust-core';
+} from './core/rust-core';
 import {
-  buildEmbeddingModelOptions,
-  getRagIndexingControlState,
   getChatFolderExcludeDescription,
-  resolveRagPerformanceSettings,
-  resolveProviderReadiness,
-  selectInitialEmbeddingModel,
-  type RagPerformanceTuningMode,
   shouldRequireProviderApiKey,
   shouldShowProviderApiKey,
-  type ModelCapabilitySnapshot,
-  type ModelCapabilityStatus,
   type ProviderValidationSnapshot,
-} from './rag/settings-display';
+} from './core/settings-display';
 import {
-  createPromptEntry,
   getActivePromptEntry,
-  getChatPromptPresets,
   resetActivePromptToDefault,
-  setActivePromptEntry,
   type PromptLibraryEntry,
   updateActivePromptContent,
 } from './chat/prompt-library';
@@ -86,34 +100,46 @@ import {
   validateExcludePathInput,
   type ExcludeValidationIssue,
   type ExcludeValidationResult,
-} from './utils/rag-exclude-validation';
+} from './utils/search-exclude-validation';
 import {
   countFilesByExtensions,
+  getExcludeExtensionMetadata,
+  getExcludeFilePathMetadata,
+  getExcludePathMetadata,
   getFrontmatterExcludedFiles,
   getEffectiveExcludePaths,
-  getRagFileTypeSummary,
+  getSearchFileTypeSummary,
+  type ExcludeExtensionMetadata,
+  type ExcludeFilePathMetadata,
+  type ExcludePathMetadata,
 } from './utils/vault';
 import { TOGGLE_DOCUMENT_EXCLUSION_COMMAND_ID } from './utils/document-exclusion';
 import {
   getDocumentExclusionHotkeyLabel,
   openDocumentExclusionHotkeys,
 } from './utils/document-exclusion-hotkeys';
-import { isLocalizedValue, setLanguage, type Language, t } from './i18n';
 import {
-  getDefaultProviderApiFormat,
+  isLocalizedValue,
+  LEGACY_PROVIDER_DEFAULT_NAMES,
+  setLanguage,
+  type Language,
+  t,
+  formatNumber,
+} from './i18n';
+import {
+  COMMAND_CODE_DEFAULT_BASE_URL,
   normalizeProviderApiFormat,
   OPENCODE_DEFAULT_BASE_URL,
-  PROVIDER_API_FORMATS,
+  OPENCODE_GO_BASE_URL,
+  resolveAutomaticProviderApiFormat,
+  resolveOpenCodePlan,
   providerStrategyUsesEditableBaseUrl,
-  resolveProviderModelApiFormat,
-  supportsProviderApiFormatSelection,
+  showsProviderModelApiFormat,
 } from './llm/provider-api-format';
 import {
-  MAX_PROVIDER_TOOL_ROUNDS,
   normalizeProviderCapabilityOverrides,
   type ProviderCapabilityOverrides,
 } from './llm/provider-capabilities';
-import type { TernlightRuntimeOptions } from './llm/ternlight-runtime';
 import {
   createDefaultContext7McpServer,
   isContext7McpServer,
@@ -121,9 +147,13 @@ import {
 } from './mcp/context7';
 import {
   buildSettingsOverviewSnapshot,
+  resolveSettingsRetrievalReadiness,
   type SettingsOverviewRuntimeState,
+  type SettingsOverviewSnapshot,
 } from './settings-overview';
 import { type AppLogger, type LoggerConfig } from './utils/logger';
+import { formatUserFacingDetail, formatUserFacingError } from './utils/user-facing-error';
+import type { ProviderValidationFailureKind } from './llm/validation';
 interface StandardMcpServerEntry {
   command?: string;
   args?: string[];
@@ -203,12 +233,7 @@ export type ProviderKey = (typeof PROVIDER_KEYS)[number];
 export type ProviderApiFormat = 'responses' | 'chat' | 'messages' | 'gemini';
 export type GeminiAuthMode = 'apiKey' | 'oauth';
 export type ProviderStrategyKey =
-  | ProviderKey
-  | 'openAICompatible'
-  | 'openAIChatGPT'
-  | 'opencode'
-  | 'gemini'
-  | 'ternlight';
+  ProviderKey | 'openAICompatible' | 'openAIChatGPT' | 'opencode' | 'commandCode' | 'gemini';
 /** 새 연결 선택과 종류 드롭다운에 표시하는 기본 제공 순서입니다. */
 export const CHAT_PROVIDER_STRATEGY_ORDER = [
   'openAIChatGPT',
@@ -218,12 +243,13 @@ export const CHAT_PROVIDER_STRATEGY_ORDER = [
   'ollama',
   'openRouter',
   'openai',
+  'commandCode',
   'openAICompatible',
 ] as const satisfies readonly ProviderStrategyKey[];
-export type ProviderModelKind = 'general' | 'embedding';
+export type ProviderModelKind = 'general';
+export type ModelCapabilityStatus = 'unknown' | 'success' | 'failed';
 export interface ProviderModelVerification {
   chatStatus: ModelCapabilityStatus;
-  embeddingStatus: ModelCapabilityStatus;
   lastCheckedAt?: number;
   lastError?: string;
 }
@@ -233,9 +259,9 @@ export interface ProviderModelConfig {
   maxOutputTokens?: number;
   id: string;
   kind: ProviderModelKind;
-  /** 이 모델만 사용할 wire 형식입니다. 없으면 프로필 기본값을 따릅니다. */
+  /** 이 모델만 사용할 wire 형식입니다. 없으면 provider와 endpoint가 자동 선택합니다. */
   apiFormat?: ProviderApiFormat;
-  /** 모델 목록이 선언한 지원 형식입니다. 프로필 형식이 포함되면 그대로 사용합니다. */
+  /** 모델 목록이 선언한 지원 형식입니다. 첫 지원 형식을 자동 선택합니다. */
   supportedApiFormats?: ProviderApiFormat[];
   verification: ProviderModelVerification;
 }
@@ -247,8 +273,6 @@ export interface ProviderProfileConfig {
   apiKeySecret?: string;
   relayApiKey?: string;
   baseUrl?: string;
-  /** OpenCode·Custom endpoint에서 사용할 기본 wire 형식입니다. */
-  apiFormat?: ProviderApiFormat;
   /** Gemini 내장 프로바이더의 인증 방식입니다. */
   geminiAuthMode?: GeminiAuthMode;
   enabled: boolean;
@@ -257,45 +281,76 @@ export interface ProviderProfileConfig {
   capabilityOverrides?: ProviderCapabilityOverrides;
 }
 export type ProviderProfileTone =
-  | 'ready'
-  | 'configured'
-  | 'needs-key'
-  | 'needs-url'
-  | 'needs-models'
-  | 'failed'
-  | 'disabled';
+  'ready' | 'configured' | 'needs-key' | 'needs-url' | 'needs-models' | 'failed' | 'disabled';
 
 export function resolveProviderProfileTone(profile: ProviderProfileConfig): ProviderProfileTone {
   return resolveProviderProfileState(profile).tone;
 }
 
-export function resolveProviderProfileState(
-  profile: ProviderProfileConfig,
-): RustProviderProfileStatePlan {
-  return (
-    planProviderProfileStateRust(toRustProviderProfileState(profile)) ?? {
-      tone: 'failed',
-      chatSupported: false,
-      embeddingSupported: false,
-      chatUsable: false,
-      embeddingUsable: false,
-      chatModelValues: [],
-      embeddingModelValues: [],
-    }
-  );
+function getProviderProfileStatusTone(tone: ProviderProfileTone): StatusTone {
+  if (tone === 'ready') return 'success';
+  if (tone === 'needs-key' || tone === 'needs-url' || tone === 'needs-models') return 'warning';
+  if (tone === 'failed') return 'danger';
+  return 'neutral';
+}
+
+export interface ProviderProfileState {
+  tone: ProviderProfileTone;
+  chatSupported: boolean;
+  chatUsable: boolean;
+  chatModelValues: string[];
+}
+
+export function resolveProviderProfileState(profile: ProviderProfileConfig): ProviderProfileState {
+  const plan = planProviderProfileStateRust(toRustProviderProfileState(profile));
+  if (!plan) {
+    return { tone: 'failed', chatSupported: false, chatUsable: false, chatModelValues: [] };
+  }
+  return {
+    tone: plan.tone,
+    chatSupported: plan.chatSupported,
+    chatUsable: plan.chatUsable,
+    chatModelValues: plan.chatModelValues,
+  };
 }
 
 export function resetProviderProfileVerification(profile: ProviderProfileConfig): void {
   const resetPlan = planProviderVerificationResetRust(
     profile.models.map((model) => ({
       chatStatus: model.verification.chatStatus,
-      embeddingStatus: model.verification.embeddingStatus,
     })),
   );
   profile.models = profile.models.map((model, index) => ({
     ...model,
-    verification: resetPlan?.[index] ?? { chatStatus: 'unknown', embeddingStatus: 'unknown' },
+    verification: {
+      chatStatus: resetPlan?.[index]?.chatStatus ?? 'unknown',
+    },
   }));
+}
+
+/** 생성 테스트 결과를 모델 상태로 반영한다. 일시적 실패는 기존 검증 상태를 보존한다. */
+export function resolveProviderModelVerification(
+  previous: ProviderModelVerification,
+  result: {
+    valid: boolean;
+    error?: string;
+    failureKind?: ProviderValidationFailureKind;
+  },
+  now = Date.now(),
+): ProviderModelVerification {
+  if (result.valid) {
+    return { chatStatus: 'success', lastCheckedAt: now };
+  }
+  const lastError = result.error?.trim() || undefined;
+  const transient =
+    result.failureKind === 'rate-limit' ||
+    result.failureKind === 'server' ||
+    result.failureKind === 'network';
+  return {
+    chatStatus: transient ? previous.chatStatus : 'failed',
+    lastCheckedAt: now,
+    ...(lastError ? { lastError } : {}),
+  };
 }
 
 function toRustProviderProfileState(profile: ProviderProfileConfig): RustProviderStateInput {
@@ -320,11 +375,7 @@ function toRustProviderProfileState(profile: ProviderProfileConfig): RustProvide
       .map((model) => ({
         value: buildProviderModelRef(profile.id, model.id),
         label: `${profileLabel} / ${model.id}`,
-        kind: model.kind,
-        verificationStatus:
-          model.kind === 'embedding'
-            ? model.verification.embeddingStatus
-            : model.verification.chatStatus,
+        verificationStatus: model.verification.chatStatus,
       })),
   };
 }
@@ -382,11 +433,15 @@ export function upsertProviderProfileModel(
   const id = candidate.id.trim();
   if (!id) return [...models];
   const existing = models.find((model) => model.id === id);
-  const kind: ProviderModelKind =
-    existing?.kind === 'embedding' || candidate.kind === 'embedding' ? 'embedding' : 'general';
+  const lastError =
+    candidate.verification.lastError ??
+    (candidate.verification.chatStatus === existing?.verification.chatStatus &&
+    candidate.verification.chatStatus !== 'success'
+      ? existing?.verification.lastError
+      : undefined);
   const merged: ProviderModelConfig = {
     id,
-    kind,
+    kind: 'general',
     ...(candidate.maxInputTokens !== undefined
       ? { maxInputTokens: candidate.maxInputTokens }
       : existing?.maxInputTokens !== undefined
@@ -415,20 +470,12 @@ export function upsertProviderProfileModel(
     verification: {
       chatStatus:
         candidate.verification.chatStatus ?? existing?.verification.chatStatus ?? 'unknown',
-      embeddingStatus:
-        candidate.verification.embeddingStatus ??
-        existing?.verification.embeddingStatus ??
-        'unknown',
       ...(candidate.verification.lastCheckedAt !== undefined
         ? { lastCheckedAt: candidate.verification.lastCheckedAt }
         : existing?.verification.lastCheckedAt !== undefined
           ? { lastCheckedAt: existing.verification.lastCheckedAt }
           : {}),
-      ...(candidate.verification.lastError
-        ? { lastError: candidate.verification.lastError }
-        : existing?.verification.lastError
-          ? { lastError: existing.verification.lastError }
-          : {}),
+      ...(lastError ? { lastError } : {}),
     },
   };
   return [...models.filter((model) => model.id !== id), merged];
@@ -436,21 +483,33 @@ export function upsertProviderProfileModel(
 
 function createProviderModel(
   id: string,
-  kind: ProviderModelKind,
   verification: Partial<ProviderModelVerification> = {},
 ): ProviderModelConfig {
   return {
     id,
-    kind,
+    kind: 'general',
     verification: {
       chatStatus: verification.chatStatus ?? 'unknown',
-      embeddingStatus: verification.embeddingStatus ?? 'unknown',
       ...(verification.lastCheckedAt !== undefined
         ? { lastCheckedAt: verification.lastCheckedAt }
         : {}),
       ...(verification.lastError ? { lastError: verification.lastError } : {}),
     },
   };
+}
+
+function migrateProviderDefaultName(strategy: string, name: string): string {
+  if (!name) return '';
+  if (!LEGACY_PROVIDER_DEFAULT_NAMES[strategy]?.includes(name)) return name;
+  return getProviderStrategyLabels()[strategy as ProviderStrategyKey] ?? name;
+}
+
+function isDefaultProviderName(strategy: ProviderStrategyKey, name: string): boolean {
+  return (
+    !name ||
+    name === getProviderStrategyLabels()[strategy] ||
+    Boolean(LEGACY_PROVIDER_DEFAULT_NAMES[strategy]?.includes(name))
+  );
 }
 
 export function getProviderStrategyLabels(): Record<ProviderStrategyKey, string> {
@@ -461,10 +520,10 @@ export function getProviderStrategyLabels(): Record<ProviderStrategyKey, string>
     ollamaCloud: t('providerOllamaCloudLegacy'),
     openRouter: 'OpenRouter',
     opencode: 'OpenCode',
+    commandCode: 'Command Code',
     gemini: t('providerGeminiLabel'),
     openAIChatGPT: t('providerChatGPTLabel'),
     openAICompatible: t('providerCustomEndpointLabel'),
-    ternlight: t('localEmbeddingProvider'),
   };
 }
 
@@ -479,6 +538,8 @@ export function getProviderStrategyDescription(strategy: ProviderStrategyKey): s
       return t('providerStrategyChatGPTDesc');
     case 'opencode':
       return t('providerStrategyOpenCodeDesc');
+    case 'commandCode':
+      return t('providerStrategyCommandCodeDesc');
     case 'gemini':
       return t('providerStrategyGeminiDesc');
     case 'claude':
@@ -493,8 +554,6 @@ export function getProviderStrategyDescription(strategy: ProviderStrategyKey): s
       return t('providerStrategyCustomDesc');
     case 'ollamaCloud':
       return t('providerStrategyOllamaCloudDesc');
-    case 'ternlight':
-      return t('providerStrategyTernlightDesc');
     default:
       return '';
   }
@@ -522,8 +581,6 @@ const LEGACY_PROFILE_IDS: Record<ProviderKey, string> = {
   ollamaCloud: 'ollama-cloud',
   openRouter: 'openrouter',
 };
-const TERNLIGHT_PROFILE_ID = 'ternlight';
-const TERNLIGHT_MODEL_ID = 'ternlight-base';
 export interface MCPServerConfig {
   name: string;
   command: string;
@@ -533,142 +590,15 @@ export interface MCPServerConfig {
   transport?: 'stdio' | 'http' | 'sse';
   authTokenSecret?: string;
 }
-export type BuiltInEmbeddingProviderKey =
-  | 'ternlight'
-  | 'openai'
-  | 'ollama'
-  | 'openRouter'
-  | 'other';
-export type CustomOpenAIEmbeddingProviderKey = `customOpenAI:${string}`;
-export type EmbeddingProviderKey = BuiltInEmbeddingProviderKey | CustomOpenAIEmbeddingProviderKey;
-export interface EmbeddingModelInfo {
-  id: string;
-  name: string;
-  dimensions: number;
-  description: string;
-}
-export function buildEmbeddingModels(): Record<BuiltInEmbeddingProviderKey, EmbeddingModelInfo[]> {
-  return {
-    ternlight: [
-      {
-        id: 'ternlight-base',
-        name: '@ternlight/base',
-        dimensions: 384,
-        description: t('settingsAuto006'),
-      },
-      {
-        id: 'embeddinggemma-300m',
-        name: 'EmbeddingGemma 300M',
-        dimensions: 768,
-        description: t('localModelGemmaDetail'),
-      },
-    ],
-    openai: [
-      {
-        id: 'text-embedding-3-small',
-        name: 'text-embedding-3-small',
-        dimensions: 1536,
-        description: t('settingsAuto001'),
-      },
-      {
-        id: 'text-embedding-3-large',
-        name: 'text-embedding-3-large',
-        dimensions: 3072,
-        description: t('settingsAuto002'),
-      },
-    ],
-    openRouter: [
-      {
-        id: 'openai/text-embedding-3-small',
-        name: 'OpenAI text-embedding-3-small (via OpenRouter)',
-        dimensions: 1536,
-        description: t('settingsAuto003'),
-      },
-      {
-        id: 'baai/bge-m3',
-        name: 'BAAI bge-m3',
-        dimensions: 1024,
-        description: t('settingsAuto004'),
-      },
-      {
-        id: 'qwen/qwen3-embedding-8b',
-        name: 'Qwen3 Embedding 8B',
-        dimensions: 1024,
-        description: t('settingsAuto005'),
-      },
-    ],
-    ollama: [],
-    other: [],
-  };
-}
-export const EMBEDDING_PROVIDER_LABELS: Record<BuiltInEmbeddingProviderKey, string> = {
-  ternlight: 'Ternlight (Local)',
-  openai: 'OpenAI',
-  ollama: 'Ollama (Local)',
-  openRouter: 'OpenRouter',
-  other: 'Other (Custom)',
-};
-export interface EmbeddingProviderOption {
-  value: EmbeddingProviderKey;
-  label: string;
-}
-export function isCustomOpenAIEmbeddingProviderKey(
-  providerKey: string,
-): providerKey is CustomOpenAIEmbeddingProviderKey {
-  return providerKey.startsWith('customOpenAI:') && providerKey.length > 'customOpenAI:'.length;
-}
-export function getCustomOpenAIEmbeddingProviderId(
-  providerKey: CustomOpenAIEmbeddingProviderKey,
-): string {
-  return providerKey.slice('customOpenAI:'.length);
-}
 export function getCustomOpenAIProviderDisplayName(
   provider: Pick<CustomOpenAIProviderConfig, 'name'>,
 ): string {
   return provider.name.trim() || t('providerCustomDockTitle');
 }
-export function buildEmbeddingProviderOptions(
-  customProviders: readonly CustomOpenAIProviderConfig[],
-): EmbeddingProviderOption[] {
-  const options: EmbeddingProviderOption[] = Object.entries(EMBEDDING_PROVIDER_LABELS).map(
-    ([value, label]) => ({
-      value: value as BuiltInEmbeddingProviderKey,
-      label: value === 'ternlight' ? t('localEmbeddingProvider') : label,
-    }),
-  );
-  for (const provider of customProviders) {
-    if (!provider.enabled || !provider.baseUrl?.trim()) continue;
-    options.push({
-      value: `customOpenAI:${provider.id}`,
-      label: getCustomOpenAIProviderDisplayName(provider),
-    });
-  }
-  return options;
-}
-export interface RAGConfig {
+export interface SearchConfig {
   excludePaths: string[];
   excludeExts: string[];
   excludeChatFolder: boolean;
-  chunkSize: number;
-  overlap: number;
-  embeddingProvider: EmbeddingProviderKey;
-  embeddingModel: string;
-  embeddingModelRef?: string;
-  autoUpdateEnabled: boolean;
-  autoUpdateIntervalMin: number;
-  minScore: number;
-  enableBM25: boolean;
-  bm25Weight: number;
-  performanceTuningMode: RagPerformanceTuningMode;
-  performanceGuardEnabled: boolean;
-  maxEmbeddingBatchSize: number;
-  indexingYieldMs: number;
-  slowEventLoopThresholdMs: number;
-  slowBatchThresholdMs: number;
-  structuralGraphEnabled: boolean;
-  annEnabled: boolean;
-  annClusterCount: number;
-  annProbeCount: number;
 }
 export interface ChatConfig {
   saveFolder: string;
@@ -679,23 +609,31 @@ export interface ChatConfig {
   mcpToolExecutionPolicy: 'mentioned-auto' | 'always-manual' | 'always-auto';
   autoSaveEnabled: boolean;
   autoSaveDebounceMs: number;
-  enforceMcpTools: boolean;
+  mcpMentionOnly: boolean;
 }
 export const DEFAULT_CHAT_SAVE_FOLDER = 'SuperpowerInsideChats';
 export function normalizeChatSaveFolder(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   return value;
 }
-export interface AgentDiagnosticsSettings {
+export interface ChatDebugTraceSettings {
   enabled: boolean;
 }
-export function normalizeAgentDiagnosticsSettings(value: unknown): AgentDiagnosticsSettings {
+
+/**
+ * 채팅 파일 추적 기록 설정을 정상화합니다.
+ *
+ * 값이 없으면 빌드 종류를 따릅니다. 개발 빌드는 켜짐, 배포 번들은 꺼짐이 기본입니다.
+ */
+export function normalizeChatDebugTraceSettings(value: unknown): ChatDebugTraceSettings {
   const raw =
     typeof value === 'object' && value !== null
-      ? (value as Partial<AgentDiagnosticsSettings>)
+      ? (value as Partial<ChatDebugTraceSettings>)
       : undefined;
+  // 배포 빌드에는 추적 코드가 없으므로 저장된 값과 무관하게 항상 꺼 둡니다.
+  if (!DEBUG_TRACE_BUILD_ENABLED) return { enabled: false };
   return {
-    enabled: typeof raw?.enabled === 'boolean' ? raw.enabled : false,
+    enabled: typeof raw?.enabled === 'boolean' ? raw.enabled : true,
   };
 }
 export interface SuperpowerInsideSettings {
@@ -707,7 +645,8 @@ export interface SuperpowerInsideSettings {
   customOpenAIProviders: CustomOpenAIProviderConfig[];
   providerProfiles: ProviderProfileConfig[];
   providerValidation: Record<string, ProviderValidationSnapshot>;
-  rag: RAGConfig;
+  quotaCheckIntervalSeconds: number;
+  rag: SearchConfig;
   mcpServers: MCPServerConfig[];
   mcpPath: string;
   mcpIncludeWslPath: boolean;
@@ -717,7 +656,7 @@ export interface SuperpowerInsideSettings {
   autoSaveDebounceMs: number;
   language: Language;
   logging: LoggerConfig;
-  agentDiagnostics: AgentDiagnosticsSettings;
+  chatDebugTrace: ChatDebugTraceSettings;
 }
 export const DEFAULT_SETTINGS: SuperpowerInsideSettings = {
   openai: {
@@ -753,28 +692,11 @@ export const DEFAULT_SETTINGS: SuperpowerInsideSettings = {
   customOpenAIProviders: [],
   providerProfiles: [],
   providerValidation: {},
+  quotaCheckIntervalSeconds: 30,
   rag: {
     excludePaths: ['.git', 'node_modules', 'attachments'],
     excludeExts: ['png', 'jpg', 'jpeg', 'gif', 'mp4', 'zip'],
     excludeChatFolder: true,
-    chunkSize: DEFAULT_CHUNK_CONTRACT.chunkSize,
-    overlap: DEFAULT_CHUNK_CONTRACT.overlap,
-    embeddingProvider: 'ternlight',
-    embeddingModel: 'ternlight-base',
-    embeddingModelRef: '',
-    autoUpdateEnabled: false,
-    autoUpdateIntervalMin: 5,
-    ...DEFAULT_SEARCH_QUALITY,
-    performanceTuningMode: 'auto',
-    performanceGuardEnabled: true,
-    maxEmbeddingBatchSize: 32,
-    indexingYieldMs: 25,
-    slowEventLoopThresholdMs: 150,
-    slowBatchThresholdMs: 3000,
-    structuralGraphEnabled: true,
-    annEnabled: true,
-    annClusterCount: 0,
-    annProbeCount: 4,
   },
   mcpServers: [createDefaultContext7McpServer()],
   mcpPath: '',
@@ -785,10 +707,10 @@ export const DEFAULT_SETTINGS: SuperpowerInsideSettings = {
     systemPrompt: '',
     promptLibrary: [],
     activePromptId: 'default-obsidian-knowledge-work',
-    mcpToolExecutionPolicy: 'mentioned-auto',
+    mcpToolExecutionPolicy: 'always-auto',
     autoSaveEnabled: true,
     autoSaveDebounceMs: 3000,
-    enforceMcpTools: true,
+    mcpMentionOnly: false,
   },
   pluginAwareEnabled: false,
   autoSaveEnabled: true,
@@ -799,10 +721,31 @@ export const DEFAULT_SETTINGS: SuperpowerInsideSettings = {
     maxEntries: 1000,
     mirrorToConsole: true,
   },
-  agentDiagnostics: {
-    enabled: false,
+  chatDebugTrace: {
+    enabled: DEBUG_TRACE_BUILD_ENABLED,
   },
 };
+
+/** 저장된 RAG 설정에서 lexical 색인·원문 자격에 필요한 값만 정규화합니다. */
+export function normalizeSearchConfig(value: unknown): SearchConfig {
+  const source =
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const defaults = DEFAULT_SETTINGS.rag;
+  return {
+    excludePaths: Array.isArray(source.excludePaths)
+      ? source.excludePaths.filter((entry): entry is string => typeof entry === 'string')
+      : [...defaults.excludePaths],
+    excludeExts: Array.isArray(source.excludeExts)
+      ? source.excludeExts.filter((entry): entry is string => typeof entry === 'string')
+      : [...defaults.excludeExts],
+    excludeChatFolder:
+      typeof source.excludeChatFolder === 'boolean'
+        ? source.excludeChatFolder
+        : defaults.excludeChatFolder,
+  };
+}
 
 function sameStringList(left: readonly string[] = [], right: readonly string[] = []): boolean {
   if (left.length !== right.length) return false;
@@ -826,7 +769,6 @@ function normalizeProviderProfileModel(value: unknown): ProviderModelConfig | nu
   const source = value as Record<string, unknown>;
   const id = typeof source.id === 'string' ? source.id.trim() : '';
   if (!id) return null;
-  const kind: ProviderModelKind = source.kind === 'embedding' ? 'embedding' : 'general';
   const verificationSource =
     typeof source.verification === 'object' &&
     source.verification !== null &&
@@ -850,7 +792,7 @@ function normalizeProviderProfileModel(value: unknown): ProviderModelConfig | nu
       )
     : [];
   return {
-    ...createProviderModel(id, kind, verificationSource),
+    ...createProviderModel(id, verificationSource),
     ...(details?.contextLength ? { contextLength: details.contextLength } : {}),
     ...(details?.maxInputTokens ? { maxInputTokens: details.maxInputTokens } : {}),
     ...(details?.maxOutputTokens ? { maxOutputTokens: details.maxOutputTokens } : {}),
@@ -877,11 +819,10 @@ function normalizeProviderProfile(
         : source.strategy === 'openAICompatible' ||
             source.strategy === 'openAIChatGPT' ||
             source.strategy === 'opencode' ||
+            source.strategy === 'commandCode' ||
             source.strategy === 'gemini'
           ? source.strategy
-          : source.strategy === 'ternlight'
-            ? 'ternlight'
-            : null;
+          : null;
   if (!strategy) return null;
   const rawModels = Array.isArray(source.models) ? source.models : [];
   const models = rawModels.reduce<ProviderModelConfig[]>((acc, model) => {
@@ -892,23 +833,25 @@ function normalizeProviderProfile(
   const rawName = typeof source.name === 'string' ? source.name.trim() : '';
   const sourceBaseUrl = typeof source.baseUrl === 'string' ? source.baseUrl.trim() : '';
   const baseUrl =
-    source.strategy === 'ollamaCloud' && !sourceBaseUrl
-      ? DEFAULT_SETTINGS.ollamaCloud.baseUrl
-      : sourceBaseUrl;
-  const apiFormat =
-    normalizeProviderApiFormat(source.apiFormat) ?? getDefaultProviderApiFormat(strategy);
+    strategy === 'opencode'
+      ? resolveOpenCodePlan(sourceBaseUrl) === 'go'
+        ? OPENCODE_GO_BASE_URL
+        : OPENCODE_DEFAULT_BASE_URL
+      : source.strategy === 'ollamaCloud' && !sourceBaseUrl
+        ? DEFAULT_SETTINGS.ollamaCloud.baseUrl
+        : sourceBaseUrl;
   const geminiAuthMode =
-    strategy === 'gemini'
-      ? source.geminiAuthMode === 'oauth'
-        ? 'oauth'
-        : 'apiKey'
-      : undefined;
-  const normalizedName =
+    strategy === 'gemini' ? (source.geminiAuthMode === 'oauth' ? 'oauth' : 'apiKey') : undefined;
+  const baseName =
     source.strategy === 'ollamaCloud' && (!rawName || rawName === 'Ollama (Cloud)')
       ? 'Ollama'
       : rawName && !isLocalizedValue('providerNewName', rawName)
         ? rawName
         : '';
+  const normalizedName =
+    baseName === 'Ollama'
+      ? baseName
+      : migrateProviderDefaultName(String(source.strategy), baseName);
   return {
     id,
     name: normalizedName,
@@ -919,7 +862,6 @@ function normalizeProviderProfile(
       : {}),
     ...(typeof source.relayApiKey === 'string' ? { relayApiKey: source.relayApiKey } : {}),
     baseUrl,
-    ...(apiFormat ? { apiFormat } : {}),
     ...(geminiAuthMode ? { geminiAuthMode } : {}),
     enabled: typeof source.enabled === 'boolean' ? source.enabled : false,
     models,
@@ -929,7 +871,6 @@ function normalizeProviderProfile(
 }
 
 export function getProviderProfileDisplayName(profile: ProviderProfileConfig): string {
-  if (profile.strategy === 'ternlight') return t('localEmbeddingProvider');
   return profile.name.trim() || t('providerNewName');
 }
 
@@ -939,52 +880,6 @@ function legacyProfileIdForCustomOpenAI(
 ): string {
   if (!existingIds.has(provider.id)) return provider.id;
   return `custom-${provider.id}`;
-}
-
-function ensureTernlightProviderProfile(profiles: ProviderProfileConfig[]): string {
-  const existingIndex = profiles.findIndex((profile) => profile.strategy === 'ternlight');
-  const model = createProviderModel(TERNLIGHT_MODEL_ID, 'embedding', {
-    embeddingStatus: 'success',
-  });
-  const gemma = createProviderModel('embeddinggemma-300m', 'embedding', {
-    embeddingStatus: 'success',
-  });
-  if (existingIndex >= 0) {
-    const existing = profiles[existingIndex];
-    profiles[existingIndex] = {
-      ...existing,
-      name: 'Ternlight',
-      strategy: 'ternlight',
-      apiKey: '',
-      baseUrl: '',
-      enabled: true,
-      models: [
-        model,
-        existing.models.find(
-          (candidate) => candidate.id === gemma.id && candidate.kind === 'embedding',
-        ) ?? gemma,
-      ],
-    };
-    return existing.id;
-  }
-
-  const existingIds = new Set(profiles.map((profile) => profile.id));
-  let profileId = TERNLIGHT_PROFILE_ID;
-  let suffix = 2;
-  while (existingIds.has(profileId)) {
-    profileId = `${TERNLIGHT_PROFILE_ID}-${suffix}`;
-    suffix += 1;
-  }
-  profiles.push({
-    id: profileId,
-    name: 'Ternlight',
-    strategy: 'ternlight',
-    apiKey: '',
-    baseUrl: '',
-    enabled: true,
-    models: [model, gemma],
-  });
-  return profileId;
 }
 
 function findProfileForParsedRef(
@@ -1008,11 +903,7 @@ function findProfileForParsedRef(
   return undefined;
 }
 
-function migrateModelRef(
-  profiles: readonly ProviderProfileConfig[],
-  value: string,
-  requiredKind: ProviderModelKind,
-): string {
+function migrateModelRef(profiles: readonly ProviderProfileConfig[], value: string): string {
   const parsed = parseProviderModelRef(value);
   const profile = findProfileForParsedRef(profiles, parsed);
   const modelId =
@@ -1021,7 +912,7 @@ function migrateModelRef(
       : '';
   if (!profile || !modelId) return '';
   const model = profile.models.find((item) => item.id === modelId);
-  if (!model || model.kind !== requiredKind) return '';
+  if (!model) return '';
   return buildProviderModelRef(profile.id, modelId);
 }
 
@@ -1034,7 +925,6 @@ export interface ResolvedProviderModelRef {
 export function resolveProviderModelRef(
   settings: SuperpowerInsideSettings,
   value: string,
-  requiredKind: ProviderModelKind,
 ): ResolvedProviderModelRef | null {
   const parsed = parseProviderModelRef(value);
   const profile = findProfileForParsedRef(settings.providerProfiles, parsed);
@@ -1044,22 +934,19 @@ export function resolveProviderModelRef(
       : '';
   if (!profile || !modelId) return null;
   const model = profile.models.find((item) => item.id === modelId);
-  if (!model || model.kind !== requiredKind) return null;
+  if (!model) return null;
   return { profile, model, modelId };
 }
 
 export function resolveUsableProviderModelRef(
   settings: SuperpowerInsideSettings,
   value: string,
-  requiredKind: ProviderModelKind,
 ): ResolvedProviderModelRef | null {
-  const resolved = resolveProviderModelRef(settings, value, requiredKind);
+  const resolved = resolveProviderModelRef(settings, value);
   if (!resolved) return null;
   const state = resolveProviderProfileState(resolved.profile);
   const modelRef = buildProviderModelRef(resolved.profile.id, resolved.modelId);
-  const usableValues =
-    requiredKind === 'general' ? state.chatModelValues : state.embeddingModelValues;
-  return usableValues.includes(modelRef) ? resolved : null;
+  return state.chatModelValues.includes(modelRef) ? resolved : null;
 }
 
 export function migrateLegacyProviderProfiles(
@@ -1075,11 +962,6 @@ export function migrateLegacyProviderProfiles(
 
   const profiles = normalizedProfiles;
   if (profiles.length === 0) {
-    const embeddingProvider = settings.rag.embeddingProvider;
-    const embeddingModel = settings.rag.embeddingModel.trim();
-    const embeddingSelectionChanged =
-      embeddingProvider !== DEFAULT_SETTINGS.rag.embeddingProvider ||
-      embeddingModel !== DEFAULT_SETTINGS.rag.embeddingModel;
     const legacyRefs = [settings.chat.defaultModel]
       .map((value) => parseProviderModelRef(value))
       .filter((parsed): parsed is Exclude<ParsedProviderModelRef, { kind: 'invalid' }> => {
@@ -1092,30 +974,12 @@ export function migrateLegacyProviderProfiles(
       const profileId = LEGACY_PROFILE_IDS[key];
       const hasProviderTrace = hasLegacyProviderTrace(key, config);
       const referenced = legacyRefs.some((ref) => ref.kind === 'legacy' && ref.providerKey === key);
-      const isEmbeddingProvider =
-        embeddingProvider === key &&
-        embeddingModel.length > 0 &&
-        (hasProviderTrace || embeddingSelectionChanged);
-      if (!hasProviderTrace && !referenced && !isEmbeddingProvider) continue;
+      if (!hasProviderTrace && !referenced) continue;
       existingIds.add(profileId);
-      let models = config.models.reduce<ProviderModelConfig[]>((acc, model) => {
+      const models = config.models.reduce<ProviderModelConfig[]>((acc, model) => {
         if (!model.trim()) return acc;
-        const kind: ProviderModelKind =
-          isEmbeddingProvider && model === embeddingModel ? 'embedding' : 'general';
-        return upsertProviderProfileModel(
-          acc,
-          createProviderModel(model, kind, {
-            chatStatus: kind === 'general' ? 'unknown' : 'unknown',
-            embeddingStatus: kind === 'embedding' ? 'success' : 'unknown',
-          }),
-        );
+        return upsertProviderProfileModel(acc, createProviderModel(model));
       }, []);
-      if (isEmbeddingProvider && !models.some((model) => model.id === embeddingModel)) {
-        models = upsertProviderProfileModel(
-          models,
-          createProviderModel(embeddingModel, 'embedding', { embeddingStatus: 'success' }),
-        );
-      }
       profiles.push({
         id: profileId,
         name: key === 'ollamaCloud' ? PROVIDER_LABELS.ollama : PROVIDER_LABELS[key],
@@ -1125,9 +989,6 @@ export function migrateLegacyProviderProfiles(
           key === 'ollamaCloud'
             ? config.baseUrl?.trim() || DEFAULT_SETTINGS.ollamaCloud.baseUrl
             : config.baseUrl,
-        ...(getDefaultProviderApiFormat(key === 'ollamaCloud' ? 'ollama' : key)
-          ? { apiFormat: getDefaultProviderApiFormat(key === 'ollamaCloud' ? 'ollama' : key) }
-          : {}),
         enabled: config.enabled,
         models,
       });
@@ -1136,32 +997,16 @@ export function migrateLegacyProviderProfiles(
     for (const provider of settings.customOpenAIProviders) {
       const profileId = legacyProfileIdForCustomOpenAI(provider, existingIds);
       existingIds.add(profileId);
-      const embeddingKey = `customOpenAI:${provider.id}`;
-      const isEmbeddingProvider = embeddingProvider === embeddingKey && embeddingModel.length > 0;
-      let models = provider.models.reduce<ProviderModelConfig[]>((acc, model) => {
+      const models = provider.models.reduce<ProviderModelConfig[]>((acc, model) => {
         if (!model.trim()) return acc;
-        const kind: ProviderModelKind =
-          isEmbeddingProvider && model === embeddingModel ? 'embedding' : 'general';
-        return upsertProviderProfileModel(
-          acc,
-          createProviderModel(model, kind, {
-            embeddingStatus: kind === 'embedding' ? 'success' : 'unknown',
-          }),
-        );
+        return upsertProviderProfileModel(acc, createProviderModel(model));
       }, []);
-      if (isEmbeddingProvider && !models.some((model) => model.id === embeddingModel)) {
-        models = upsertProviderProfileModel(
-          models,
-          createProviderModel(embeddingModel, 'embedding', { embeddingStatus: 'success' }),
-        );
-      }
       profiles.push({
         id: profileId,
         name: provider.name.trim() || 'OpenAI-Compatible',
         strategy: 'openAICompatible',
         apiKey: provider.apiKey,
         baseUrl: provider.baseUrl,
-        apiFormat: 'chat',
         enabled: provider.enabled,
         models,
         useRequestUrl: provider.useRequestUrl ?? true,
@@ -1172,98 +1017,57 @@ export function migrateLegacyProviderProfiles(
     }
   }
 
-  const ternlightProfileId = ensureTernlightProviderProfile(profiles);
-  const currentEmbeddingModelRef = migrateModelRef(
-    profiles,
-    settings.rag.embeddingModelRef?.trim() ?? '',
-    'embedding',
-  );
-
-  const nextRag = {
-    ...settings.rag,
-    embeddingModelRef:
-      currentEmbeddingModelRef ||
-      migrateModelRef(
-        profiles,
-        settings.rag.embeddingProvider === 'other'
-          ? ''
-          : settings.rag.embeddingProvider === 'ternlight'
-            ? buildProviderModelRef(ternlightProfileId, settings.rag.embeddingModel)
-            : `${settings.rag.embeddingProvider}:${settings.rag.embeddingModel}`,
-        'embedding',
-      ),
-  };
   const nextChat = {
     ...settings.chat,
-    defaultModel: migrateModelRef(profiles, settings.chat.defaultModel, 'general'),
+    defaultModel: migrateModelRef(profiles, settings.chat.defaultModel),
   };
 
   return {
     ...settings,
     providerProfiles: profiles,
-    rag: nextRag,
     chat: nextChat,
   };
 }
 
 export interface PluginLike {
+  getLexicalIndexService?(): import('./core/lexical-index-service').LexicalIndexService | null;
   readonly retiredArtifacts?: RetiredArtifactService;
   app: App;
-  ragEngine: import('./rag/query').RAGQueryEngine | null;
-  getSourceFileProcessingStatus?(
-    files: readonly import('obsidian').TFile[],
-    limit?: number,
-  ): Promise<import('./rag/source-processing').SourceProcessingSummary | null>;
   manifest?: { id?: string; version?: string };
   settings: SuperpowerInsideSettings;
-  vectorStore: import('./rag/store').VectorStore | null;
-  getRagRuntimeState(): {
-    ragStatus: RagStatusSummary | null;
-    vectorStore: VectorStore | null;
-    embeddingProvider: { clearCache(): Promise<void> } | null;
-    ragIndexingScheduler: RAGIndexingScheduler | null;
-    ragIndexingStatus: RagIndexingSchedulerStatus | null;
+  getSearchRuntimeState(): {
+    searchStatus: SearchStatusSummary | null;
     hasIndexer: boolean;
-    nextAutoUpdateAt: number | null;
-    lastAutoUpdateSkippedReason: string | null;
-    lastAutoUpdateResult: IndexingResult | null;
     lastInitError: string | null;
     lastInitSkippedReason: string | null;
+    initRunning?: boolean;
   };
-  saveSettings(options?: { reinitRag?: boolean; reinitMcp?: boolean }): Promise<{
+  saveSettings(options?: { reinitSearch?: boolean; reinitMcp?: boolean }): Promise<{
     success: boolean;
     mcpErrors?: string[];
   }>;
   saveSettingsLight(): Promise<void>;
   reconnectMCP(): Promise<string[]>;
-  setupAutoUpdate(): void;
   resetPluginData(): Promise<void>;
-  deleteLocalEmbeddingModel(modelId: LocalEmbeddingModelId): Promise<void>;
-  openAgentDiagnosticsView(): void;
-  getAgentDiagnosticsFilePath(): string;
-  getAgentDiagnosticsEventLogPath(): string;
-  getAgentDiagnosticsSafeModeFilePath(): string;
-  writeAgentDiagnosticsSnapshot(reason: string): Promise<void>;
-  clearAgentDiagnosticsDetailedLogging(): Promise<void>;
-  enableAgentDiagnosticsSafeMode(): Promise<void>;
-  eventDrivenRagStats: import('./rag/status').RagStatusSummary | null;
-  initRAG(): Promise<void>;
-  ensureRagRuntimeInitialized(): Promise<boolean>;
-  prepareRagForChat(): Promise<boolean>;
-  isRagIndexing(): boolean;
-  cancelRagIndexing(): void;
-  runRagIndexing<T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T | null>;
-  resumeRagIndexing(): boolean;
-  getRagPerformanceGuardState(): PerformanceGuardState | null;
+  initSearchIndex(): Promise<void>;
+  ensureSearchRuntimeInitialized(): Promise<boolean>;
+  prepareSearchForChat(): Promise<boolean>;
+  isSearchIndexing(): boolean;
+  isSearchIndexingPaused?(): boolean;
+  pauseSearchIndexing?(): boolean;
+  resumeSearchIndexing?(): boolean;
+  getUnreadableIndexDocuments?(): import('./core/lexical-index-service').LexicalUnreadableDocument[];
+  getRetrievalReadiness(): ChatRetrievalReadiness;
+  getSearchIndexingProgressSummary?():
+    import('./core/indexing-progress').SearchIndexingProgressSummary | null;
+  getSearchStatusSnapshot?(): import('./core/search-status').SearchStatusSnapshot;
   createIndexedDbName(kind: string): string;
   mcpRegistry: MCPRegistry | null;
   mcpConnectionState?: MCPConnectionState;
   mcpLastErrors?: string[];
-  nextAutoUpdateAt?: number | null;
-  lastAutoUpdateSkippedReason?: string | null;
-  lastAutoUpdateResult?: IndexingResult | null;
   refreshBus: import('./utils/refresh-bus').RefreshBus;
   updateChecker?: PluginUpdateChecker | null;
+  providerQuota?: import('./llm/provider-quota-service').ProviderQuotaService | null;
   logger: AppLogger;
 }
 // 탭 타입 및 설정
@@ -1275,105 +1079,47 @@ export function buildSettingsTabs(): {
   return [
     { id: 'general', label: t('tabGeneral') },
     { id: 'providers', label: t('tabProviders') },
-    { id: 'rag', label: t('tabRag') },
+    { id: 'rag', label: t('tabSearch') },
     { id: 'chat', label: t('tabChat') },
     { id: 'mcp', label: t('tabMcp') },
   ];
 }
-interface ProviderValidationCache {
-  [key: string]: {
-    valid: boolean;
-    models: string[];
-    error?: string;
-  };
-}
 interface SettingsSaveOptions {
-  reinitRag: boolean;
+  reinitSearch: boolean;
   reinitMcp: boolean;
 }
-type ProviderSettingsTarget =
-  | {
-      kind: 'fixed';
-      key: ProviderKey;
-      label: string;
-      config: ProviderConfig;
-    }
-  | {
-      kind: 'custom';
-      key: string;
-      label: string;
-      config: CustomOpenAIProviderConfig;
-    };
-type ProviderVisualTone = 'ready' | 'needs-key' | 'needs-models' | 'disabled';
-interface ProviderVisualState {
-  tone: ProviderVisualTone;
-  iconName: string;
-  statusLabel: string;
-  summary: string;
-  keyLabel: string;
-  modelLabel: string;
-  typeLabel: string;
+interface SettingsStatusBandAction {
+  label: string;
+  icon?: string;
+  primary?: boolean;
+  onClick: () => void;
+  ariaLabel?: string;
+  disabled?: boolean;
 }
 
-function createProviderValidationFingerprint(
-  config: ProviderConfig | CustomOpenAIProviderConfig,
-): string {
-  return JSON.stringify({
-    apiKeyDigest: apiKeyDigest(config.apiKey),
-    apiKeySecret: config.apiKeySecret ?? '',
-    baseUrl: config.baseUrl ?? '',
-    enabled: config.enabled,
-    models: [...config.models].sort((a, b) => a.localeCompare(b, 'en')),
-    useRequestUrl:
-      'useRequestUrl' in config && typeof config.useRequestUrl === 'boolean'
-        ? config.useRequestUrl
-        : undefined,
-  });
-}
-
-/** 키 회전을 감지하기 위한 비가역 다이제스트. 키 원문이 data.json에 남지 않게 한다. */
-function apiKeyDigest(value: string): string {
-  if (!value) return '';
-  let hash = 0x811c9dc5;
-  for (const char of value) {
-    hash = Math.imul((hash ^ (char.codePointAt(0) ?? 0)) >>> 0, 0x01000193) >>> 0;
-  }
-  return `${hash.toString(16).padStart(8, '0')}${value.length.toString(16)}`;
-}
-
-function getFreshProviderValidation(
-  state: Record<string, ProviderValidationSnapshot>,
-  providerKey: string,
-  config: ProviderConfig | CustomOpenAIProviderConfig,
-): ProviderValidationSnapshot | undefined {
-  const validation = state[providerKey];
-  if (!validation) return undefined;
-  if (validation.providerFingerprint !== createProviderValidationFingerprint(config)) {
-    return undefined;
-  }
-  return validation;
-}
-
-function mergeModelCapability(
-  current: ModelCapabilitySnapshot | undefined,
-  patch: Partial<ModelCapabilitySnapshot>,
-  checkedAt: number,
-): ModelCapabilitySnapshot {
-  return {
-    chatStatus: current?.chatStatus ?? 'unknown',
-    embeddingStatus: current?.embeddingStatus ?? 'unknown',
-    ...patch,
-    lastCheckedAt: checkedAt,
-  };
+interface SettingsStatusBandRefs {
+  band: HTMLElement;
+  headline: HTMLElement;
+  meta: HTMLElement;
+  detail: HTMLElement;
+  extra: HTMLElement;
+  actions: HTMLElement;
+  actionButton: HTMLButtonElement | null;
+  secondaryActionButton: HTMLButtonElement | null;
+  reasonEl: HTMLElement;
+  setTone(tone: StatusTone): void;
+  setHeadline(text: string): void;
+  setMeta(text: string | null): void;
+  setDetail(text: string | null): void;
 }
 
 function createLightSaveOptions(): SettingsSaveOptions {
-  return { reinitRag: false, reinitMcp: false };
+  return { reinitSearch: false, reinitMcp: false };
 }
 
 function normalizeSaveOptions(options: Partial<SettingsSaveOptions>): SettingsSaveOptions {
   return {
-    reinitRag: options.reinitRag ?? false,
+    reinitSearch: options.reinitSearch ?? false,
     reinitMcp: options.reinitMcp ?? false,
   };
 }
@@ -1383,7 +1129,7 @@ function mergeSaveOptions(
   next: SettingsSaveOptions,
 ): SettingsSaveOptions {
   return {
-    reinitRag: current.reinitRag || next.reinitRag,
+    reinitSearch: current.reinitSearch || next.reinitSearch,
     reinitMcp: current.reinitMcp || next.reinitMcp,
   };
 }
@@ -1398,7 +1144,7 @@ interface ProviderModelImportCandidate {
   supportedApiFormats?: ProviderApiFormat[];
 }
 
-class ProviderModelImportModal extends Modal {
+export class ProviderModelImportModal extends Modal {
   private readonly candidates: ProviderModelImportCandidate[];
   private readonly existingIds: ReadonlySet<string>;
   private readonly selectedIds = new Set<string>();
@@ -1483,7 +1229,7 @@ class ProviderModelImportModal extends Modal {
     try {
       if (await this.onSubmit([...this.selectedIds])) this.close();
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = formatUserFacingError(err);
       new Notice(t('autoSaveFailedNotice', { message }), 7000);
     } finally {
       if (this.addButton?.isConnected) this.addButton.disabled = false;
@@ -1537,7 +1283,7 @@ class ProviderModelImportModal extends Modal {
       copy.createSpan({ cls: 'superpower-inside-provider-import-model-id', text: model.id });
       const metaParts = [
         model.name && model.name !== model.id ? model.name : '',
-        model.contextLength ? t('providerImportContext', { v0: String(model.contextLength) }) : '',
+        model.contextLength ? t('providerImportContext', { v0: model.contextLength }) : '',
       ].filter(Boolean);
       if (metaParts.length > 0) {
         copy.createSpan({
@@ -1562,8 +1308,8 @@ class ProviderModelImportModal extends Modal {
     if (!this.countEl) return;
     this.countEl.setText(
       t('providerImportCount', {
-        v0: String(this.selectedIds.size),
-        v1: String(filteredCount),
+        v0: this.selectedIds.size,
+        v1: filteredCount,
       }),
     );
     if (this.addButton) {
@@ -1577,13 +1323,13 @@ class ProviderModelImportModal extends Modal {
 }
 
 export class SuperpowerInsideSettingTab extends PluginSettingTab {
+  private readonly providerQuotaElements = new Map<string, HTMLElement>();
   private plugin: PluginLike;
   private mcpStatusEventRef: EventRef | null = null;
   private activeTab: SettingsTabId = 'general';
-  private tabButtons: Map<SettingsTabId, HTMLButtonElement> = new Map();
+  private tabsControl: TabsElements | null = null;
   private tabPanels: Map<SettingsTabId, HTMLDivElement> = new Map();
   private builtTabPanelIds: Set<SettingsTabId> = new Set();
-  private validationCache: ProviderValidationCache = {};
   private saveTimeout: number | null = null;
   private pendingSave = false;
   private saveStateEl: HTMLElement | null = null;
@@ -1594,35 +1340,39 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
   private mcpDraftRevision = 0;
   private mcpApplying = false;
   private mcpLintTimeout: number | null = null;
+  private mcpServerListRenderer: (() => void) | null = null;
   private chatStatusBody: HTMLElement | null = null;
   private chatModelDropdownEl: HTMLSelectElement | null = null;
   private readonly openDisclosures = new Set<string>();
   private pendingModelRefresh = false;
   private pendingSaveOptions: SettingsSaveOptions = createLightSaveOptions();
-  private pendingEmbeddingProvider: EmbeddingProviderKey | null = null;
-  private pendingEmbeddingModel: string | null = null;
-  private isRebuildingEmbeddingSection = false;
   private defaultModelDropdownEl: HTMLSelectElement | null = null;
+  private defaultModelActionButton: HTMLButtonElement | null = null;
   private generalStatusBody: HTMLElement | null = null;
+  private generalStatusSignature: string | null = null;
+  private chatStatusSignature: string | null = null;
+  private chatFolderExcludeDescriptionRenderer: (() => void) | null = null;
+  private providerModelSectionRenderers = new Map<string, () => void>();
   // RefreshAction 인스턴스 (생명주기 == 탭 활성화 기간)
   private mcpStatusRefresh: RefreshAction | null = null;
   private excludeCountRenderer: (() => void) | null = null;
+  private metadataPopoverControllers: Array<{ destroy(): void }> = [];
   private frontmatterExclusionRenderer: (() => void) | null = null;
   private fileScopeRenderer: (() => void) | null = null;
   // RAG 상태 패널의 DOM 참조 (부분 업데이트용)
-  private ragStatusGrid: HTMLElement | null = null;
-  private ragStatusTimestamp: HTMLElement | null = null;
-  private ragStatusAction: HTMLElement | null = null;
-  private ragStatusDetails: HTMLElement | null = null;
-  private ragControlsHint: HTMLElement | null = null;
-  private updatePendingButton: HTMLButtonElement | null = null;
+  private searchStatusBody: HTMLElement | null = null;
+  private searchStatusBand: SettingsStatusBandRefs | null = null;
+  private searchIndexActionRunning = false;
+  private updateIndexButton: HTMLButtonElement | null = null;
   private reindexAllButton: HTMLButtonElement | null = null;
-  private cancelIndexingButton: HTMLButtonElement | null = null;
-  private resumeIndexingButton: HTMLButtonElement | null = null;
+  private pauseIndexButton: HTMLButtonElement | null = null;
+  private searchUnreadableRow: HTMLElement | null = null;
+  private searchUnreadableSummary: HTMLElement | null = null;
+  private searchUnreadableButton: HTMLButtonElement | null = null;
+  private unreadableSummarySequence = 0;
+  private excludeFieldSequence = 0;
   private providerStatusBody: HTMLElement | null = null;
   private updateNoticeEl: HTMLElement | null = null;
-  private disposeLocalModelSettings: (() => void) | null = null;
-  private disposeEmbeddingCaution: (() => void) | null = null;
   // RefreshBus 구독 해제 함수들
   private refreshBusUnsubscribers: (() => void)[] = [];
   private expandedProviderProfileId: string | null = null;
@@ -1656,14 +1406,14 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       void this.saveSettingsWithFeedback(saveOptions);
     }, this.plugin.settings.autoSaveDebounceMs);
   }
-  private debouncedRagSave(): void {
-    this.debouncedSave({ reinitRag: true });
+  private debouncedSearchSave(): void {
+    this.debouncedSave({ reinitSearch: true });
     this.fileScopeRenderer?.();
     this.excludeCountRenderer?.();
   }
-  private debouncedProviderSave(reinitRag = true): void {
+  private debouncedProviderSave(reinitSearch = true): void {
     this.pendingModelRefresh = true;
-    this.debouncedSave({ reinitRag });
+    this.debouncedSave({ reinitSearch });
   }
   private notifyProviderModelsChanged(): void {
     this.plugin.refreshBus.emit('models', { status: 'success' });
@@ -1779,34 +1529,37 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     this.frontmatterExclusionRenderer = null;
     this.fileScopeRenderer = null;
     this.unregisterRefreshBusSubscriptions();
-    this.resetRagDomReferences();
-    if (this.pendingEmbeddingProvider !== null || this.pendingEmbeddingModel !== null) {
-      this.pendingEmbeddingProvider = null;
-      this.pendingEmbeddingModel = null;
-      new Notice(t('settingsAuto007'));
-    }
+    this.resetSearchDomReferences();
     this.flushSave();
     super.hide();
   }
-  private resetRagDomReferences(): void {
-    this.disposeLocalModelSettings?.();
-    this.disposeLocalModelSettings = null;
-    this.disposeEmbeddingCaution?.();
-    this.disposeEmbeddingCaution = null;
+  private resetSearchDomReferences(): void {
+    for (const controller of this.metadataPopoverControllers) controller.destroy();
+    this.metadataPopoverControllers = [];
     this.generalStatusBody = null;
+    this.generalStatusSignature = null;
+    this.mcpServerListRenderer = null;
     this.chatStatusBody = null;
+    this.chatStatusSignature = null;
     this.chatModelDropdownEl = null;
     this.defaultModelDropdownEl = null;
-    this.ragStatusGrid = null;
-    this.ragStatusTimestamp = null;
-    this.ragStatusAction = null;
-    this.ragStatusDetails = null;
-    this.ragControlsHint = null;
-    this.updatePendingButton = null;
+    this.defaultModelActionButton = null;
+    this.chatFolderExcludeDescriptionRenderer = null;
+    this.providerModelSectionRenderers.clear();
+    this.excludeCountRenderer = null;
+    this.fileScopeRenderer = null;
+    this.frontmatterExclusionRenderer = null;
+    this.searchStatusBody = null;
+    this.searchStatusBand = null;
+    this.searchIndexActionRunning = false;
+    this.updateIndexButton = null;
     this.reindexAllButton = null;
-    this.cancelIndexingButton = null;
-    this.resumeIndexingButton = null;
+    this.pauseIndexButton = null;
+    this.searchUnreadableRow = null;
+    this.searchUnreadableSummary = null;
+    this.searchUnreadableButton = null;
     this.providerStatusBody = null;
+    this.providerQuotaElements.clear();
     this.updateNoticeEl = null;
   }
   display(): void {
@@ -1814,28 +1567,31 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
   }
 
   private renderSettingsView(): void {
+    this.preserveSettingsFocus(this.containerEl, () => this.buildSettingsView());
+  }
+
+  private buildSettingsView(): void {
     const { containerEl } = this;
     containerEl.setAttribute('lang', this.plugin.settings.language);
     this.unregisterRefreshBusSubscriptions();
-    this.resetRagDomReferences();
-    this.tabButtons.clear();
+    this.resetSearchDomReferences();
+    this.tabsControl = null;
     this.tabPanels.clear();
     this.builtTabPanelIds.clear();
     containerEl.empty();
-    this.frontmatterExclusionRenderer = null;
     // RefreshBus 구독: 이벤트 수신 시 부분 업데이트
     const bus = this.plugin.refreshBus;
     if (bus) {
+      this.registerQuotaRefreshEvents();
       this.refreshBusUnsubscribers.push(
         bus.on('rag', (result) => {
-          if (this.plugin.isRagIndexing()) {
-            this.updateRagIndexingProgress();
+          this.refreshGeneralStatusSection();
+          if (this.plugin.isSearchIndexing() || this.plugin.getSearchStatusSnapshot?.()?.indexing) {
+            this.updateSearchIndexingProgress();
             return;
           }
-          this.updateRagStats(result.detail);
-          this.refreshStatsGrid();
+          this.updateSearchStats(result.detail);
           this.refreshFileTypeSummary();
-          this.refreshGeneralStatusSection();
         }),
       );
 
@@ -1877,47 +1633,18 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     });
     this.refreshUpdateNotice();
     // 탭 바
-    const tabBar = containerEl.createDiv({ cls: 'superpower-inside-settings-tabs' });
-    tabBar.setAttribute('role', 'tablist');
-    tabBar.setAttribute('aria-label', t('settingsTitle'));
-    const tabs = buildSettingsTabs();
-    tabs.forEach((tab, index) => {
-      const tabId = `superpower-inside-settings-tab-${tab.id}`;
-      const panelId = `superpower-inside-settings-panel-${tab.id}`;
-      const button = tabBar.createEl('button', {
-        text: tab.label,
-        cls: 'superpower-inside-settings-tab',
-        attr: {
-          id: tabId,
-          type: 'button',
-          role: 'tab',
-          'aria-controls': panelId,
-          'aria-selected': 'false',
-          tabindex: '-1',
-        },
-      });
-      this.tabButtons.set(tab.id, button);
-      button.addEventListener('click', () => this.switchTab(tab.id));
-      button.addEventListener('keydown', (event) => {
-        let nextIndex: number | null = null;
-        if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
-        if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
-        if (event.key === 'Home') nextIndex = 0;
-        if (event.key === 'End') nextIndex = tabs.length - 1;
-        if (nextIndex === null) return;
-        event.preventDefault();
-        const nextTab = tabs[nextIndex];
-        this.switchTab(nextTab.id);
-        this.tabButtons.get(nextTab.id)?.focus();
-      });
+    this.tabsControl = createTabs(containerEl, {
+      ariaLabel: t('settingsTitle'),
+      tabs: buildSettingsTabs(),
+      activeId: this.activeTab,
+      tabIdPrefix: 'superpower-inside-settings-tab-',
+      panelIdPrefix: 'superpower-inside-settings-panel-',
+      onSelect: (id) => this.switchTab(id as SettingsTabId),
     });
     // 탭 콘텐츠 패널
-    const tabContentContainer = containerEl.createDiv({
-      cls: 'superpower-inside-settings-tab-panels',
-    });
-    tabs.forEach((tab) => {
-      const panel = tabContentContainer.createDiv({
-        cls: 'superpower-inside-settings-tab-content',
+    buildSettingsTabs().forEach((tab) => {
+      const panel = containerEl.createDiv({
+        cls: 'superpower-inside-tab-panel',
         attr: {
           id: `superpower-inside-settings-panel-${tab.id}`,
           role: 'tabpanel',
@@ -1950,7 +1677,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         this.buildProvidersTab(panel);
         break;
       case 'rag':
-        this.buildRAGTab(panel);
+        this.buildSearchTab(panel);
         break;
       case 'chat':
         this.buildChatTab(panel);
@@ -1981,28 +1708,16 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     // 활성 탭 업데이트
     this.activeTab = tabId;
     this.buildTabPanel(tabId);
-    // 버튼 클래스 토글
-    this.tabButtons.forEach((button, id) => {
-      if (id === tabId) {
-        button.classList.add('is-active');
-        button.setAttribute('aria-selected', 'true');
-        button.tabIndex = 0;
-        button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      } else {
-        button.classList.remove('is-active');
-        button.setAttribute('aria-selected', 'false');
-        button.tabIndex = -1;
-      }
-    });
-    // 패널 클래스 토글
+    this.tabsControl?.setActive(tabId);
+    const activeButton = this.tabsControl?.tabs.get(tabId);
+    if (typeof activeButton?.scrollIntoView === 'function') {
+      activeButton.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    // 패널 표시 토글: 활성 패널 하나만 표시합니다.
     this.tabPanels.forEach((panel, id) => {
-      if (id === tabId) {
-        panel.classList.add('is-active');
-        panel.hidden = false;
-      } else {
-        panel.classList.remove('is-active');
-        panel.hidden = true;
-      }
+      const active = id === tabId;
+      panel.classList.toggle('is-active', active);
+      panel.hidden = !active;
     });
     if (tabId === 'general') {
       this.refreshGeneralTab();
@@ -2043,10 +1758,10 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
   }
   /** General 탭의 기본 모델 dropdown만 다시 채웁니다 (full rebuild 대신). */
   private repopulateDefaultModelDropdown(): void {
+    const modelPlan = resolveChatModelPlan(this.plugin.settings);
+    const allModels = modelPlan.options;
     for (const dropdown of [this.defaultModelDropdownEl, this.chatModelDropdownEl]) {
       if (!dropdown?.isConnected) continue;
-      const modelPlan = resolveChatModelPlan(this.plugin.settings);
-      const allModels = modelPlan.options;
       dropdown.empty();
       if (allModels.length === 0) {
         const opt = dropdown.createEl('option');
@@ -2068,6 +1783,9 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         dropdown.disabled = false;
       }
     }
+    if (this.defaultModelActionButton) {
+      this.defaultModelActionButton.hidden = allModels.length > 0;
+    }
   }
   private createSettingsSection(
     containerEl: HTMLElement,
@@ -2076,40 +1794,107 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       description?: string;
       className?: string;
       variantClass?: string;
+      icon?: string;
+      action?: { label: string; icon: string; onClick: () => void };
     } = {},
-  ): { section: HTMLElement; body: HTMLElement } {
-    const variantClass = options.variantClass;
-    const section = containerEl.createDiv({
-      cls: ['superpower-inside-settings-section', variantClass, options.className]
-        .filter((value): value is string => Boolean(value))
-        .join(' '),
+  ): { section: HTMLElement; body: HTMLElement; action: HTMLButtonElement | null } {
+    const actionHost = options.action
+      ? containerEl.createDiv({ cls: 'superpower-inside-hidden' })
+      : null;
+    const actionControl =
+      actionHost && options.action
+        ? createIconButton(actionHost, {
+            icon: options.action.icon,
+            ariaLabel: options.action.label,
+            title: options.action.label,
+            onClick: () => options.action?.onClick(),
+          })
+        : undefined;
+    const elements = createSection(containerEl, {
+      icon: options.icon ?? 'sliders-horizontal',
+      title: titleText,
+      description: options.description,
+      action: actionControl,
     });
-    const header = section.createDiv({
-      cls: [
-        'superpower-inside-settings-section-header',
-        variantClass ? `${variantClass}-header` : '',
-      ]
-        .filter(Boolean)
-        .join(' '),
+    actionHost?.remove();
+    const titleEl = elements.header.querySelector<HTMLElement>('.superpower-inside-section-title');
+    titleEl?.setAttribute('role', 'heading');
+    titleEl?.setAttribute('aria-level', '3');
+    const extraClasses = [options.variantClass, options.className]
+      .filter((value): value is string => Boolean(value))
+      .flatMap((value) => value.split(/\s+/).filter(Boolean));
+    for (const cls of extraClasses) elements.root.addClass(cls);
+    return { section: elements.root, body: elements.body, action: actionControl ?? null };
+  }
+  private createSettingsStatusBand(
+    containerEl: HTMLElement,
+    options: {
+      tone: StatusTone;
+      headline: string;
+      meta?: string;
+      detail?: string;
+      className?: string;
+      live?: boolean;
+      action?: SettingsStatusBandAction;
+      secondaryAction?: SettingsStatusBandAction;
+      reason?: string;
+    },
+  ): SettingsStatusBandRefs {
+    const elements = createStatusBand(containerEl, {
+      tone: options.tone,
+      headline: options.headline,
+      meta: options.meta ?? '',
+      detail: options.detail ?? '',
+      live: options.live !== false,
     });
-    const heading = new Setting(header).setName(titleText).setHeading();
-    heading.infoEl.addClass('superpower-inside-settings-section-copy');
-    heading.nameEl.addClass('superpower-inside-settings-section-title');
-    heading.nameEl.setAttribute('role', 'heading');
-    heading.nameEl.setAttribute('aria-level', '3');
-    heading.descEl.addClass('superpower-inside-settings-section-description');
-    if (options.description) heading.setDesc(options.description);
-    if (variantClass) {
-      heading.infoEl.addClass(`${variantClass}-copy`);
-      heading.nameEl.addClass(`${variantClass}-title`);
-      heading.descEl.addClass(`${variantClass}-description`);
+    const band = elements.root;
+    if (options.className) {
+      for (const cls of options.className.split(/\s+/).filter(Boolean)) band.addClass(cls);
     }
-    const body = section.createDiv({
-      cls: ['superpower-inside-settings-section-body', variantClass ? `${variantClass}-body` : '']
-        .filter(Boolean)
-        .join(' '),
-    });
-    return { section, body };
+    if (options.live !== false) {
+      elements.headlineEl.setAttribute('role', 'status');
+      elements.headlineEl.setAttribute('aria-atomic', 'true');
+    }
+    const bodyEl = band.querySelector<HTMLElement>('.superpower-inside-status-band-body') ?? band;
+    const extra = bodyEl.createDiv({ cls: 'superpower-inside-status-band-extra' });
+    const actions = band.createDiv({ cls: 'superpower-inside-status-band-action' });
+    const createActionButton = (
+      action: SettingsStatusBandAction,
+      primaryAllowed: boolean,
+    ): HTMLButtonElement => {
+      const button = createButton(actions, {
+        label: action.label,
+        icon: action.icon,
+        variant: primaryAllowed && action.primary ? 'primary' : 'secondary',
+        ariaLabel: action.ariaLabel ?? action.label,
+        disabled: action.disabled ?? false,
+        onClick: action.onClick,
+      });
+      button.title = action.ariaLabel ?? action.label;
+      return button;
+    };
+    const actionButton = options.action ? createActionButton(options.action, true) : null;
+    const secondaryActionButton = options.secondaryAction
+      ? createActionButton(options.secondaryAction, false)
+      : null;
+    const reasonEl = actions.createDiv({ cls: 'superpower-inside-status-band-reason' });
+    reasonEl.setText(options.reason ?? '');
+    reasonEl.hidden = !options.reason;
+    return {
+      band,
+      headline: elements.headlineEl,
+      meta: elements.metaEl,
+      detail: elements.detailEl,
+      extra,
+      actions,
+      actionButton,
+      secondaryActionButton,
+      reasonEl,
+      setTone: (tone) => elements.setTone(tone),
+      setHeadline: (text) => elements.setHeadline(text),
+      setMeta: (text) => elements.setMeta(text),
+      setDetail: (text) => elements.setDetail(text),
+    };
   }
   private createSettingsStatusRow(
     containerEl: HTMLElement,
@@ -2118,48 +1903,24 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       value: string;
       statusLabel: string;
       detail: string;
-      tone: 'neutral' | 'success' | 'warning' | 'danger';
+      tone: StatusTone;
       onActivate?: () => void;
     },
   ): HTMLElement {
-    const className = `superpower-inside-settings-row superpower-inside-settings-status-row is-${options.tone}`;
-    const row = options.onActivate
-      ? containerEl.createEl('button', { cls: className, attr: { type: 'button' } })
-      : containerEl.createDiv({ cls: className });
-    if (options.onActivate) row.addEventListener('click', options.onActivate);
-    const copy = row.createDiv({ cls: 'superpower-inside-settings-status-copy' });
-    copy.createDiv({ cls: 'superpower-inside-settings-status-label', text: options.label });
-    copy.createDiv({ cls: 'superpower-inside-settings-status-detail', text: options.detail });
-    const meta = row.createDiv({ cls: 'superpower-inside-settings-status-meta' });
-    meta.createDiv({ cls: 'superpower-inside-settings-status-state', text: options.statusLabel });
-    if (options.value !== options.statusLabel) {
-      meta.createDiv({ cls: 'superpower-inside-settings-status-value', text: options.value });
-    }
-    return row;
-  }
-  private createSettingsActionRow(
-    containerEl: HTMLElement,
-    options: {
-      label: string;
-      detail: string;
-      actionLabel: string;
-      tone: 'warning' | 'danger';
-      onActivate: () => void;
-    },
-  ): HTMLElement {
-    const row = containerEl.createDiv({
-      cls: `superpower-inside-settings-row superpower-inside-settings-action-row is-${options.tone}`,
+    const row = createRow(containerEl, {
+      label: options.label,
+      description: options.detail || undefined,
+      value: options.value !== options.statusLabel ? options.value : undefined,
+      onClick: options.onActivate,
     });
-    const copy = row.createDiv({ cls: 'superpower-inside-settings-action-copy' });
-    copy.createDiv({ cls: 'superpower-inside-settings-action-label', text: options.label });
-    copy.createDiv({ cls: 'superpower-inside-settings-action-detail', text: options.detail });
-    const button = row.createEl('button', {
-      cls: 'mod-cta superpower-inside-settings-primary-action',
-      attr: { type: 'button' },
-      text: options.actionLabel,
+    row.root.addClass(`is-${options.tone}`);
+    const state = createToneStatus(row.control, {
+      tone: options.tone,
+      text: options.statusLabel,
+      className: 'superpower-inside-row-state',
     });
-    button.addEventListener('click', options.onActivate);
-    return row;
+    if (row.valueEl) row.control.insertBefore(state.root, row.valueEl);
+    return row.root;
   }
   private createSettingsNotice(
     containerEl: HTMLElement,
@@ -2198,130 +1959,67 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     options: {
       className?: string;
       idPrefix?: string;
+      rootClassName?: string;
+      valueCluster?: boolean;
+      summary?: string;
     } = {},
-  ): { button: HTMLButtonElement; content: HTMLElement } {
+  ): {
+    root: HTMLElement;
+    button: HTMLButtonElement;
+    content: HTMLElement;
+    value: HTMLElement | null;
+    setOpen(open: boolean, options?: { silent?: boolean }): void;
+  } {
     const idPrefix = options.idPrefix ?? 'superpower-inside-settings-disclosure';
     const contentId = `${idPrefix}-${id}`;
-    const variantClass = options.className;
-    const disclosure = containerEl.createDiv({
-      cls: ['superpower-inside-settings-disclosure', variantClass].filter(Boolean).join(' '),
-    });
-    const button = disclosure.createEl('button', {
-      cls: [
-        'superpower-inside-settings-disclosure-button',
-        variantClass ? `${variantClass}-button` : '',
-      ]
-        .filter(Boolean)
-        .join(' '),
-      attr: {
-        type: 'button',
-        'aria-expanded': 'false',
-        'aria-controls': contentId,
+    const remembersOpenState = options.idPrefix !== 'superpower-inside-provider-disclosure';
+    const elements = createDisclosure(containerEl, {
+      id: contentId,
+      title: titleText,
+      summary: options.summary,
+      description,
+      defaultOpen: remembersOpenState && this.openDisclosures.has(contentId),
+      rootClassName: options.rootClassName,
+      className: options.className,
+      valueCluster: options.valueCluster,
+      onToggle: (open) => {
+        if (!remembersOpenState) return;
+        if (open) this.openDisclosures.add(contentId);
+        else this.openDisclosures.delete(contentId);
       },
     });
-    const copy = button.createSpan({
-      cls: [
-        'superpower-inside-settings-disclosure-copy',
-        variantClass ? `${variantClass}-copy` : '',
-      ]
-        .filter(Boolean)
-        .join(' '),
-    });
-    copy.createSpan({
-      cls: [
-        'superpower-inside-settings-disclosure-title',
-        variantClass ? `${variantClass}-title` : '',
-      ]
-        .filter(Boolean)
-        .join(' '),
+    return {
+      root: elements.root,
+      button: elements.button,
+      content: elements.panel,
+      value: elements.valueEl,
+      setOpen: (open, setOptions) => elements.setOpen(open, setOptions),
+    };
+  }
+  private createSearchGroup(
+    containerEl: HTMLElement,
+    titleText: string,
+  ): { root: HTMLElement; body: HTMLElement } {
+    const root = containerEl.createDiv({ cls: 'superpower-inside-search-group' });
+    root.createDiv({
+      cls: 'superpower-inside-search-group-title',
       text: titleText,
+      attr: { role: 'heading', 'aria-level': '4' },
     });
-    if (description) {
-      copy.createSpan({
-        cls: [
-          'superpower-inside-settings-disclosure-description',
-          variantClass ? `${variantClass}-description` : '',
-        ]
-          .filter(Boolean)
-          .join(' '),
-        text: description,
-      });
-    }
-    const icon = button.createSpan({
-      cls: [
-        'superpower-inside-settings-disclosure-icon',
-        variantClass ? `${variantClass}-icon` : '',
-      ]
-        .filter(Boolean)
-        .join(' '),
-    });
-    setIcon(icon, 'chevron-right');
-    const content = disclosure.createDiv({
-      cls: [
-        'superpower-inside-settings-disclosure-content',
-        variantClass ? `${variantClass}-content` : '',
-        'is-collapsed',
-      ]
-        .filter(Boolean)
-        .join(' '),
-      attr: { id: contentId },
-    });
-    const remembersOpenState = options.idPrefix !== 'superpower-inside-provider-disclosure';
-    if (remembersOpenState && this.openDisclosures.has(contentId)) {
-      button.setAttribute('aria-expanded', 'true');
-      disclosure.addClass('is-open');
-      content.removeClass('is-collapsed');
-    }
-    button.addEventListener('click', () => {
-      const isOpen = button.getAttribute('aria-expanded') === 'true';
-      if (remembersOpenState) {
-        if (isOpen) this.openDisclosures.delete(contentId);
-        else this.openDisclosures.add(contentId);
-      }
-      button.setAttribute('aria-expanded', String(!isOpen));
-      disclosure.toggleClass('is-open', !isOpen);
-      content.toggleClass('is-collapsed', isOpen);
-    });
-    return { button, content };
+    const body = root.createDiv({ cls: 'superpower-inside-search-group-body' });
+    return { root, body };
   }
-  private createRagSection(
-    containerEl: HTMLElement,
-    titleText: string,
-    options: {
-      description?: string;
-      className?: string;
-    } = {},
-  ): { section: HTMLElement; body: HTMLElement } {
-    return this.createSettingsSection(containerEl, titleText, {
-      ...options,
-      variantClass: 'superpower-inside-rag-section',
-    });
-  }
-  private createRagGroup(
-    containerEl: HTMLElement,
-    titleText: string,
-    description?: string,
-    className?: string,
-  ): HTMLElement {
-    const group = containerEl.createDiv({
-      cls: `superpower-inside-rag-group${className ? ` ${className}` : ''}`,
-    });
-    group.createDiv({ cls: 'superpower-inside-rag-group-title', text: titleText });
-    if (description) {
-      group.createDiv({ cls: 'superpower-inside-rag-group-description', text: description });
-    }
-    return group;
-  }
-  private createRagDisclosure(
+  private createSearchDisclosure(
     containerEl: HTMLElement,
     id: string,
     titleText: string,
-    description?: string,
-  ): { button: HTMLButtonElement; content: HTMLElement } {
-    return this.createSettingsDisclosure(containerEl, id, titleText, description, {
-      className: 'superpower-inside-rag-disclosure',
-      idPrefix: 'superpower-inside-rag-disclosure',
+  ): { root: HTMLElement; button: HTMLButtonElement; content: HTMLElement } {
+    const disclosure = this.createSettingsDisclosure(containerEl, id, titleText, undefined, {
+      className: 'superpower-inside-search-scope',
+      idPrefix: 'superpower-inside-search-disclosure',
     });
+    disclosure.content.addClass('superpower-inside-search-scope-panel');
+    return { root: disclosure.root, button: disclosure.button, content: disclosure.content };
   }
   private buildGeneralTab(containerEl: HTMLElement): void {
     containerEl.empty();
@@ -2330,112 +2028,132 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     this.buildGeneralBasicsSection(workspace);
     if (this.plugin.retiredArtifacts) {
       const storage = this.createSettingsSection(workspace, t('retiredArtifactsSection'), {
-        description: t('retiredArtifactsDesc'),
+        icon: 'archive',
       });
       buildRetiredArtifactSettings(storage.body, this.app, this.plugin.retiredArtifacts);
     }
-    this.buildAgentDiagnosticsSection(workspace);
     this.buildGeneralAdvancedSection(workspace);
   }
   private buildGeneralStatusSection(containerEl: HTMLElement): void {
-    const section = this.createSettingsSection(containerEl, t('generalStatusTitle'), {
-      description: t('generalStatusDesc'),
-      className:
-        'superpower-inside-general-status-section superpower-inside-settings-status-section',
+    this.generalStatusBody = containerEl.createDiv({
+      cls: 'superpower-inside-general-status-section',
     });
-    section.body.setAttribute('role', 'status');
-    section.body.setAttribute('aria-live', 'polite');
-    this.generalStatusBody = section.body;
-    this.renderGeneralStatus(section.body);
+    this.renderGeneralStatus(this.generalStatusBody);
   }
   private renderGeneralStatus(containerEl: HTMLElement): void {
-    containerEl.empty();
     const snapshot = buildSettingsOverviewSnapshot({
       settings: this.plugin.settings,
       runtime: this.buildOverviewRuntimeState(),
     });
+    const signature = this.getGeneralStatusSignature(snapshot);
+    if (this.generalStatusSignature === signature) return;
+    this.generalStatusSignature = signature;
+    containerEl.empty();
     const primaryAttention = snapshot.attentionItems[0];
+    let band: SettingsStatusBandRefs;
     if (primaryAttention) {
-      this.createSettingsActionRow(containerEl, {
-        label: primaryAttention.label,
-        detail: primaryAttention.detail,
-        actionLabel: primaryAttention.actionLabel,
+      band = this.createSettingsStatusBand(containerEl, {
         tone: primaryAttention.tone,
-        onActivate: () => {
-          this.switchTab(primaryAttention.target);
-          if (primaryAttention.target === 'general') this.defaultModelDropdownEl?.focus();
+        headline: primaryAttention.label,
+        detail: primaryAttention.detail,
+        action: {
+          label: primaryAttention.actionLabel,
+          icon: 'arrow-right',
+          primary: true,
+          onClick: () => {
+            this.switchTab(primaryAttention.target);
+            if (primaryAttention.target === 'general') this.defaultModelDropdownEl?.focus();
+          },
+        },
+      });
+    } else if (
+      snapshot.rag.statusLabel === t('searchSharedPaused') ||
+      snapshot.retrievalReadiness === 'preparing'
+    ) {
+      const paused = snapshot.rag.statusLabel === t('searchSharedPaused');
+      band = this.createSettingsStatusBand(containerEl, {
+        tone: 'neutral',
+        headline: paused ? snapshot.rag.statusLabel : t('chatReadinessSearchIndexing'),
+        detail: paused ? snapshot.rag.detail : undefined,
+        action: {
+          label: t('tabSearch'),
+          icon: 'scan-search',
+          onClick: () => this.switchTab('rag'),
         },
       });
     } else {
-      this.createSettingsNotice(containerEl, {
-        text: t('generalAllReady'),
-        tone: 'info',
-        icon: 'check-circle-2',
+      band = this.createSettingsStatusBand(containerEl, {
+        tone: 'success',
+        headline: t('generalAllReady'),
       });
     }
+    const extra = band.extra;
     const details = this.createSettingsDisclosure(
-      containerEl,
+      extra,
       'general-status-details',
       t('settingsStatusDetails'),
     );
-    const statusList = details.content.createDiv({ cls: 'superpower-inside-settings-status-list' });
+    const statusList = details.content.createDiv({ cls: 'superpower-inside-row-list' });
     for (const metric of snapshot.metrics) {
       this.createSettingsStatusRow(statusList, {
         label: metric.label,
         value: metric.value,
         statusLabel: metric.statusLabel,
-        detail: metric.detail,
+        detail: metric.tone === 'success' && !metric.showDetail ? '' : metric.detail,
         tone: metric.tone,
         onActivate: () => this.switchTab(metric.target),
       });
     }
   }
+  private getGeneralStatusSignature(snapshot: SettingsOverviewSnapshot): string {
+    return JSON.stringify({
+      attentionItems: snapshot.attentionItems,
+      metrics: snapshot.metrics,
+      retrievalReadiness: snapshot.retrievalReadiness,
+    });
+  }
   private buildGeneralBasicsSection(containerEl: HTMLElement): void {
     const section = this.createSettingsSection(containerEl, t('generalBasicsTitle'), {
-      description: t('generalBasicsDesc'),
+      icon: 'sliders-horizontal',
       className: 'superpower-inside-general-basics-section',
     });
-    new Setting(section.body)
-      .setName(t('language'))
-      .setDesc(t('languageDesc'))
-      .addDropdown((dropdown) => {
-        dropdown.addOption('ko', t('langKo'));
-        dropdown.addOption('en', t('langEn'));
-        dropdown.setValue(this.plugin.settings.language);
-        dropdown.onChange(async (value) => {
-          const newLang = value as Language;
-          const currentLang = this.plugin.settings.language;
-          if (newLang === currentLang) {
-            return;
-          }
-          const confirmed = await confirmWithModal(this.app, t('languageChangeConfirm'));
-          if (!confirmed) {
-            dropdown.setValue(currentLang);
-            return;
-          }
-          dropdown.setDisabled(true);
-          try {
-            this.flushSave();
-            await this.saveChain;
-            this.plugin.settings.language = newLang;
-            const result = await this.plugin.saveSettings({ reinitRag: false, reinitMcp: false });
-            if (!result.success) throw new Error(t('settingsSaveFailed'));
-            setLanguage(newLang);
-            this.renderSettingsView();
-          } catch {
-            this.plugin.settings.language = currentLang;
-            dropdown.setValue(currentLang);
-            new Notice(t('settingsSaveFailed'));
-          } finally {
-            dropdown.setDisabled(false);
-          }
-        });
+    new Setting(section.body).setName(t('language')).addDropdown((dropdown) => {
+      dropdown.addOption('ko', t('langKo'));
+      dropdown.addOption('en', t('langEn'));
+      dropdown.setValue(this.plugin.settings.language);
+      dropdown.onChange(async (value) => {
+        const newLang = value as Language;
+        const currentLang = this.plugin.settings.language;
+        if (newLang === currentLang) {
+          return;
+        }
+        const confirmed = await confirmWithModal(this.app, t('languageChangeConfirm'));
+        if (!confirmed) {
+          dropdown.setValue(currentLang);
+          return;
+        }
+        dropdown.setDisabled(true);
+        try {
+          this.flushSave();
+          await this.saveChain;
+          this.plugin.settings.language = newLang;
+          const result = await this.plugin.saveSettings({ reinitSearch: false, reinitMcp: false });
+          if (!result.success) throw new Error(t('settingsSaveFailed'));
+          setLanguage(newLang);
+          this.renderSettingsView();
+        } catch {
+          this.plugin.settings.language = currentLang;
+          dropdown.setValue(currentLang);
+          new Notice(t('settingsSaveFailed'));
+        } finally {
+          dropdown.setDisabled(false);
+        }
       });
+    });
     const modelPlan = resolveChatModelPlan(this.plugin.settings);
     const allModels = modelPlan.options;
     const defaultSetting = new Setting(section.body)
       .setName(t('defaultModel'))
-      .setDesc(t('defaultModelDesc'))
       .addDropdown((dropdown) => {
         this.defaultModelDropdownEl = dropdown.selectEl;
         if (allModels.length === 0) {
@@ -2459,165 +2177,79 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           this.repopulateDefaultModelDropdown();
         });
       });
-    if (allModels.length === 0)
-      defaultSetting.addButton((button) =>
-        button.setButtonText(t('overviewOpenProviders')).onClick(() => {
-          this.switchTab('providers');
-          this.tabPanels.get('providers')?.querySelector<HTMLButtonElement>('.mod-cta')?.focus();
-        }),
-      );
-    // 새 버전 토스트는 하루 한 번만 보내며, 값은 업데이트 확인기 상태에 함께 저장합니다.
-    new Setting(section.body)
-      .setName(t('settingsUpdateNoticeLabel'))
-      .setDesc(t('settingsUpdateNoticeDesc'))
-      .addToggle((toggle) => {
-        toggle.setValue(this.plugin.updateChecker?.noticeEnabled ?? true);
-        toggle.onChange((value) => this.plugin.updateChecker?.setNoticeEnabled(value));
+    defaultSetting.addButton((button) => {
+      this.defaultModelActionButton = button.buttonEl;
+      button.setButtonText(t('overviewOpenProviders')).onClick(() => {
+        this.switchTab('providers');
+        this.tabPanels
+          .get('providers')
+          ?.querySelector<HTMLButtonElement>('.superpower-inside-button.is-primary')
+          ?.focus();
       });
+    });
+    if (this.defaultModelActionButton) {
+      this.defaultModelActionButton.hidden = allModels.length > 0;
+    }
+    // 새 버전 토스트는 하루 한 번만 보내며, 값은 업데이트 확인기 상태에 함께 저장합니다.
+    new Setting(section.body).setName(t('settingsUpdateNoticeLabel')).addToggle((toggle) => {
+      toggle.setValue(this.plugin.updateChecker?.noticeEnabled ?? true);
+      toggle.onChange((value) => this.plugin.updateChecker?.setNoticeEnabled(value));
+    });
   }
 
-  private buildAgentDiagnosticsSection(containerEl: HTMLElement): void {
-    const section = this.createSettingsSection(containerEl, t('generalDiagnosticsTitle'), {
-      description: t('generalDiagnosticsDesc'),
-      className: 'superpower-inside-general-diagnostics-section',
-    });
-    const statusContainer = section.body.createDiv({
-      cls: 'superpower-inside-general-diagnostics-status',
-    });
-    const renderStatus = (): void => {
-      statusContainer.empty();
-      const enabled = this.plugin.settings.agentDiagnostics.enabled;
-      this.createSettingsStatusRow(statusContainer, {
-        label: t('agentDiagnosticsToggle'),
-        value: enabled ? t('overviewReady') : t('overviewDisabled'),
-        statusLabel: enabled ? t('overviewReady') : t('overviewDisabled'),
-        detail: enabled
-          ? t('agentDiagnosticsEnabledStatus', {
-              path: this.plugin.getAgentDiagnosticsFilePath(),
-            })
-          : t('agentDiagnosticsDisabledStatus'),
-        tone: enabled ? 'success' : 'neutral',
-      });
-    };
-    renderStatus();
-    const resultStatus = section.body.createDiv({
-      attr: { role: 'status', 'aria-live': 'polite' },
-    });
-    const disclosure = this.createSettingsDisclosure(
-      section.body,
-      'general-diagnostics',
-      t('generalDiagnosticsDisclosureTitle'),
-      t('generalDiagnosticsDisclosureDesc'),
-    );
-    new Setting(disclosure.content)
-      .setName(t('agentDiagnosticsToggle'))
-      .setDesc(t('agentDiagnosticsToggleDesc'))
-      .addToggle((toggle) =>
-        toggle.setValue(this.plugin.settings.agentDiagnostics.enabled).onChange(async (value) => {
-          this.plugin.settings.agentDiagnostics.enabled = value;
-          await this.plugin.saveSettingsLight();
-          if (value) {
-            await this.plugin.writeAgentDiagnosticsSnapshot('settings-toggle');
-          }
-          renderStatus();
-        }),
-      );
-    new Setting(disclosure.content)
-      .setName(t('agentDiagnosticsOpenView'))
-      .setDesc(t('agentDiagnosticsOpenViewDesc'))
-      .addButton((button) =>
-        button
-          .setButtonText(t('agentDiagnosticsOpenViewButton'))
-          .onClick(() => this.plugin.openAgentDiagnosticsView()),
-      );
-    disclosure.content.createDiv({
-      cls: 'superpower-inside-agent-diagnostics-path',
-      text: t('agentDiagnosticsFilePath', { path: this.plugin.getAgentDiagnosticsFilePath() }),
-    });
-    new Setting(disclosure.content)
-      .setName(t('agentDiagnosticsWriteSnapshot'))
-      .setDesc(t('agentDiagnosticsWriteSnapshotDesc'))
-      .addButton((button) =>
-        button.setButtonText(t('agentDiagnosticsWriteButton')).onClick(() => {
-          void runActionWithFeedback({
-            button,
-            action: async () => {
-              try {
-                await this.plugin.writeAgentDiagnosticsSnapshot('settings-write');
-                const detail = t('settingsLastChecked', { time: new Date().toLocaleTimeString() });
-                resultStatus.setText(detail);
-                return { status: 'success', detail };
-              } catch {
-                resultStatus.setText(t('settingsApplyFailed'));
-                return { status: 'error', detail: t('settingsApplyFailed') };
-              }
-            },
-          });
-        }),
-      );
-    new Setting(disclosure.content)
-      .setName(t('agentDiagnosticsClearDetailedLogging'))
-      .setDesc(t('agentDiagnosticsClearDetailedLoggingDesc'))
-      .addButton((button) =>
-        button.setButtonText(t('agentDiagnosticsClearButton')).onClick(() => {
-          void runActionWithFeedback({
-            button,
-            action: async () => {
-              try {
-                await this.plugin.clearAgentDiagnosticsDetailedLogging();
-                resultStatus.setText(t('actionCompletedNotice'));
-                return { status: 'success' };
-              } catch {
-                resultStatus.setText(t('settingsApplyFailed'));
-                return { status: 'error', detail: t('settingsApplyFailed') };
-              }
-            },
-          });
-        }),
-      );
-  }
   private buildGeneralAdvancedSection(containerEl: HTMLElement): void {
     const section = this.createSettingsSection(containerEl, t('generalAdvancedTitle'), {
-      description: t('generalAdvancedDesc'),
+      icon: 'wrench',
       className: 'superpower-inside-general-advanced-section',
     });
+    this.buildChatTraceDisclosure(section.body);
     const saveDisclosure = this.createSettingsDisclosure(
       section.body,
       'general-auto-save-details',
       t('generalAutoSaveDisclosureTitle'),
-      t('generalAutoSaveDisclosureDesc'),
     );
-    new Setting(saveDisclosure.content)
-      .setName(t('autoSaveDelay'))
-      .setDesc(t('autoSaveDelayDesc'))
-      .addText((text) => {
-        text.inputEl.type = 'number';
-        text.inputEl.min = '0';
-        text.inputEl.max = '5000';
-        text.inputEl.step = '100';
-        text.inputEl.setAttribute('aria-label', t('autoSaveDelay'));
-        text.setValue(String(this.plugin.settings.autoSaveDebounceMs));
-        text.inputEl.parentElement?.createSpan({
-          cls: 'superpower-inside-delay-unit',
-          text: ` ${t('delayMs')}`,
-        });
-        text.onChange((value) => {
-          const num = parseSettingsNumberRust(value, 0, 5000);
-          this.showNumericInputValidation(text.inputEl, num);
-          if (num !== null) {
-            this.plugin.settings.autoSaveDebounceMs = num;
-            this.debouncedSave();
-          }
-        });
+    new Setting(saveDisclosure.content).setName(t('autoSaveDelay')).addText((text) => {
+      text.inputEl.type = 'number';
+      text.inputEl.min = '0';
+      text.inputEl.max = '5000';
+      text.inputEl.step = '100';
+      text.inputEl.setAttribute('aria-label', t('autoSaveDelay'));
+      text.setValue(String(this.plugin.settings.autoSaveDebounceMs));
+      text.inputEl.parentElement?.createSpan({
+        cls: 'superpower-inside-delay-unit',
+        text: ` ${t('delayMs')}`,
       });
+      text.onChange((value) => {
+        const num = parseSettingsNumberRust(value, 0, 5000);
+        this.showNumericInputValidation(text.inputEl, num);
+        if (num !== null) {
+          this.plugin.settings.autoSaveDebounceMs = num;
+          this.debouncedSave();
+        }
+      });
+    });
     const dangerDisclosure = this.createSettingsDisclosure(
       section.body,
       'general-danger-zone',
       t('pluginDataResetTitle'),
-      t('generalDangerDisclosureDesc'),
     );
     dangerDisclosure.button.addClass('is-danger');
     this.buildPluginDataResetSection(dangerDisclosure.content);
+  }
+  private buildChatTraceDisclosure(containerEl: HTMLElement): void {
+    // 배포 빌드에서는 추적 기록 자체가 불가능하므로 설정 항목을 노출하지 않습니다.
+    if (!DEBUG_TRACE_BUILD_ENABLED) return;
+    const disclosure = this.createSettingsDisclosure(
+      containerEl,
+      'general-diagnostics',
+      t('generalDiagnosticsDisclosureTitle'),
+    );
+    new Setting(disclosure.content).setName(t('chatDebugTraceToggle')).addToggle((toggle) =>
+      toggle.setValue(this.plugin.settings.chatDebugTrace.enabled).onChange(async (value) => {
+        this.plugin.settings.chatDebugTrace.enabled = value;
+        await this.plugin.saveSettingsLight();
+      }),
+    );
   }
   private buildPluginDataResetSection(containerEl: HTMLElement): void {
     this.createSettingsNotice(containerEl, {
@@ -2630,12 +2262,12 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       text: t('pluginDataResetScope'),
     });
     const actions = containerEl.createDiv({ cls: 'superpower-inside-settings-danger-actions' });
-    const button = actions.createEl('button', {
-      cls: 'superpower-inside-settings-danger-button',
-      attr: { type: 'button' },
+    const button = createButton(actions, {
+      label: t('pluginDataResetButton'),
+      icon: 'trash-2',
+      variant: 'secondary',
+      className: 'superpower-inside-settings-danger-button',
     });
-    setIcon(button, 'trash-2');
-    button.createSpan({ text: t('pluginDataResetButton') });
     button.addEventListener('click', () => {
       void this.handlePluginDataReset(button);
     });
@@ -2658,7 +2290,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           await this.plugin.resetPluginData();
           return { status: 'success', detail: t('pluginDataResetDone') };
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
+          const message = formatUserFacingError(err);
           return {
             status: 'error',
             detail: message,
@@ -2673,17 +2305,18 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
   }
 
   private buildOverviewRuntimeState(): SettingsOverviewRuntimeState {
-    const runtime = this.plugin.getRagRuntimeState();
+    const runtime = this.plugin.getSearchRuntimeState();
     const registry = this.plugin.mcpRegistry;
     return {
-      ragStatus: runtime.ragStatus,
+      searchStatus: runtime.searchStatus,
       mcpConnectionState: this.plugin.mcpConnectionState ?? 'idle',
       mcpServers: this.plugin.settings.mcpServers.map((server) => ({
         name: server.name,
         status: registry?.getConnectionStatus(server.name) ?? 'disconnected',
         error: registry?.getLastError(server.name),
       })),
-      isRagIndexing: this.plugin.isRagIndexing(),
+      retrievalReadiness: resolveSettingsRetrievalReadiness(this.plugin.getRetrievalReadiness()),
+      searchIndexingPaused: this.plugin.isSearchIndexingPaused?.() ?? false,
     };
   }
   private buildProvidersTab(containerEl: HTMLElement): void {
@@ -2691,101 +2324,443 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     const workspace = containerEl.createDiv({
       cls: 'superpower-inside-settings-workspace superpower-inside-provider-workspace',
     });
-    const profiles = this.plugin.settings.providerProfiles.filter(
-      (profile) => profile.strategy !== 'ternlight',
-    );
+    const profiles = this.plugin.settings.providerProfiles;
     this.buildProviderStatusSection(workspace, profiles);
+    this.providerQuotaElements.clear();
+    this.providerModelSectionRenderers.clear();
     this.buildProviderConnectionsSection(workspace, profiles);
+    this.buildProviderQuotaSection(workspace);
   }
-  private buildRAGTab(containerEl: HTMLElement): void {
+
+  private buildProviderQuotaSection(containerEl: HTMLElement): void {
+    const section = this.createSettingsSection(containerEl, t('quotaSectionTitle'), {
+      icon: 'gauge',
+    });
+    const row = createRow(section.body, { label: t('quotaIntervalName') });
+    const text = new TextComponent(row.control);
+    text.inputEl.type = 'number';
+    text.inputEl.min = '10';
+    text.inputEl.max = '3600';
+    text.inputEl.step = '1';
+    text.inputEl.setAttribute('aria-label', t('quotaIntervalName'));
+    text.inputEl.setAttribute('data-quota-interval', 'true');
+    text.setValue(String(this.plugin.settings.quotaCheckIntervalSeconds)).onChange((value) => {
+      const interval = parseSettingsNumberRust(value, 10, 3600, true);
+      this.showNumericInputValidation(text.inputEl, interval);
+      if (interval === null) return;
+      this.plugin.settings.quotaCheckIntervalSeconds = interval;
+      this.debouncedSave();
+    });
+  }
+
+  private registerQuotaRefreshEvents(): void {
+    this.refreshBusUnsubscribers.push(
+      this.plugin.refreshBus.on('quota', (result) => this.refreshProviderQuotas(result.detail)),
+    );
+  }
+
+  private refreshProviderQuotas(profileId?: string): void {
+    for (const [id, element] of this.providerQuotaElements) {
+      if (profileId && profileId !== id) continue;
+      const profile = this.plugin.settings.providerProfiles.find(
+        (candidate) => candidate.id === id,
+      );
+      if (profile && element.isConnected)
+        renderProviderQuota(element, profile, this.plugin.providerQuota?.get(id));
+    }
+  }
+
+  private buildSearchTab(containerEl: HTMLElement): void {
+    containerEl.empty();
     const workspace = containerEl.createDiv({
-      cls: 'superpower-inside-settings-workspace superpower-inside-rag-workspace',
+      cls: 'superpower-inside-settings-workspace superpower-inside-search-settings-workspace',
     });
-    this.buildRagStatusPanel(workspace);
-    this.buildRagFoundationSection(workspace);
-    this.buildRagAdvancedSection(workspace);
+    this.buildSearchStatusPanel(workspace);
+    this.buildSearchFoundationSection(workspace);
   }
-  private buildRagFoundationSection(containerEl: HTMLElement): void {
-    const section = this.createRagSection(containerEl, t('ragFoundationTitle'), {
-      description: t('ragFoundationDescription'),
-      className: 'superpower-inside-rag-foundation-section',
+  private buildSearchFoundationSection(containerEl: HTMLElement): void {
+    const section = this.createSettingsSection(containerEl, t('searchFoundationTitle'), {
+      icon: 'database',
+      className: 'superpower-inside-search-settings-section',
     });
-    this.buildEmbeddingProviderSection(section.body);
-    const scope = this.createRagDisclosure(
+    const scope = this.createSearchDisclosure(
       section.body,
       'search-scope',
       t('settingsScopeSummary'),
-      t('settingsScopeDetail'),
     );
     this.buildExcludeOptionsSection(scope.content);
     this.buildTargetFileTypesSection(scope.content);
   }
-  private buildRagAdvancedSection(containerEl: HTMLElement): void {
-    const section = this.createRagSection(containerEl, t('ragDiagnosticsTitle'), {
-      description: t('ragDiagnosticsDescription'),
-      className: 'superpower-inside-rag-diagnostics-section',
+  private buildSearchStatusPanel(containerEl: HTMLElement): void {
+    this.searchStatusBody = containerEl.createDiv({ cls: 'superpower-inside-search-status' });
+    const band = this.createSettingsStatusBand(this.searchStatusBody, {
+      tone: 'neutral',
+      headline: t('settingsAuto028'),
+      meta: '',
+      detail: '',
+      action: {
+        label: t('searchIndexUpdate'),
+        icon: 'refresh-cw',
+        primary: true,
+        onClick: () => {
+          if (this.updateIndexButton) this.runIncrementalUpdate(this.updateIndexButton);
+        },
+      },
+      secondaryAction: {
+        label: t('settingsAuto169'),
+        icon: 'rotate-ccw',
+        onClick: () => {
+          if (this.reindexAllButton) this.runReindexAll(this.reindexAllButton);
+        },
+      },
     });
-    const disclosure = this.createRagDisclosure(
-      section.body,
-      'diagnostics',
-      t('ragDiagnosticsDisclosureTitle'),
-    );
-    const tuning = this.createRagDisclosure(
-      section.body,
-      'search-tuning',
-      t('settingsSearchTuningTitle'),
-      t('settingsSearchTuningDetail'),
-    );
-    const tuningRoot = tuning.button.parentElement;
-    if (tuningRoot) section.body.prepend(tuningRoot);
-    this.buildIndexingOptionsSection(tuning.content);
-    this.buildSearchQualitySection(tuning.content);
-    this.buildStatsSection(disclosure.content);
-    this.buildUpdateRequiredDocumentsSection(disclosure.content);
-    const recovery = this.tabPanels
-      .get('rag')
-      ?.querySelector<HTMLElement>('#superpower-inside-rag-disclosure-recovery')?.parentElement;
-    if (recovery) section.body.append(recovery);
+    this.searchStatusBand = band;
+    this.updateIndexButton = band.actionButton;
+    this.reindexAllButton = band.secondaryActionButton;
+    if (this.updateIndexButton) this.updateIndexButton.disabled = true;
+    if (this.reindexAllButton) this.reindexAllButton.disabled = true;
+    this.pauseIndexButton = createButton(band.actions, {
+      label: t('searchIndexPause'),
+      icon: 'pause',
+      variant: 'secondary',
+      className: 'superpower-inside-status-band-pause',
+      onClick: () => this.toggleSearchIndexing(),
+    });
+    this.pauseIndexButton.hidden = true;
+    band.actions.insertBefore(this.pauseIndexButton, band.reasonEl);
+    this.searchUnreadableRow = band.extra.createDiv({
+      cls: 'superpower-inside-status-band-unreadable',
+    });
+    this.searchUnreadableRow.hidden = true;
+    this.searchUnreadableSummary = this.searchUnreadableRow.createSpan({
+      cls: 'superpower-inside-status-band-unreadable-summary',
+    });
+    const summaryId = `superpower-inside-unreadable-summary-${++this.unreadableSummarySequence}`;
+    this.searchUnreadableSummary.id = summaryId;
+    this.searchUnreadableButton = createButton(this.searchUnreadableRow, {
+      label: t('unreadableFilesView'),
+      icon: 'file-text',
+      variant: 'secondary',
+      className: 'superpower-inside-status-band-unreadable-button',
+      onClick: () => this.openUnreadableFilesDialog(),
+    });
+    this.searchUnreadableButton.hidden = true;
+    this.searchUnreadableButton.setAttribute('aria-describedby', summaryId);
+    this.searchUnreadableButton.setAttribute('aria-label', t('unreadableFilesView'));
+    this.renderSearchStatusBody();
+    this.updateSearchControlStates();
+    void this.getSearchStatus().then(() => {
+      this.renderSearchStatusBody();
+      this.updateSearchControlStates();
+    });
   }
-  private buildRagStatusPanel(containerEl: HTMLElement): void {
-    const section = this.createRagSection(containerEl, t('settingsAuto027'), {
-      description: t('ragStatusSectionDescription'),
-      className: 'superpower-inside-rag-status-panel superpower-inside-settings-status-section',
+
+  private setSettingsBandTone(band: HTMLElement, tone: StatusTone): void {
+    for (const candidate of ['neutral', 'success', 'warning', 'danger'] as const) {
+      band.classList.toggle(`is-${candidate}`, candidate === tone);
+    }
+  }
+
+  private isSearchIndexPaused(
+    lexical?: Pick<LexicalIndexStatus, 'paused'> | null,
+    progressSummary?: SearchIndexingProgressSummary | null,
+  ): boolean {
+    if (this.plugin.isSearchIndexingPaused?.()) return true;
+    const status = lexical ?? this.plugin.getLexicalIndexService?.()?.getStatus() ?? null;
+    if (status?.paused) return true;
+    const summary = progressSummary ?? this.plugin.getSearchIndexingProgressSummary?.() ?? null;
+    return summary?.activity === 'paused';
+  }
+
+  private toggleSearchIndexing(): void {
+    if (this.isSearchIndexPaused()) this.plugin.resumeSearchIndexing?.();
+    else this.plugin.pauseSearchIndexing?.();
+    this.updateSearchIndexingProgress();
+  }
+
+  private openUnreadableFilesDialog(): void {
+    openUnreadableFilesModal(this.app, {
+      getDocuments: () => this.plugin.getUnreadableIndexDocuments?.() ?? [],
+      returnFocus: this.searchUnreadableButton,
     });
-    const statusGrid = section.body.createDiv({ cls: 'superpower-inside-rag-status-grid' });
-    const actionEl = section.body.createDiv({ cls: 'superpower-inside-rag-status-action' });
-    const detailsEl = section.body.createDiv({ cls: 'superpower-inside-rag-status-details' });
-    const timestampEl = section.body.createDiv({
-      cls: 'superpower-inside-rag-status-timestamp',
-      text: t('settingsAuto028'),
+  }
+
+  private renderSearchUnreadableExtra(count: number): void {
+    const row = this.searchUnreadableRow;
+    if (!row) return;
+    const visible = count > 0;
+    row.hidden = !visible;
+    this.searchUnreadableSummary?.setText(visible ? t('unreadableFilesCount', { count }) : '');
+    if (this.searchUnreadableButton) this.searchUnreadableButton.hidden = !visible;
+  }
+
+  private renderSearchStatusBody(): void {
+    const band = this.searchStatusBand;
+    if (!band?.band.isConnected) return;
+    const lexical = this.plugin.getLexicalIndexService?.()?.getStatus() ?? null;
+    const progressSummary = this.plugin.getSearchIndexingProgressSummary?.() ?? null;
+    const paused = this.isSearchIndexPaused(lexical, progressSummary);
+    const unreadableDocuments =
+      lexical?.unreadableDocuments ?? progressSummary?.unreadableFiles ?? 0;
+    const counts = lexical ? { ...lexical, unreadableDocuments } : null;
+    const terminalUnreadable =
+      counts !== null &&
+      unreadableDocuments > 0 &&
+      counts.failedDocuments === 0 &&
+      getPendingSearchDocuments(counts) === 0 &&
+      isSearchStatusUpToDate(counts);
+    const progressDisplay = progressSummary
+      ? getSearchIndexingProgressDisplay(progressSummary)
+      : null;
+    const etaRow = progressDisplay?.rows.find((row) => row.key === 'eta');
+    const hasObservedEta =
+      progressSummary?.activity === 'indexing' &&
+      typeof progressSummary.etaRemainingMs === 'number' &&
+      Number.isFinite(progressSummary.etaRemainingMs) &&
+      progressSummary.etaRemainingMs >= 0;
+    const appendEta = (value: string): string =>
+      hasObservedEta && etaRow
+        ? [value, `${etaRow.label}: ${etaRow.value}`].filter(Boolean).join(' · ')
+        : value;
+    const readiness = this.plugin.getRetrievalReadiness();
+    const indexed = counts?.indexedDocuments ?? 0;
+    const total = counts?.totalCandidates ?? 0;
+    const indexableTotal = counts ? Math.max(0, total - unreadableDocuments) : 0;
+    let statusLabel: string;
+    let detail = '';
+    let tone: 'neutral' | 'success' | 'warning' | 'danger';
+    if (paused) {
+      statusLabel = t('searchSharedPaused');
+      tone = 'neutral';
+      const searchAvailable = lexical
+        ? lexical.state === 'ready' && lexical.indexedDocuments > 0
+        : progressSummary?.searchAvailable === true;
+      detail = searchAvailable
+        ? t('searchSharedPausedServingDetail')
+        : t('searchSharedPausedUnavailableDetail');
+    } else if (readiness === 'degraded') {
+      statusLabel = t('chatReadinessSearchNotReady');
+      tone = 'danger';
+      detail = lexical
+        ? formatSearchFailureSummary(
+            lexical.lastErrorStage,
+            lexical.lastError ? formatUserFacingDetail(lexical.lastError) : null,
+          )
+        : t('chatReadinessSearchNotReadyDetail');
+    } else if (readiness === 'preparing') {
+      statusLabel = t('chatReadinessSearchIndexing');
+      tone = 'neutral';
+      detail = appendEta(t('chatReadinessSearchIndexingDetail'));
+    } else if (!lexical || !counts) {
+      statusLabel = t('overviewBeforeCalculation');
+      tone = 'warning';
+      detail = t('overviewSearchNotCalculatedDetail');
+    } else if (lexical.totalCandidates === 0) {
+      statusLabel = t('overviewNoTargets');
+      tone = 'warning';
+      detail = t('overviewNoIndexingTargetFiles');
+    } else if (lexical.failedDocuments > 0) {
+      statusLabel = t('overviewCheckRequired');
+      tone = 'warning';
+      detail = t('overviewSearchFailedDetail', { count: lexical.failedDocuments });
+    } else if (terminalUnreadable) {
+      statusLabel = t('searchOverviewReady');
+      tone = 'success';
+      detail = t('searchSharedUnreadableDetail', { count: unreadableDocuments });
+    } else if (getPendingSearchDocuments(counts) > 0) {
+      statusLabel = t('searchIndexingInProgress');
+      tone = 'neutral';
+      detail = appendEta(t('searchSharedServingDetail'));
+    } else if (!isSearchStatusUpToDate(counts)) {
+      statusLabel = t('overviewCheckRequired');
+      tone = 'warning';
+      detail = t('overviewSearchCheckDetail', {
+        indexed: counts.indexedDocuments,
+        total: indexableTotal,
+      });
+    } else {
+      statusLabel = t('searchOverviewReady');
+      tone = 'success';
+    }
+    const displayTotal = unreadableDocuments > 0 ? indexableTotal : total;
+    this.setSettingsBandTone(band.band, tone);
+    band.setHeadline(statusLabel);
+    band.setMeta(`${formatNumber(indexed)} / ${formatNumber(displayTotal)}`);
+    band.setDetail(detail);
+    this.renderSearchUnreadableExtra(unreadableDocuments);
+  }
+
+  private runReindexAll(button: HTMLButtonElement): void {
+    this.searchIndexActionRunning = true;
+    this.updateSearchControlStates();
+    void runActionWithFeedback({
+      button,
+      loadingText: t('reindexingStarted'),
+      refreshBus: this.plugin.refreshBus,
+      refreshDomains: ['rag'],
+      action: async () => {
+        if (this.isSearchIndexPaused()) {
+          return { status: 'noop' as const, detail: t('searchIndexPausedReason') };
+        }
+        if (this.plugin.isSearchIndexing()) {
+          return { status: 'noop' as const, detail: t('searchAutoUpdateAlreadyRunning') };
+        }
+        if (!this.plugin.getLexicalIndexService?.()) await this.plugin.initSearchIndex();
+        const service = this.plugin.getLexicalIndexService?.() ?? null;
+        if (!service) {
+          return { status: 'error' as const, notice: t('settingsAuto164') };
+        }
+        new Notice(t('settingsAuto170'));
+        try {
+          await service.rebuild();
+          const status = service.getStatus();
+          this.updateSearchStats();
+          if (status.state === 'failed' || status.lastError) {
+            const message = status.lastError
+              ? formatUserFacingError(status.lastError)
+              : t('autoSaveUnknownError');
+            return {
+              status: 'error' as const,
+              detail: message,
+              notice: t('settingsAuto172', { v0: message }),
+            };
+          }
+          return {
+            status: 'success' as const,
+            detail: t('settingsAuto171', { v0: formatNumber(status.indexedDocuments) }),
+          };
+        } catch (err) {
+          const msg = formatUserFacingError(err);
+          this.updateSearchStats();
+          return {
+            status: 'error' as const,
+            detail: msg,
+            notice: t('settingsAuto172', { v0: msg }),
+          };
+        }
+      },
+    }).finally(() => {
+      this.searchIndexActionRunning = false;
+      this.updateSearchControlStates();
     });
-    this.buildControlsSection(section.body);
-    // DOM 참조 저장 (부분 업데이트용)
-    this.ragStatusGrid = statusGrid;
-    this.ragStatusAction = actionEl;
-    this.ragStatusDetails = detailsEl;
-    this.ragStatusTimestamp = timestampEl;
-    // 자동 갱신은 백그라운드 타이머/이벤트에서 처리
-    void this.updateRagStats();
+  }
+
+  private runIncrementalUpdate(button: HTMLButtonElement): void {
+    this.searchIndexActionRunning = true;
+    this.updateSearchControlStates();
+    void runActionWithFeedback({
+      button,
+      loadingText: t('searchIndexUpdating'),
+      refreshBus: this.plugin.refreshBus,
+      refreshDomains: ['rag'],
+      action: async () => {
+        if (this.isSearchIndexPaused()) {
+          return { status: 'noop' as const, detail: t('searchIndexPausedReason') };
+        }
+        if (this.plugin.isSearchIndexing()) {
+          return { status: 'noop' as const, detail: t('searchAutoUpdateAlreadyRunning') };
+        }
+        if (!this.plugin.getLexicalIndexService?.()) await this.plugin.initSearchIndex();
+        const service = this.plugin.getLexicalIndexService?.() ?? null;
+        if (!service) {
+          return { status: 'error' as const, notice: t('settingsAuto164') };
+        }
+        try {
+          await service.syncNow();
+        } catch (err) {
+          const message = formatUserFacingError(err);
+          this.updateSearchStats();
+          return {
+            status: 'error' as const,
+            detail: message,
+            notice: t('searchIndexUpdateFailed', { v0: message }),
+          };
+        }
+        const status = service.getStatus();
+        this.updateSearchStats();
+        if (status.state === 'failed' || status.lastError) {
+          const message = status.lastError
+            ? formatUserFacingError(status.lastError)
+            : t('autoSaveUnknownError');
+          return {
+            status: 'error' as const,
+            detail: message,
+            notice: t('searchIndexUpdateFailed', { v0: message }),
+          };
+        }
+        const pending = getPendingSearchDocuments({
+          ...status,
+          unreadableDocuments: status.unreadableDocuments ?? 0,
+        });
+        return {
+          status: 'success' as const,
+          detail:
+            pending > 0
+              ? t('searchIndexUpdateBackground', { v0: formatNumber(pending) })
+              : t('searchIndexUpdateDone'),
+        };
+      },
+    }).finally(() => {
+      this.searchIndexActionRunning = false;
+      this.updateSearchControlStates();
+    });
+  }
+
+  private updateSearchControlStates(): void {
+    const paused = this.isSearchIndexPaused();
+    const indexing = this.plugin.isSearchIndexing() || this.searchIndexActionRunning;
+    const hasIndexer = Boolean(this.plugin.getLexicalIndexService?.());
+    const disabled = indexing || paused || !hasIndexer;
+    const reason = paused
+      ? t('searchIndexPausedReason')
+      : indexing
+        ? t('searchAutoUpdateAlreadyRunning')
+        : hasIndexer
+          ? ''
+          : t('searchIndexerNotInitializedBase');
+    for (const button of [this.updateIndexButton, this.reindexAllButton]) {
+      if (!button) continue;
+      button.disabled = disabled;
+      button.title = reason;
+    }
+    const reasonEl = this.searchStatusBand?.reasonEl;
+    if (reasonEl) {
+      reasonEl.setText(reason);
+      reasonEl.hidden = !reason;
+    }
+    const pauseButton = this.pauseIndexButton;
+    if (!pauseButton) return;
+    const pauseVisible = indexing || paused;
+    pauseButton.hidden = !pauseVisible;
+    if (!pauseVisible) {
+      pauseButton.disabled = true;
+      pauseButton.title = '';
+      return;
+    }
+    pauseButton.disabled = !hasIndexer;
+    pauseButton.title = hasIndexer ? '' : t('searchIndexerNotInitializedBase');
+    const label = paused ? t('searchIndexResume') : t('searchIndexPause');
+    const icon = paused ? 'play' : 'pause';
+    if (typeof pauseButton.querySelector === 'function') {
+      if (!setIconButtonLabel(pauseButton, label)) pauseButton.setText(label);
+      if (pauseButton.dataset) refreshIconButtonIcon(pauseButton, icon);
+    } else {
+      pauseButton.textContent = label;
+    }
+    pauseButton.setAttribute?.('aria-label', label);
+  }
+
+  private async getSearchStatus(): Promise<SearchStatusSummary | null> {
+    let runtime = this.plugin.getSearchRuntimeState();
+    if (runtime.searchStatus) return runtime.searchStatus;
+    if (!runtime.hasIndexer) {
+      await this.plugin.ensureSearchRuntimeInitialized();
+      runtime = this.plugin.getSearchRuntimeState();
+    }
+    return runtime.searchStatus;
   }
 
   private numericInputSequence = 0;
-  private setDependentInputState(input: HTMLInputElement, enabled: boolean): void {
-    input.disabled = !enabled;
-    const description = input
-      .closest('.setting-item')
-      ?.querySelector<HTMLElement>('.setting-item-description');
-    if (!description) return;
-    let reason = description.querySelector<HTMLElement>(
-      '.superpower-inside-settings-dependent-reason',
-    );
-    if (!reason)
-      reason = description.createDiv({
-        cls: 'superpower-inside-settings-dependent-reason',
-        text: t('settingsOffDependent'),
-      });
-    reason.hidden = enabled;
-  }
   private showNumericInputValidation(input: HTMLInputElement, value: number | null): void {
     input.setAttribute('aria-invalid', String(value === null));
     let feedback = input.parentElement?.querySelector<HTMLElement>('[data-number-feedback]');
@@ -2804,795 +2779,95 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       value === null ? t('settingsNumericError', { min: input.min, max: input.max }) : '',
     );
   }
-  /** RefreshBus 'rag' 이벤트 수신 시 인덱스 통계 그리드를 갱신합니다. */
-  private refreshStatsGrid(): void {
-    const ragTab = this.tabPanels.get('rag');
-    if (!ragTab) return;
-    const grid = ragTab.querySelector<HTMLElement>('.superpower-inside-stats-grid');
-    if (!grid) return;
-    void this.renderStats(grid);
-  }
+
   /** RefreshBus 'rag' 이벤트 수신 시 파일 형식 요약을 갱신합니다. */
   private refreshFileTypeSummary(): void {
-    const ragTab = this.tabPanels.get('rag');
-    if (!ragTab) return;
-    const contentEl = ragTab.querySelector<HTMLElement>('.superpower-inside-rag-file-types');
-    if (!contentEl) return;
-    void (async () => {
-      contentEl.empty();
-      contentEl.setText(t('settingsAuto075'));
-      try {
-        const summary = await getRagFileTypeSummary(
-          this.app.vault,
-          this.plugin.settings.rag,
-          this.plugin.settings.chat,
-        );
-        contentEl.empty();
-        this.renderTargetFileTypeCounts(contentEl, summary.targetTypes);
-        this.renderExcludeRecommendations(contentEl, summary.excludeRecommendations);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        contentEl.setText(t('settingsAuto076', { v0: String(msg) }));
-      }
-    })();
+    if (!this.tabPanels.get('rag')) return;
+    this.fileScopeRenderer?.();
   }
-  /** RefreshBus 'mcp' 이벤트 수신 시 MCP 상태 섹션을 갱신합니다. */
+  /** RefreshBus 'mcp' 이벤트 수신 시 MCP 상태 밴드와 서버 목록 상태를 갱신합니다. */
   private refreshMcpStatusSection(): void {
     const mcpTab = this.tabPanels.get('mcp');
     if (!mcpTab) return;
     const statusSection = mcpTab.querySelector<HTMLElement>('.superpower-inside-mcp-status');
-    if (!statusSection) return;
-    this.renderMCPStatus(statusSection);
+    if (statusSection) this.renderMCPStatus(statusSection);
+    this.mcpServerListRenderer?.();
   }
-  private getIndexingStatusLabel(): string {
-    const status = this.plugin.getRagRuntimeState().ragIndexingStatus;
-    if (!status) return this.plugin.isRagIndexing() ? t('settingsAuto077') : t('settingsAuto078');
-    if (status.phase === 'paused') return t('ragPerformancePaused');
-    if (status.running) {
-      return this.formatRunningRagIndexingStatus(status);
-    }
-    if (status.lastResult) {
-      return t('settingsAuto080', {
-        v0: String(status.lastResult.indexed),
-        v1: String(status.lastResult.vectors),
-      });
-    }
-    return t('settingsAuto078');
-  }
-  private formatRunningRagIndexingStatus(status: RagIndexingSchedulerStatus): string {
-    const progress = status.progress;
-    const phase = this.formatRagIndexingPhase(status.phase, progress);
-    if (!progress || progress.totalFiles <= 0) {
-      return t('settingsAuto079', { v0: phase, v1: String(status.queuedFiles) });
-    }
-    const completed = Math.min(progress.completedFiles, progress.totalFiles);
-    const eta = progress.eta;
-    if (
-      !eta ||
-      eta.remainingMs === null ||
-      eta.confidence === 'calculating' ||
-      eta.confidence === 'low'
-    ) {
-      return t('ragIndexingRunningEtaCalculating', {
-        phase,
-        completed: String(completed),
-        total: String(progress.totalFiles),
-      });
-    }
-    if (eta.confidence === 'medium') {
-      return t('ragIndexingRunningWithApproxEta', {
-        phase,
-        completed: String(completed),
-        total: String(progress.totalFiles),
-        eta: this.formatEtaDuration(eta.remainingMs),
-      });
-    }
-    return t('ragIndexingRunningWithEta', {
-      phase,
-      completed: String(completed),
-      total: String(progress.totalFiles),
-      eta: this.formatEtaDuration(eta.remainingMs),
-    });
-  }
-  private formatRagIndexingPhase(
-    phase: RagIndexingSchedulerStatus['phase'],
-    progress?: RagIndexingSchedulerStatus['progress'],
-  ): string {
-    if (phase === 'paused') return t('ragPerformancePaused');
-    if (progress?.sourcePageCount)
-      return t('ragSourcePageProgress', {
-        page: String(progress.sourcePage ?? 0),
-        total: String(progress.sourcePageCount),
-      });
-    const phaseLabel =
-      phase === 'file'
-        ? t('ragPhaseFile')
-        : phase === 'pending'
-          ? t('ragPhasePending')
-          : phase === 'all'
-            ? t('ragPhaseAll')
-            : t('ragPhaseIdle');
-    if (!progress || progress.currentFileTotalChunks <= 0) return phaseLabel;
-    return t('ragIndexingPhaseWithChunks', {
-      phase: phaseLabel,
-      completed: String(
-        Math.min(progress.currentFileEmbeddedChunks, progress.currentFileTotalChunks),
-      ),
-      total: String(progress.currentFileTotalChunks),
-    });
-  }
-  private formatEtaDuration(durationMs: number): string {
-    const totalSeconds = Math.max(0, Math.ceil(durationMs / 1000));
-    if (totalSeconds < 60) return `${totalSeconds}s`;
-    const totalMinutes = Math.floor(totalSeconds / 60);
-    const seconds = totalSeconds % 60;
-    if (totalMinutes < 60) {
-      return seconds > 0 ? `${totalMinutes}m ${seconds}s` : `${totalMinutes}m`;
-    }
-    const hours = Math.floor(totalMinutes / 60);
-    const minutes = totalMinutes % 60;
-    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
-  }
-  private buildEmbeddingProviderSection(containerEl: HTMLElement): void {
-    const ANCHOR_CLS = 'si-embedding-anchor';
-    const WARNING_CLS = 'si-embedding-warning';
-    const MODEL_DESC_CLS = 'si-embedding-model-desc';
-    // Phase 1: anchor-based position preservation — stay between Controls and Exclude
-    const existingAnchor = containerEl.querySelector(`:scope > .${ANCHOR_CLS}`);
-    let section: HTMLElement;
-    if (existingAnchor) {
-      section = this.createRagGroup(
-        containerEl,
-        t('settingsAuto081'),
-        undefined,
-        'superpower-inside-rag-embedding-panel',
-      );
-      const oldSection = existingAnchor.previousElementSibling;
-      if (oldSection?.classList.contains('superpower-inside-rag-group')) {
-        oldSection.remove();
-      }
-      existingAnchor.replaceWith(section);
-    } else {
-      section = this.createRagGroup(
-        containerEl,
-        t('settingsAuto081'),
-        undefined,
-        'superpower-inside-rag-embedding-panel',
-      );
-    }
-    // Place new anchor after section for future rebuilds
-    const newAnchor = createDiv({ cls: ANCHOR_CLS });
-    section.after(newAnchor);
-    {
-      const ragConfig = this.plugin.settings.rag;
-      this.disposeEmbeddingCaution?.();
-      this.disposeEmbeddingCaution = buildEmbeddingGemmaCaution(section, this.app);
-      const effectiveModelRef = this.pendingEmbeddingModel ?? ragConfig.embeddingModelRef ?? '';
-      const profileModelOptions = buildEmbeddingProfileModelOptions(this.plugin.settings, {
-        currentModel: effectiveModelRef,
-        includeEmpty: true,
-        emptyLabel: t('settingsAuto008'),
-      });
-      const isProfilePending = this.pendingEmbeddingModel !== null;
-      if (isProfilePending) {
-        const warningEl = section.createDiv({
-          cls: `${WARNING_CLS} superpower-inside-settings-warning superpower-inside-embedding-pending-warning`,
-        });
-        warningEl.setText(t('settingsAuto083'));
-      }
-      new Setting(section)
-        .setName(t('embeddingModel'))
-        .setDesc(t('settingsAuto087'))
-        .addDropdown((dropdown) => {
-          for (const option of profileModelOptions) {
-            dropdown.addOption(option.value, option.label);
-          }
-          dropdown.setValue(effectiveModelRef);
-          dropdown.onChange((value) => {
-            if (this.isRebuildingEmbeddingSection) return;
-            this.pendingEmbeddingModel = value;
-            this.isRebuildingEmbeddingSection = true;
-            try {
-              this.preserveSettingsFocus(containerEl, () =>
-                this.buildEmbeddingProviderSection(containerEl),
-              );
-            } finally {
-              this.isRebuildingEmbeddingSection = false;
-            }
-          });
-        });
-      const selectedProvider = resolveProviderModelRef(
-        this.plugin.settings,
-        effectiveModelRef,
-        'embedding',
-      )?.profile;
-      const isLocal =
-        selectedProvider &&
-        isLocalSettingsProviderRust(selectedProvider.strategy, selectedProvider.baseUrl) === true;
-      if (isProfilePending) {
-        const btnRow = section.createDiv({
-          cls: 'superpower-inside-rag-controls superpower-inside-embedding-pending-actions',
-        });
-        const saveBtn = btnRow.createEl('button', { text: t('settingsAuto088') });
-        saveBtn.addEventListener('click', () => {
-          if (this.isRebuildingEmbeddingSection) return;
-          void runActionWithFeedback({
-            button: saveBtn,
-            loadingText: t('settingsSaving'),
-            action: async () => {
-              this.isRebuildingEmbeddingSection = true;
-              const selector = section.querySelector<HTMLSelectElement>('select');
-              if (selector) selector.disabled = true;
-              const nextRef = this.pendingEmbeddingModel ?? '';
-              const previous = {
-                ref: ragConfig.embeddingModelRef,
-                model: ragConfig.embeddingModel,
-                provider: ragConfig.embeddingProvider,
-              };
-              const resolved = resolveProviderModelRef(this.plugin.settings, nextRef, 'embedding');
-              try {
-                this.flushSave();
-                await this.saveChain;
-                ragConfig.embeddingModelRef = nextRef;
-                if (resolved) {
-                  ragConfig.embeddingModel = resolved.modelId;
-                  ragConfig.embeddingProvider =
-                    resolved.profile.strategy === 'openAICompatible'
-                      ? `customOpenAI:${resolved.profile.id}`
-                      : (resolved.profile.strategy as EmbeddingProviderKey);
-                }
-                const saved = await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false });
-                if (!saved.success) throw new Error(t('settingsApplyFailed'));
-                this.pendingEmbeddingModel = null;
-                this.preserveSettingsFocus(containerEl, () =>
-                  this.buildEmbeddingProviderSection(containerEl),
-                );
-                this.refreshGeneralStatusSection();
-                return { status: 'success', detail: t('settingsSaved') };
-              } catch {
-                ragConfig.embeddingModelRef = previous.ref;
-                ragConfig.embeddingModel = previous.model;
-                ragConfig.embeddingProvider = previous.provider;
-                return { status: 'error', detail: t('settingsSaveFailed') };
-              } finally {
-                this.isRebuildingEmbeddingSection = false;
-                if (selector) selector.disabled = false;
-              }
-            },
-          });
-        });
-        const cancelBtn = btnRow.createEl('button', { text: t('settingsAuto092') });
-        cancelBtn.addEventListener('click', () => {
-          if (this.isRebuildingEmbeddingSection) return;
-          this.pendingEmbeddingModel = null;
-          this.isRebuildingEmbeddingSection = true;
-          try {
-            this.buildEmbeddingProviderSection(containerEl);
-            new Notice(t('settingsAuto093'));
-          } finally {
-            this.isRebuildingEmbeddingSection = false;
-          }
-        });
-      }
-      const modelDetails = this.createRagDisclosure(
-        section,
-        'embedding-model-details',
-        t('localModelsTitle'),
-      );
-      const noteContainer = selectedProvider ? modelDetails.content : section;
-      const localNote = noteContainer.createDiv({
-        cls: 'superpower-inside-rag-local-embedding-note',
-      });
-      const icon = localNote.createSpan({ cls: 'superpower-inside-rag-local-embedding-icon' });
-      setIcon(icon, selectedProvider ? 'shield-check' : 'circle-alert');
-      const copy = localNote.createDiv({ cls: 'superpower-inside-rag-local-embedding-copy' });
-      copy.createDiv({
-        cls: 'superpower-inside-rag-local-embedding-title',
-        text: selectedProvider
-          ? isLocal
-            ? t('ragLocalEmbeddingTitle')
-            : t('settingsRemoteEmbeddingTitle')
-          : t('ragOverviewUnavailable'),
-      });
-      copy.createDiv({
-        cls: 'superpower-inside-rag-local-embedding-detail',
-        text: !selectedProvider
-          ? t('ragIndexerSelectEmbeddingModel')
-          : selectedProvider.strategy === 'ternlight'
-            ? t('ragLocalEmbeddingDetail')
-            : isLocal
-              ? t('settingsLocalEndpointDetail')
-              : t('settingsRemoteEmbeddingDetail'),
-      });
-      this.disposeLocalModelSettings?.();
-      this.disposeLocalModelSettings = buildLocalEmbeddingModelSettings(
-        modelDetails.content,
-        this.getTernlightRuntimeOptions(),
-        {
-          remove: (id) => this.plugin.deleteLocalEmbeddingModel(id),
-        },
-      );
-      const statusEl = section.createDiv({ cls: 'superpower-inside-connection-status' });
-      statusEl.setAttribute('role', 'status');
-      statusEl.setAttribute('aria-live', 'polite');
-      const embeddingDiagnostics = this.createRagDisclosure(
-        section,
-        'embedding-test',
-        t('settingsAuto099'),
-      );
-      embeddingDiagnostics.content.append(statusEl);
-      new Setting(embeddingDiagnostics.content)
-        .setName(t('settingsAuto099'))
-        .setDesc(t('settingsAuto100'))
-        .addButton((button) => {
-          button.setButtonText(t('settingsAuto099'));
-          button.setDisabled(!selectedProvider);
-          button.onClick(async () => {
-            await runActionWithFeedback({
-              button,
-              loadingText: t('testing'),
-              action: async () => {
-                statusEl.setText(t('testing'));
-                const resolved = resolveProviderModelRef(
-                  this.plugin.settings,
-                  effectiveModelRef,
-                  'embedding',
-                );
-                if (!resolved) {
-                  const detail = t('ragIndexerSelectEmbeddingModel');
-                  statusEl.setText(detail);
-                  return { status: 'noop', detail };
-                }
-                try {
-                  const { testEmbeddingGenerationForStrategy } = await import('./llm/validation');
-                  const result = await testEmbeddingGenerationForStrategy(
-                    resolved.profile.strategy,
-                    resolved.modelId,
-                    {
-                      ...resolved.profile,
-                      models: resolved.profile.models.map((model) => model.id),
-                    },
-                    this.getTernlightRuntimeOptions(),
-                  );
-                  if (result.valid) {
-                    resolved.profile.models = upsertProviderProfileModel(
-                      resolved.profile.models,
-                      createProviderModel(resolved.modelId, 'embedding', {
-                        embeddingStatus: 'success',
-                        lastCheckedAt: Date.now(),
-                      }),
-                    );
-                    await this.plugin.saveSettingsLight();
-                    this.notifyProviderModelsChanged();
-                    const detail = t('settingsAuto101', { v0: String(resolved.modelId) });
-                    statusEl.setText(detail);
-                    return { status: 'success', detail };
-                  }
-                  resolved.profile.models = upsertProviderProfileModel(
-                    resolved.profile.models,
-                    createProviderModel(resolved.modelId, 'embedding', {
-                      embeddingStatus: 'failed',
-                      lastError: String(result.error),
-                      lastCheckedAt: Date.now(),
-                    }),
-                  );
-                  await this.plugin.saveSettingsLight();
-                  this.notifyProviderModelsChanged();
-                  const detail = t('settingsAuto102', { v0: String(result.error) });
-                  statusEl.setText(detail);
-                  return { status: 'error', detail: String(result.error), notice: detail };
-                } catch (err) {
-                  const msg = err instanceof Error ? err.message : String(err);
-                  const detail = t('settingsAuto098', { v0: String(msg) });
-                  statusEl.setText(detail);
-                  return { status: 'error', detail: msg, notice: detail };
-                }
-              },
-            });
-          });
-        });
-      return;
-    }
-    const rag = this.plugin.settings.rag;
-    const effectiveProvider = this.pendingEmbeddingProvider ?? rag.embeddingProvider;
-    const effectiveModel = this.pendingEmbeddingModel ?? rag.embeddingModel;
-    const builtInProvider = isCustomOpenAIEmbeddingProviderKey(effectiveProvider)
-      ? null
-      : effectiveProvider;
-    const embeddingModels = buildEmbeddingModels();
-    const modelsForProvider =
-      builtInProvider === null
-        ? []
-        : embeddingModels[builtInProvider as BuiltInEmbeddingProviderKey];
-    const isOther = effectiveProvider === 'other';
-    const embeddingValidationConfig = isOther
-      ? null
-      : this.getEmbeddingProviderConfig(effectiveProvider);
-    const providerModels =
-      isOther || effectiveProvider === null
-        ? []
-        : this.getEmbeddingProviderModels(effectiveProvider);
-    const modelCapabilities =
-      !isOther && effectiveProvider !== null && embeddingValidationConfig
-        ? this.getProviderModelCapabilities(
-            effectiveProvider,
-            embeddingValidationConfig as ProviderConfig | CustomOpenAIProviderConfig,
-          )
-        : {};
-    const modelOptions = isOther
-      ? []
-      : buildEmbeddingModelOptions(
-          modelsForProvider,
-          providerModels,
-          effectiveModel,
-          modelCapabilities,
-        );
-    const isPending = this.pendingEmbeddingProvider !== null || this.pendingEmbeddingModel !== null;
-    const providerNotice = section.createDiv({ cls: 'superpower-inside-model-description' });
-    providerNotice.setText(t('settingsAuto082'));
-    if (effectiveProvider === 'ternlight') {
-      const localNote = section.createDiv({ cls: 'superpower-inside-rag-local-embedding-note' });
-      const icon = localNote.createSpan({ cls: 'superpower-inside-rag-local-embedding-icon' });
-      setIcon(icon, 'shield-check');
-      const copy = localNote.createDiv({ cls: 'superpower-inside-rag-local-embedding-copy' });
-      copy.createDiv({
-        cls: 'superpower-inside-rag-local-embedding-title',
-        text: t('ragLocalEmbeddingTitle'),
-      });
-      copy.createDiv({
-        cls: 'superpower-inside-rag-local-embedding-detail',
-        text: t('ragLocalEmbeddingDetail'),
-      });
-    }
-    if (isPending) {
-      const warningEl = section.createDiv({
-        cls: `${WARNING_CLS} superpower-inside-settings-warning superpower-inside-embedding-pending-warning`,
-      });
-      warningEl.setText(t('settingsAuto083'));
-    }
-    new Setting(section)
-      .setName(t('embeddingProvider'))
-      .setDesc(t('settingsAuto084'))
-      .addDropdown((dropdown) => {
-        for (const option of buildEmbeddingProviderOptions(
-          this.plugin.settings.customOpenAIProviders,
-        )) {
-          dropdown.addOption(option.value, option.label);
-        }
-        dropdown.setValue(effectiveProvider);
-        dropdown.onChange((value) => {
-          if (this.isRebuildingEmbeddingSection) return;
-          const nextProvider = value as EmbeddingProviderKey;
-          this.pendingEmbeddingProvider = nextProvider;
-          if (nextProvider === 'other') {
-            this.pendingEmbeddingModel = '';
-          } else {
-            const nextBuiltInProvider = isCustomOpenAIEmbeddingProviderKey(nextProvider)
-              ? null
-              : nextProvider;
-            const nextModels = buildEmbeddingModelOptions(
-              nextBuiltInProvider ? embeddingModels[nextBuiltInProvider] : [],
-              this.getEmbeddingProviderModels(nextProvider),
-              '',
-              (() => {
-                const nextConfig = this.getEmbeddingProviderConfig(nextProvider);
-                return nextConfig
-                  ? this.getProviderModelCapabilities(nextProvider, nextConfig)
-                  : {};
-              })(),
-            );
-            this.pendingEmbeddingModel = selectInitialEmbeddingModel(nextModels);
-          }
-          this.isRebuildingEmbeddingSection = true;
-          try {
-            this.buildEmbeddingProviderSection(containerEl);
-          } finally {
-            this.isRebuildingEmbeddingSection = false;
-          }
-        });
-      });
-    if (isOther) {
-      new Setting(section)
-        .setName(t('embeddingModelId'))
-        .setDesc(t('settingsAuto085'))
-        .addText((text) =>
-          text
-            .setValue(effectiveModel)
-            .setPlaceholder(t('settingsAuto086'))
-            .onChange((value) => {
-              if (this.isRebuildingEmbeddingSection) return;
-              this.pendingEmbeddingModel = value.trim();
-            }),
-        );
-    } else if (modelOptions.length > 0) {
-      new Setting(section)
-        .setName(t('embeddingModel'))
-        .setDesc(t('settingsAuto087'))
-        .addDropdown((dropdown) => {
-          for (const model of modelOptions) {
-            dropdown.addOption(model.id, model.label);
-          }
-          dropdown.setValue(effectiveModel);
-          dropdown.onChange((value) => {
-            if (this.isRebuildingEmbeddingSection) return;
-            this.pendingEmbeddingModel = value;
-            // Partial update: model description only
-            const descEl = section.querySelector(`.${MODEL_DESC_CLS}`);
-            const selectedModel = modelOptions.find((m) => m.id === value);
-            if (descEl) {
-              descEl.setText(selectedModel?.description ?? '');
-            }
-            // Show pending UI if not already visible
-            if (!section.querySelector(`.${WARNING_CLS}`)) {
-              this.isRebuildingEmbeddingSection = true;
-              try {
-                this.buildEmbeddingProviderSection(containerEl);
-              } finally {
-                this.isRebuildingEmbeddingSection = false;
-              }
-            }
-          });
-        });
-      const selectedModel = modelOptions.find((m) => m.id === effectiveModel);
-      const descEl = section.createDiv({
-        cls: `superpower-inside-model-description ${MODEL_DESC_CLS}`,
-      });
-      descEl.setText(selectedModel?.description ?? '');
-    }
-    if (isPending) {
-      const btnRow = section.createDiv({
-        cls: 'superpower-inside-rag-controls superpower-inside-embedding-pending-actions',
-      });
-      const saveBtn = btnRow.createEl('button', { text: t('settingsAuto088') });
-      saveBtn.addEventListener('click', () => {
-        void (async () => {
-          if (this.isRebuildingEmbeddingSection) return;
-          saveBtn.disabled = true;
-          saveBtn.setText(t('settingsAuto089'));
-          try {
-            if (this.pendingEmbeddingProvider !== null) {
-              rag.embeddingProvider = this.pendingEmbeddingProvider;
-            }
-            if (this.pendingEmbeddingModel !== null) {
-              rag.embeddingModel = this.pendingEmbeddingModel;
-            }
-            this.pendingEmbeddingProvider = null;
-            this.pendingEmbeddingModel = null;
-            await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false });
-            new Notice(t('settingsAuto090'));
-          } catch (err) {
-            new Notice(
-              t('settingsAuto091', {
-                v0: String(err instanceof Error ? err.message : String(err)),
-              }),
-              6000,
-            );
-          } finally {
-            saveBtn.disabled = false;
-            saveBtn.setText(t('settingsAuto088'));
-            this.isRebuildingEmbeddingSection = true;
-            try {
-              this.preserveSettingsFocus(containerEl, () =>
-                this.buildEmbeddingProviderSection(containerEl),
-              );
-            } finally {
-              this.isRebuildingEmbeddingSection = false;
-            }
-          }
-        })();
-      });
-      const cancelBtn = btnRow.createEl('button', { text: t('settingsAuto092') });
-      cancelBtn.addEventListener('click', () => {
-        if (this.isRebuildingEmbeddingSection) return;
-        this.pendingEmbeddingProvider = null;
-        this.pendingEmbeddingModel = null;
-        this.isRebuildingEmbeddingSection = true;
-        try {
-          this.buildEmbeddingProviderSection(containerEl);
-          new Notice(t('settingsAuto093'));
-        } finally {
-          this.isRebuildingEmbeddingSection = false;
-        }
-      });
-    }
-    const statusEl = section.createDiv({ cls: 'superpower-inside-connection-status' });
-    statusEl.setAttribute('role', 'status');
-    statusEl.setAttribute('aria-live', 'polite');
-    const getEmbeddingValidationConfig = (): ProviderConfig | CustomOpenAIProviderConfig =>
-      effectiveProvider === 'other'
-        ? { apiKey: '', models: [], enabled: false }
-        : (this.getEmbeddingProviderConfig(effectiveProvider) ?? {
-            apiKey: '',
-            models: [],
-            enabled: false,
-          });
-    new Setting(section)
-      .setName(t('settingsAuto094'))
-      .setDesc(t('settingsAuto095'))
-      .addButton((button) => {
-        button.setButtonText(t('testConnection'));
-        button.onClick(async () => {
-          await runActionWithFeedback({
-            button,
-            loadingText: t('testing'),
-            action: async () => {
-              statusEl.setText(t('testing'));
-              try {
-                const { validateEmbeddingConnection } = await import('./llm/validation');
-                const result = await validateEmbeddingConnection(
-                  effectiveProvider,
-                  effectiveModel,
-                  getEmbeddingValidationConfig(),
-                  this.getTernlightRuntimeOptions(),
-                );
-                if (result.valid) {
-                  if (effectiveProvider !== 'other') {
-                    await this.recordProviderValidation(
-                      effectiveProvider,
-                      getEmbeddingValidationConfig(),
-                      {
-                        connectionTested: true,
-                        serverReachable: true,
-                        lastError: undefined,
-                      },
-                    );
-                  }
-                  const detail = t('settingsAuto096', { v0: String(result.models.length) });
-                  statusEl.setText(detail);
-                  return { status: 'success', detail };
-                }
-                if (effectiveProvider !== 'other') {
-                  await this.recordProviderValidation(
-                    effectiveProvider,
-                    getEmbeddingValidationConfig(),
-                    {
-                      connectionTested: false,
-                      lastError: String(result.error),
-                    },
-                  );
-                }
-                const detail = t('settingsAuto097', { v0: String(result.error) });
-                statusEl.setText(detail);
-                return { status: 'error', detail: String(result.error), notice: detail };
-              } catch (err) {
-                const msg = err instanceof Error ? err.message : String(err);
-                const detail = t('settingsAuto098', { v0: String(msg) });
-                statusEl.setText(detail);
-                return { status: 'error', detail: msg, notice: detail };
-              }
-            },
-          });
-        });
-      });
-    new Setting(section)
-      .setName(t('settingsAuto099'))
-      .setDesc(t('settingsAuto100'))
-      .addButton((button) => {
-        button.setButtonText(t('settingsAuto099'));
-        button.onClick(async () => {
-          await runActionWithFeedback({
-            button,
-            loadingText: t('testing'),
-            action: async () => {
-              statusEl.setText(t('testing'));
-              try {
-                const { testEmbeddingGeneration } = await import('./llm/validation');
-                const result = await testEmbeddingGeneration(
-                  effectiveProvider,
-                  effectiveModel,
-                  getEmbeddingValidationConfig(),
-                  this.getTernlightRuntimeOptions(),
-                );
-                if (result.valid) {
-                  if (effectiveProvider !== 'other') {
-                    await this.recordModelCapability(
-                      effectiveProvider,
-                      getEmbeddingValidationConfig(),
-                      effectiveModel,
-                      'embeddingStatus',
-                      'success',
-                    );
-                  }
-                  const detail = t('settingsAuto101', { v0: String(effectiveModel) });
-                  statusEl.setText(detail);
-                  return { status: 'success', detail };
-                }
-                if (effectiveProvider !== 'other') {
-                  await this.recordModelCapability(
-                    effectiveProvider,
-                    getEmbeddingValidationConfig(),
-                    effectiveModel,
-                    'embeddingStatus',
-                    'failed',
-                    String(result.error),
-                  );
-                }
-                const detail = t('settingsAuto102', { v0: String(result.error) });
-                statusEl.setText(detail);
-                return { status: 'error', detail: String(result.error), notice: detail };
-              } catch (err) {
-                const msg = err instanceof Error ? err.message : String(err);
-                const detail = t('settingsAuto098', { v0: String(msg) });
-                statusEl.setText(detail);
-                return { status: 'error', detail: msg, notice: detail };
-              }
-            },
-          });
-        });
-      });
-  }
-  private buildStatsSection(containerEl: HTMLElement): void {
-    const section = this.createRagGroup(containerEl, t('settingsAuto103'));
-    const grid = section.createDiv({ cls: 'superpower-inside-stats-grid' });
-    // 통계 비동기 로드
-    this.renderStats(grid).catch(() => {
-      grid.setText(t('settingsAuto104'));
-    });
-  }
-  private statsRevision = 0;
-  private async renderStats(gridEl: HTMLElement): Promise<void> {
-    const revision = ++this.statsRevision;
-    const status = await this.getRagStatus();
-    if (!gridEl.isConnected || revision !== this.statsRevision) return;
-    gridEl.empty();
-    if (!status) {
-      gridEl.setText(t('settingsAuto105'));
-      return;
-    }
-    const stats = [
-      {
-        value: String(status.totalDocuments),
-        label: t('settingsAuto106'),
-        desc: t('settingsAuto107'),
-      },
-      {
-        value: String(status.healthyDocuments),
-        label: t('settingsAuto108'),
-        desc: t('settingsAuto109'),
-      },
-      {
-        value: String(status.updateRequiredDocuments.length),
-        label: t('settingsAuto110'),
-        desc: t('settingsAuto111'),
-      },
-      {
-        value: String(status.totalVectors),
-        label: t('settingsAuto112'),
-        desc: t('settingsAuto113'),
-      },
-    ];
-    for (const stat of stats) {
-      const item = gridEl.createDiv({ cls: 'superpower-inside-rag-metric' });
-      item.createDiv({ cls: 'superpower-inside-stat-value', text: stat.value });
-      item.createDiv({ cls: 'superpower-inside-stat-label', text: stat.label });
-      item.createDiv({ cls: 'superpower-inside-stat-desc', text: stat.desc });
-    }
-  }
+
   private buildTargetFileTypesSection(containerEl: HTMLElement): void {
-    const section = this.createRagGroup(
-      containerEl,
-      t('targetFileTypes'),
-      t('targetFileTypesDesc'),
-    );
-    const contentEl = section.createDiv({ cls: 'superpower-inside-rag-file-types' });
+    const host = containerEl.createDiv({ cls: 'superpower-inside-search-target-types' });
     let revision = 0;
+    let typePopover: ExcludePathPopoverController<ExcludeExtensionMetadata> | null = null;
+    let recommendationPopover: ExcludePathPopoverController<ExcludeExtensionMetadata> | null = null;
+    const destroyPopovers = (): void => {
+      const controllers = [typePopover, recommendationPopover].filter(
+        (controller): controller is ExcludePathPopoverController<ExcludeExtensionMetadata> =>
+          controller !== null,
+      );
+      typePopover = null;
+      recommendationPopover = null;
+      for (const controller of controllers) {
+        controller.destroy();
+        this.metadataPopoverControllers = this.metadataPopoverControllers.filter(
+          (item) => item !== controller,
+        );
+      }
+    };
+    const createPopover = (
+      notes?: ReadonlyMap<string, string>,
+    ): ExcludePathPopoverController<ExcludeExtensionMetadata> => {
+      const controller = new ExcludePathPopoverController<ExcludeExtensionMetadata>({
+        doc: host.ownerDocument,
+        container: host.ownerDocument.body,
+        boundsEl: host,
+        getMetadata: (value) => this.getExcludeExtensionMetadataForRow(value),
+        renderContent: (root, metadata) => {
+          const note = notes?.get(metadata.entry);
+          renderExcludeExtensionPopoverContent(root, metadata, note ? { note } : {});
+        },
+      });
+      this.metadataPopoverControllers.push(controller);
+      return controller;
+    };
     const render = async (): Promise<void> => {
       const currentRevision = ++revision;
-      contentEl.setText(t('settingsAuto075'));
+      destroyPopovers();
+      host.empty();
+      host.createDiv({ cls: 'superpower-inside-settings-empty', text: t('settingsAuto075') });
       try {
-        const summary = await getRagFileTypeSummary(
+        const summary = await getSearchFileTypeSummary(
           this.app.vault,
           this.plugin.settings.rag,
           this.plugin.settings.chat,
         );
         if (currentRevision !== revision || this.fileScopeRenderer !== refresh) return;
-        contentEl.empty();
-        this.renderTargetFileTypeCounts(contentEl, summary.targetTypes);
-        this.renderExcludeRecommendations(contentEl, summary.excludeRecommendations);
+        destroyPopovers();
+        host.empty();
+        const targetGroup = this.createSearchGroup(host, t('targetFileTypes'));
+        typePopover = createPopover();
+        this.renderTargetFileTypeCounts(targetGroup.body, summary.targetTypes, typePopover);
+        const recommendationGroup = this.createSearchGroup(host, t('excludeRecommendations'));
+        const notes = new Map(
+          summary.excludeRecommendations.map((item) => [
+            item.extension,
+            `${t('excludePopoverReasonLabel')}: ${item.reason}`,
+          ]),
+        );
+        recommendationPopover = createPopover(notes);
+        this.renderExcludeRecommendations(
+          recommendationGroup.body,
+          summary.excludeRecommendations,
+          recommendationPopover,
+        );
       } catch (err) {
         if (currentRevision !== revision || this.fileScopeRenderer !== refresh) return;
-        const msg = err instanceof Error ? err.message : String(err);
-        contentEl.setText(t('settingsAuto076', { v0: String(msg) }));
+        destroyPopovers();
+        host.empty();
+        const msg = formatUserFacingError(err);
+        host.createDiv({
+          cls: 'superpower-inside-settings-empty',
+          text: t('settingsAuto076', { v0: msg }),
+        });
       }
     };
     const refresh = (): void => {
@@ -3608,21 +2883,26 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       label: string;
       count: number;
     }[],
+    popover?: ExcludePathPopoverController<ExcludeExtensionMetadata> | null,
   ): void {
     if (targetTypes.length === 0) {
       containerEl.createDiv({
-        cls: 'superpower-inside-rag-empty-state',
+        cls: 'superpower-inside-settings-empty',
         text: t('targetFileTypesEmpty'),
       });
       return;
     }
-    const grid = containerEl.createDiv({ cls: 'superpower-inside-rag-file-type-grid' });
     for (const item of targetTypes) {
-      const row = grid.createDiv({ cls: 'superpower-inside-rag-file-type-row' });
-      row.createDiv({ cls: 'superpower-inside-rag-file-type-label', text: item.label });
-      row.createDiv({
-        cls: 'superpower-inside-rag-file-type-count',
-        text: t('settingsAuto022', { v0: String(item.count) }),
+      const row = createListRow(containerEl, {
+        title: item.label,
+        trailing: t('settingsAuto022', { v0: item.count }),
+      });
+      row.root.addClass('superpower-inside-file-type-row');
+      row.titleEl.addClass('superpower-inside-file-type-label');
+      popover?.attachRow({
+        rowEl: row.root,
+        valueEl: row.titleEl,
+        value: item.extension,
       });
     }
   }
@@ -3634,730 +2914,63 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       count: number;
       reason: string;
     }[],
+    popover?: ExcludePathPopoverController<ExcludeExtensionMetadata> | null,
   ): void {
-    const section = containerEl.createDiv({ cls: 'superpower-inside-rag-recommendations' });
-    section.createDiv({
-      cls: 'superpower-inside-rag-recommendations-title',
-      text: t('excludeRecommendations'),
-    });
     if (recommendations.length === 0) {
-      section.createDiv({
-        cls: 'superpower-inside-rag-empty-state',
+      containerEl.createDiv({
+        cls: 'superpower-inside-settings-empty',
         text: t('excludeRecommendationEmpty'),
       });
       return;
     }
     for (const item of recommendations) {
-      const row = section.createDiv({ cls: 'superpower-inside-rag-recommendation-row' });
-      const body = row.createDiv({ cls: 'superpower-inside-rag-recommendation-body' });
-      body.createDiv({
-        cls: 'superpower-inside-rag-recommendation-label',
-        text: t('settingsAuto114', { v0: String(item.label), v1: String(item.count) }),
+      const row = createListRow(containerEl, {
+        title: t('settingsAuto114', { v0: String(item.label), v1: item.count }),
+        subtitle: item.reason,
       });
-      body.createDiv({ cls: 'superpower-inside-rag-recommendation-reason', text: item.reason });
-      if (item.extension === '(none)' || !isRecommendableExcludeExtension(item.extension)) continue;
-      const button = row.createEl('button', {
-        cls: 'superpower-inside-rag-recommendation-add',
-        text: t('addExcludeExtension'),
-        attr: { type: 'button' },
+      row.root.addClass('superpower-inside-recommendation-row');
+      let addButton: HTMLButtonElement | null = null;
+      if (item.extension !== '(none)' && isRecommendableExcludeExtension(item.extension)) {
+        addButton = createButton(row.root, {
+          label: t('addExcludeExtension'),
+          ariaLabel: t('addExcludeExtensionNamed', { extension: item.extension }),
+          variant: 'secondary',
+          className: 'superpower-inside-recommendation-add',
+          onClick: () => {
+            const normalized = item.extension.trim().toLowerCase();
+            if (!this.plugin.settings.rag.excludeExts.includes(normalized)) {
+              this.plugin.settings.rag.excludeExts.push(normalized);
+              this.debouncedSearchSave();
+            }
+            new Notice(`${item.label} ${t('addExcludeExtensionDone')}`);
+            this.updateSearchStats();
+          },
+        });
+      }
+      popover?.attachRow({
+        rowEl: row.root,
+        valueEl: row.main,
+        ...(addButton ? { removeButtonEl: addButton } : {}),
+        value: item.extension,
       });
-      button.addEventListener('click', () => {
-        const normalized = item.extension.trim().toLowerCase();
-        if (!this.plugin.settings.rag.excludeExts.includes(normalized)) {
-          this.plugin.settings.rag.excludeExts.push(normalized);
-          this.debouncedRagSave();
-        }
-        new Notice(`${item.label} ${t('addExcludeExtensionDone')}`);
-        this.updateRagStats();
-      });
     }
-  }
-  /**
-   * RefreshBus에서 rag 이벤트 수신 시 RAG 상태 패널 일부만 업데이트합니다.
-   * (전체 rebuild 대신 statusGrid, timestamp, updateList 등만 갱신)
-   */
-  private updateRagIndexingProgress(): void {
-    const runtime = this.plugin.getRagRuntimeState();
-    const label = this.getIndexingStatusLabel();
-    const statusEl = this.ragStatusGrid?.querySelector<HTMLElement>(
-      '.superpower-inside-rag-overview-status',
-    );
-    if (statusEl) {
-      statusEl.setText(label);
-      statusEl.setAttribute('role', 'status');
-    }
-    const progress = runtime.ragIndexingStatus?.progress;
-    const detailEl = this.ragStatusGrid?.querySelector<HTMLElement>(
-      '.superpower-inside-rag-overview-detail',
-    );
-    if (detailEl && progress && progress.totalFiles > 0) {
-      detailEl.setText(
-        t('ragOverviewDetail', {
-          healthy: String(Math.min(progress.completedFiles, progress.totalFiles)),
-          total: String(progress.totalFiles),
-          auto: this.getAutoUpdateLabel(),
-        }),
-      );
-    }
-    if (this.ragStatusTimestamp) {
-      this.ragStatusTimestamp.setText(t('settingsAuto115', { v0: label }));
-    }
-    this.updateRagControlStates(runtime.ragStatus);
   }
 
-  private ragStatusRevision = 0;
-  updateRagStats(indexingDetail?: string): void {
-    const revision = ++this.ragStatusRevision;
-    const statusGrid = this.ragStatusGrid;
-    const timestampEl = this.ragStatusTimestamp;
-    const actionEl = this.ragStatusAction;
-    const detailsEl = this.ragStatusDetails;
-    if (!statusGrid || !timestampEl || !actionEl || !detailsEl || !timestampEl.isConnected) return;
-    const isCurrentView = (): boolean =>
-      revision === this.ragStatusRevision &&
-      timestampEl.isConnected &&
-      this.ragStatusGrid === statusGrid &&
-      this.ragStatusTimestamp === timestampEl &&
-      this.ragStatusAction === actionEl &&
-      this.ragStatusDetails === detailsEl;
-    void (async () => {
-      timestampEl.setText(
-        indexingDetail
-          ? t('settingsAuto115', { v0: String(indexingDetail) })
-          : t('settingsAuto028'),
-      );
-      try {
-        const setupWarning = this.getRagSetupWarning();
-        if (setupWarning) {
-          this.renderRagUnavailableState(setupWarning);
-          this.updateRagControlStates(null);
-          return;
-        }
-        const status = await this.getRagStatus();
-        if (!isCurrentView()) return;
-        if (status) {
-          this.renderRagStatusSummary(status, indexingDetail);
-          timestampEl.setText(
-            indexingDetail
-              ? t('settingsAuto116', {
-                  v0: String(indexingDetail),
-                  v1: String(new Date(status.lastCalculatedAt).toLocaleString()),
-                })
-              : t('settingsAuto117', {
-                  v0: String(new Date(status.lastCalculatedAt).toLocaleString()),
-                }),
-          );
-        }
-        this.updateRagControlStates(status ?? null);
-        // RAG 통계 섹션도 부분 업데이트
-        this.updateRagStatsSection();
-        this.updateRagUpdateList();
-      } catch (error) {
-        if (!isCurrentView()) return;
-        const detail = error instanceof Error ? error.message : this.diagnoseRAGInitFailure();
-        this.renderRagUnavailableState(detail);
-        this.updateRagControlStates(null);
-        timestampEl.setText(t('settingsAuto104'));
-      }
-    })();
+  /** RefreshBus에서 rag 이벤트 수신 시 상태 패널만 갱신합니다. */
+  private updateSearchIndexingProgress(): void {
+    this.renderSearchStatusBody();
+    this.updateSearchControlStates();
   }
-  private renderRagUnavailableState(detail: string): void {
-    if (!this.ragStatusGrid || !this.ragStatusAction || !this.ragStatusDetails) return;
-    this.ragStatusGrid.empty();
-    const row = this.ragStatusGrid.createDiv({
-      cls: 'superpower-inside-rag-row superpower-inside-rag-overview-row',
-    });
-    const copy = row.createDiv({ cls: 'superpower-inside-rag-overview-copy' });
-    copy.createDiv({ cls: 'superpower-inside-rag-overview-title', text: t('ragOverviewTitle') });
-    const statusEl = copy.createDiv({
-      cls: 'superpower-inside-rag-overview-status is-danger',
-      text: t('ragOverviewUnavailable'),
-    });
-    statusEl.setAttribute('role', 'status');
-    copy.createDiv({ cls: 'superpower-inside-rag-overview-detail', text: detail });
 
-    const actions = row.createDiv({ cls: 'superpower-inside-rag-overview-actions' });
-    const resolved = resolveProviderModelRef(
-      this.plugin.settings,
-      this.plugin.settings.rag.embeddingModelRef ?? '',
-      'embedding',
-    );
-    const action = actions.createEl('button', {
-      cls: 'mod-cta',
-      text: resolved ? t('ragOverviewCheckProvider') : t('ragOverviewFixEmbedding'),
-      attr: { type: 'button' },
-    });
-    action.addEventListener('click', () => {
-      if (resolved) {
-        this.switchTab('providers');
-        return;
-      }
-      const embeddingPanel = this.tabPanels
-        .get('rag')
-        ?.querySelector<HTMLElement>('.superpower-inside-rag-embedding-panel');
-      embeddingPanel?.scrollIntoView({ block: 'nearest' });
-      embeddingPanel?.querySelector<HTMLSelectElement>('select')?.focus();
-    });
-    this.ragStatusAction.empty();
-    this.ragStatusDetails.empty();
+  updateSearchStats(_indexingDetail?: string): void {
+    this.renderSearchStatusBody();
+    this.updateSearchControlStates();
   }
-  private renderRagStatusSummary(status: RagStatusSummary, indexingDetail?: string): void {
-    if (!this.ragStatusGrid || !this.ragStatusAction || !this.ragStatusDetails) return;
-    const guardState = this.plugin.getRagPerformanceGuardState();
-    const updateCount = status.updateRequiredDocuments.length;
-    const healthyCount = Math.max(0, status.totalDocuments - updateCount);
-    const isRunning = this.plugin.isRagIndexing();
-    const isPaused = guardState?.mode === 'paused';
-    const tone = isPaused ? 'danger' : isRunning || updateCount > 0 ? 'warning' : 'success';
-    const statusLabel = isPaused
-      ? t('ragPerformancePaused')
-      : isRunning
-        ? (indexingDetail ?? this.getIndexingStatusLabel())
-        : updateCount > 0
-          ? t('ragOverviewNeedsUpdate', { count: String(updateCount) })
-          : status.totalDocuments > 0
-            ? t('ragOverviewReady')
-            : t('ragOverviewEmpty');
-    this.ragStatusGrid.empty();
-    const row = this.ragStatusGrid.createDiv({
-      cls: 'superpower-inside-rag-row superpower-inside-rag-overview-row',
-    });
-    const copy = row.createDiv({ cls: 'superpower-inside-rag-overview-copy' });
-    copy.createDiv({ cls: 'superpower-inside-rag-overview-title', text: t('ragOverviewTitle') });
-    const statusEl = copy.createDiv({
-      cls: `superpower-inside-rag-overview-status is-${tone}`,
-      text: statusLabel,
-    });
-    statusEl.setAttribute('role', 'status');
-    copy.createDiv({
-      cls: 'superpower-inside-rag-overview-detail',
-      text: t('ragOverviewDetail', {
-        healthy: String(healthyCount),
-        total: String(status.totalDocuments),
-        auto: this.getAutoUpdateLabel(),
-      }),
-    });
-    this.ragStatusAction.empty();
-    this.ragStatusAction.setText(this.getRagActionMessage(status, guardState));
-    this.ragStatusDetails.empty();
-  }
-  private getRagActionMessage(
-    status: RagStatusSummary,
-    guardState: PerformanceGuardState | null,
-  ): string {
-    if (guardState?.mode === 'paused') {
-      return t('settingsAuto131', {
-        v0: String(guardState.lastSlowReason ?? guardState.reason ?? t('settingsAuto132')),
-      });
-    }
-    if (this.plugin.isRagIndexing()) {
-      return t('settingsAuto130');
-    }
-    const updateCount = status.updateRequiredDocuments.length;
-    if (updateCount > 0) return t('settingsAuto133', { v0: String(updateCount) });
-    if (status.totalDocuments > 0) return t('settingsAuto134');
-    return t('settingsAuto135');
-  }
-  private getAutoUpdateLabel(): string {
-    if (!this.plugin.settings.rag.autoUpdateEnabled) return t('settingsAuto136');
-    const runtime = this.plugin.getRagRuntimeState();
-    if (runtime.lastAutoUpdateSkippedReason)
-      return t('settingsAuto137', { v0: String(runtime.lastAutoUpdateSkippedReason) });
-    return t('settingsAuto138');
-  }
-  /** RAG 통계 섹션을 부분 업데이트합니다. */
-  private updateRagStatsSection(): void {
-    this.refreshStatsGrid();
-  }
-  /** 업데이트가 필요한 문서 목록을 부분 업데이트합니다. */
-  private updateRagUpdateList(): void {
-    const ragTab = this.tabPanels.get('rag');
-    if (!ragTab) return;
-    const updateList = ragTab.querySelector<HTMLElement>('.superpower-inside-rag-update-list');
-    if (updateList) {
-      updateList.setText(t('settingsAuto146'));
-      void this.getRagStatus().then((status) => {
-        if (!updateList.isConnected) return;
-        updateList.empty();
-        if (!status) {
-          updateList.setText(t('settingsAuto147'));
-          return;
-        }
-        const documents = status.updateRequiredDocuments;
-        if (documents.length === 0) {
-          updateList.createDiv({
-            cls: 'superpower-inside-rag-empty-state',
-            text: t('settingsAuto148'),
-          });
-          return;
-        }
-        updateList.createDiv({
-          cls: 'superpower-inside-rag-update-summary',
-          text: this.formatRagUpdateSummary(documents),
-        });
-        this.renderRagUpdatePage(updateList, documents);
-      });
-    }
-  }
-  private buildUpdateRequiredDocumentsSection(containerEl: HTMLElement): void {
-    const section = this.createRagGroup(containerEl, t('settingsAuto149'));
-    const listEl = section.createDiv({ cls: 'superpower-inside-rag-update-list' });
-    listEl.setText(t('settingsAuto146'));
-    void this.getRagStatus()
-      .then((status) => {
-        if (!listEl.isConnected) return;
-        listEl.empty();
-        if (!status) {
-          listEl.setText(t('settingsAuto147'));
-          return;
-        }
-        const documents = status.updateRequiredDocuments;
-        if (documents.length === 0) {
-          listEl.createDiv({
-            cls: 'superpower-inside-rag-empty-state',
-            text: t('settingsAuto148'),
-          });
-          return;
-        }
-        listEl.createDiv({
-          cls: 'superpower-inside-rag-update-summary',
-          text: this.formatRagUpdateSummary(documents),
-        });
-        this.renderRagUpdatePage(listEl, documents);
-      })
-      .catch((err) => {
-        const msg = err instanceof Error ? err.message : String(err);
-        listEl.setText(t('settingsAuto150', { v0: String(msg) }));
-      });
-  }
-  private renderRagUpdatePage(
-    container: HTMLElement,
-    documents: RagDocumentUpdate[],
-    start = 0,
-  ): void {
-    for (const document of documents.slice(start, start + 10))
-      this.renderRagUpdateDocument(container, document);
-    if (start + 10 < documents.length) {
-      const more = container.createEl('button', {
-        text: t('settingsShowMore', { count: documents.length - start - 10 }),
-        attr: { type: 'button' },
-      });
-      more.addEventListener('click', () => {
-        more.remove();
-        this.renderRagUpdatePage(container, documents, start + 10);
-      });
-    }
-  }
-  private formatRagUpdateSummary(documents: RagDocumentUpdate[]): string {
-    const missingCount = documents.filter((document) => document.status === 'missing').length;
-    const staleCount = documents.filter((document) => document.status === 'stale').length;
-    const unknownCount = documents.filter((document) => document.status === 'unknown').length;
-    return t('settingsAuto151', {
-      v0: String(documents.length),
-      v1: String(missingCount),
-      v2: String(staleCount),
-      v3: String(unknownCount),
-    });
-  }
-  private renderRagUpdateDocument(containerEl: HTMLElement, document: RagDocumentUpdate): void {
-    const row = containerEl.createDiv({ cls: 'superpower-inside-rag-update-row' });
-    row.createSpan({
-      cls: `superpower-inside-rag-update-badge ${document.status}`,
-      text: this.getRagStatusLabel(document.status),
-    });
-    const body = row.createDiv({ cls: 'superpower-inside-rag-update-body' });
-    const path = body.createEl('button', {
-      cls: 'superpower-inside-rag-update-path',
-      text: document.path,
-      attr: { type: 'button' },
-    });
-    path.addEventListener('click', () => {
-      void this.app.workspace.openLinkText(document.path, '', false);
-    });
-    body.createDiv({ cls: 'superpower-inside-rag-update-reason', text: document.reason });
-  }
-  private getRagStatusLabel(status: RagDocumentUpdate['status']): string {
-    if (status === 'missing') return t('settingsAuto152');
-    if (status === 'stale') return t('settingsAuto153');
-    return t('settingsAuto154');
-  }
-  private async getRagStatus(signal?: AbortSignal): Promise<RagStatusSummary | null> {
-    const runtime = this.plugin.getRagRuntimeState();
-    // 캐시된 eventDrivenRagStats가 있으면 우선 사용 (백그라운드 타이머가 자동 갱신)
-    if (runtime.ragStatus) {
-      return runtime.ragStatus;
-    }
-    if (!runtime.vectorStore) {
-      const initialized = await this.plugin.ensureRagRuntimeInitialized();
-      if (!initialized) {
-        return this.plugin.getRagRuntimeState().ragStatus;
-      }
-    }
-    const latestRuntime = this.plugin.getRagRuntimeState();
-    const vectorStore = latestRuntime.vectorStore;
-    if (vectorStore) {
-      return calculateRagStatus(
-        this.plugin.app.vault,
-        vectorStore,
-        this.plugin.settings.rag,
-        this.plugin.settings.chat,
-        signal,
-      );
-    }
-    return latestRuntime.ragStatus;
-  }
-  private getEmbeddingProviderConfig(
-    providerKey: EmbeddingProviderKey,
-  ): ProviderConfig | CustomOpenAIProviderConfig | null {
-    if (isCustomOpenAIEmbeddingProviderKey(providerKey)) {
-      const providerId = getCustomOpenAIEmbeddingProviderId(providerKey);
-      return (
-        this.plugin.settings.customOpenAIProviders.find((provider) => provider.id === providerId) ??
-        null
-      );
-    }
-    if (providerKey === 'other') {
-      return null;
-    }
-    if (providerKey === 'ternlight') {
-      return {
-        apiKey: '',
-        baseUrl: '',
-        models: buildEmbeddingModels().ternlight.map((model) => model.id),
-        enabled: true,
-      };
-    }
-    return this.plugin.settings[providerKey];
-  }
-  private getEmbeddingProviderModels(providerKey: EmbeddingProviderKey): string[] {
-    return this.getEmbeddingProviderConfig(providerKey)?.models ?? [];
-  }
-  private getEmbeddingProviderLabel(providerKey: EmbeddingProviderKey): string {
-    if (isCustomOpenAIEmbeddingProviderKey(providerKey)) {
-      const providerId = getCustomOpenAIEmbeddingProviderId(providerKey);
-      const provider = this.plugin.settings.customOpenAIProviders.find(
-        (item) => item.id === providerId,
-      );
-      return provider ? getCustomOpenAIProviderDisplayName(provider) : t('providerCustomDockTitle');
-    }
-    return providerKey === 'ternlight'
-      ? t('localEmbeddingProvider')
-      : EMBEDDING_PROVIDER_LABELS[providerKey];
-  }
-  private getRagSetupWarning(): string | null {
-    const rag = this.plugin.settings.rag;
-    const embeddingModelRef = rag.embeddingModelRef ?? '';
-    const resolved = resolveProviderModelRef(this.plugin.settings, embeddingModelRef, 'embedding');
-    if (!resolved) return t('ragIndexerSelectEmbeddingModel');
-    const label = getProviderProfileDisplayName(resolved.profile);
-    const profileState = resolveProviderProfileState(resolved.profile);
-    if (profileState.tone === 'disabled') {
-      return t('ragIndexerEnableProvider', { provider: label });
-    }
-    if (profileState.tone === 'needs-key') {
-      return t('settingsAuto156', { v0: label });
-    }
-    if (profileState.tone === 'needs-url') return t('providerSummaryNeedsBaseUrl');
-    if (profileState.tone === 'failed') return t('providerSummaryValidationFailed');
-    if (!resolveUsableProviderModelRef(this.plugin.settings, embeddingModelRef, 'embedding')) {
-      return t('ragIndexerSelectEmbeddingModel');
-    }
-    return null;
-  }
-  private diagnoseRAGInitFailure(): string {
-    const runtime = this.plugin.getRagRuntimeState();
-    if (runtime.lastInitError) {
-      return t('ragIndexerLastInitError', { message: runtime.lastInitError });
-    }
-    if (runtime.lastInitSkippedReason) {
-      return t('ragIndexerLastInitSkipped', { reason: runtime.lastInitSkippedReason });
-    }
-    const rag = this.plugin.settings.rag;
-    const providerKey = rag.embeddingProvider;
-    if (providerKey !== 'other') {
-      const config = this.getEmbeddingProviderConfig(providerKey);
-      const label = this.getEmbeddingProviderLabel(providerKey);
-      if (!config?.enabled) {
-        return t('settingsAuto158', { v0: String(label) });
-      }
-      const apiKeyVisibilityKey = isCustomOpenAIEmbeddingProviderKey(providerKey)
-        ? 'customOpenAI'
-        : providerKey;
-      if (shouldRequireProviderApiKey(apiKeyVisibilityKey, config.baseUrl) && !config.apiKey.trim()) {
-        return t('settingsAuto159', { v0: String(label) });
-      }
-      if (rag.embeddingModel === '' || !rag.embeddingModel.trim()) {
-        return t('settingsAuto160');
-      }
-    } else {
-      if (rag.embeddingModel === '' || !rag.embeddingModel.trim()) {
-        return t('settingsAuto161');
-      }
-    }
-    return t('settingsAuto162', {
-      v0: String(this.getEmbeddingProviderLabel(providerKey)),
-      v1: String(rag.embeddingModel),
-    });
-  }
-  private getRagRuntimeAccess(): {
-    vectorStore?: VectorStore;
-    embeddingProvider?: {
-      clearCache(): Promise<void>;
-    };
-    ragIndexingScheduler?: RAGIndexingScheduler;
-    hasIndexer: boolean;
-  } {
-    const runtime = this.plugin.getRagRuntimeState();
-    return {
-      vectorStore: runtime.vectorStore ?? undefined,
-      embeddingProvider: runtime.embeddingProvider ?? undefined,
-      ragIndexingScheduler: runtime.ragIndexingScheduler ?? undefined,
-      hasIndexer: runtime.hasIndexer,
-    };
-  }
-  private async ensureRagRuntimeAccess(): Promise<ReturnType<typeof this.getRagRuntimeAccess>> {
-    const current = this.getRagRuntimeAccess();
-    if (current.hasIndexer) {
-      return current;
-    }
-    await this.plugin.ensureRagRuntimeInitialized();
-    return this.getRagRuntimeAccess();
-  }
-  private buildControlsSection(containerEl: HTMLElement): void {
-    const controls = containerEl.createDiv({ cls: 'superpower-inside-rag-primary-actions' });
-    const runtime = this.getRagRuntimeAccess();
-    const hasIndexer = runtime.hasIndexer;
-    const isIndexing = this.plugin.isRagIndexing();
-    const primaryControls = controls.createDiv({ cls: 'superpower-inside-rag-controls-group' });
-    primaryControls.createEl('button', { text: t('settingsAuto127') }, (btn) => {
-      this.updatePendingButton = btn;
-      btn.disabled = true;
-      void this.getRagStatus().then((status) => {
-        this.updateRagControlStates(status);
-      });
-      btn.addEventListener('click', () => {
-        void runActionWithFeedback({
-          button: btn,
-          loadingText: t('indexingStarted'),
-          refreshBus: this.plugin.refreshBus,
-          refreshDomains: ['rag'],
-          action: async () => {
-            const latestRuntime = await this.ensureRagRuntimeAccess();
-            if (!latestRuntime.hasIndexer || !latestRuntime.ragIndexingScheduler) {
-              return {
-                status: 'error',
-                notice: t('settingsAuto164') + this.diagnoseRAGInitFailure(),
-              };
-            }
-            const status = await this.getRagStatus();
-            if (!status || status.updateRequiredDocuments.length === 0) {
-              this.updateRagStats();
-              return { status: 'noop', detail: t('ragNoPendingUpdatesNotice') };
-            }
-            new Notice(t('settingsAuto165', { v0: String(status.updateRequiredDocuments.length) }));
-            try {
-              const result = await latestRuntime.ragIndexingScheduler.indexPending();
-              this.updateRagStats();
-              return {
-                status: 'success',
-                detail: t('settingsAuto166', {
-                  v0: String(result.indexed),
-                  v1: String(result.skipped),
-                }),
-              };
-            } catch (err) {
-              if (isIndexingCancelledError(err)) {
-                this.updateRagStats();
-                return { status: 'partial', detail: t('settingsAuto167') };
-              }
-              const msg = err instanceof Error ? err.message : String(err);
-              return {
-                status: 'error',
-                detail: msg,
-                notice: t('settingsAuto168', { v0: String(msg) }),
-              };
-            }
-          },
-        });
-      });
-    });
-    const recoveryControls = this.createRagDisclosure(
-      controls,
-      'recovery',
-      t('ragRecoverySummary'),
-      t('ragRecoveryDescription'),
-    ).content;
-    recoveryControls.createEl('button', { text: t('settingsAuto169') }, (btn) => {
-      this.reindexAllButton = btn;
-      btn.disabled = isIndexing || !hasIndexer;
-      btn.addEventListener('click', () => {
-        void runActionWithFeedback({
-          button: btn,
-          loadingText: t('reindexingStarted'),
-          refreshBus: this.plugin.refreshBus,
-          refreshDomains: ['rag'],
-          action: async () => {
-            const latestRuntime = await this.ensureRagRuntimeAccess();
-            if (!latestRuntime.hasIndexer || !latestRuntime.ragIndexingScheduler) {
-              return {
-                status: 'error',
-                notice: t('settingsAuto164') + this.diagnoseRAGInitFailure(),
-              };
-            }
-            const status = await this.getRagStatus();
-            if (!status || status.totalDocuments === 0) {
-              this.updateRagStats();
-              return { status: 'noop', detail: t('ragNoDocumentsNotice') };
-            }
-            new Notice(t('settingsAuto170'));
-            try {
-              const result = await latestRuntime.ragIndexingScheduler.reindexAll();
-              this.updateRagStats();
-              return {
-                status: 'success',
-                detail: t('settingsAuto171', { v0: String(result.indexed) }),
-              };
-            } catch (err) {
-              if (isIndexingCancelledError(err)) {
-                this.updateRagStats();
-                return { status: 'partial', detail: t('settingsAuto167') };
-              }
-              const msg = err instanceof Error ? err.message : String(err);
-              return {
-                status: 'error',
-                detail: msg,
-                notice: t('settingsAuto172', { v0: String(msg) }),
-              };
-            }
-          },
-        });
-      });
-    });
-    primaryControls.createEl('button', { text: t('settingsAuto173') }, (btn) => {
-      this.cancelIndexingButton = btn;
-      btn.disabled = !isIndexing;
-      btn.addEventListener('click', () => {
-        void runActionWithFeedback({
-          button: btn,
-          refreshBus: this.plugin.refreshBus,
-          refreshDomains: ['rag'],
-          action: () => {
-            if (!this.plugin.isRagIndexing()) {
-              return { status: 'noop', detail: t('ragNoRunningIndexing') };
-            }
-            this.plugin.cancelRagIndexing();
-            this.updateRagStats();
-            return { status: 'success', detail: t('ragIndexCancelRequestedNotice') };
-          },
-        });
-      });
-    });
-    primaryControls.createEl('button', { text: t('settingsAuto174') }, (btn) => {
-      this.resumeIndexingButton = btn;
-      btn.disabled = true;
-      btn.addEventListener('click', () => {
-        void runActionWithFeedback({
-          button: btn,
-          refreshBus: this.plugin.refreshBus,
-          refreshDomains: ['rag'],
-          action: () => {
-            if (this.plugin.getRagPerformanceGuardState()?.mode !== 'paused') {
-              return { status: 'noop', detail: t('ragNotPerformancePaused') };
-            }
-            if (!this.plugin.resumeRagIndexing()) {
-              return { status: 'error', detail: t('ragNotPerformancePaused') };
-            }
-            this.updateRagStats();
-            return { status: 'success', detail: t('ragIndexResumeRequestedNotice') };
-          },
-        });
-      });
-    });
-    this.ragControlsHint = recoveryControls.createDiv({
-      cls: 'superpower-inside-rag-controls-hint',
-      text: t('settingsAuto175'),
-    });
-    const dangerControls = recoveryControls.createDiv({
-      cls: 'superpower-inside-rag-controls-group is-danger',
-    });
-    dangerControls.createEl('button', { text: t('settingsAuto176') }, (btn) => {
-      btn.disabled = isIndexing;
-      btn.addEventListener('click', () => {
-        void runActionWithFeedback({
-          button: btn,
-          refreshBus: this.plugin.refreshBus,
-          refreshDomains: ['rag'],
-          action: async () => {
-            if (!(await confirmWithModal(this.app, t('settingsAuto177')))) {
-              return { status: 'noop', detail: t('actionCancelledNotice') };
-            }
-            try {
-              const latestRuntime = this.getRagRuntimeAccess();
-              if (latestRuntime.vectorStore) {
-                await latestRuntime.vectorStore.clear();
-              }
-              if (latestRuntime.embeddingProvider) {
-                await latestRuntime.embeddingProvider.clearCache();
-              }
-            } catch (err) {
-              const msg = err instanceof Error ? err.message : String(err);
-              return {
-                status: 'error',
-                detail: msg,
-                notice: t('settingsAuto179', { v0: String(msg) }),
-              };
-            }
-            this.updateRagStats();
-            return { status: 'success', detail: t('settingsAuto178') };
-          },
-        });
-      });
-    });
-    void this.getRagStatus().then((status) => this.updateRagControlStates(status));
-  }
-  private updateRagControlStates(status: RagStatusSummary | null): void {
-    const runtime = this.plugin.getRagRuntimeState();
-    const state = getRagIndexingControlState({
-      hasIndexer: runtime.hasIndexer,
-      isIndexing: this.plugin.isRagIndexing(),
-      totalDocuments: status?.totalDocuments ?? null,
-      updateRequiredCount: status?.updateRequiredDocuments.length ?? null,
-      guardMode: this.plugin.getRagPerformanceGuardState()?.mode ?? null,
-      guardRemainingPauseMs: this.plugin.getRagPerformanceGuardState()?.remainingPauseMs ?? null,
-    });
-    this.applyButtonState(this.updatePendingButton, state.updatePending);
-    this.applyButtonState(this.reindexAllButton, state.reindexAll);
-    this.applyButtonState(this.cancelIndexingButton, state.cancel);
-    this.applyButtonState(this.resumeIndexingButton, state.resume);
-    if (this.updatePendingButton) {
-      this.updatePendingButton.hidden = state.updatePending.disabled;
-    }
-    if (this.cancelIndexingButton) {
-      this.cancelIndexingButton.hidden = state.cancel.disabled;
-    }
-    if (this.resumeIndexingButton) {
-      this.resumeIndexingButton.hidden = state.resume.disabled;
-    }
-    const firstReason = state.updatePending.reason ?? state.reindexAll.reason;
-    if (this.ragControlsHint) {
-      this.ragControlsHint.setText(firstReason ?? t('settingsAuto180'));
-    }
-  }
-  private applyButtonState(
-    button: HTMLButtonElement | null,
-    state: {
-      disabled: boolean;
-      reason: string | null;
-    },
-  ): void {
-    if (!button) return;
-    button.disabled = state.disabled;
-    button.title = state.reason ?? '';
-  }
+
   private buildExcludeListSetting(input: {
     containerEl: HTMLElement;
     name: string;
-    description: string;
+    description?: string;
     placeholder: string;
     values: string[];
     validate: (value: string, existingValues: readonly string[]) => ExcludeValidationResult;
@@ -4368,29 +2981,52 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       getSummaryLabel: (count: number) => string;
       refreshLabel: string;
     };
+    getMetadata?: (value: string) => ExcludePathMetadata | ExcludeExtensionMetadata;
+    renderPopoverContent?: (
+      root: HTMLElement,
+      metadata: ExcludePathMetadata | ExcludeExtensionMetadata,
+    ) => void;
   }): void {
-    const setting = new Setting(input.containerEl).setName(input.name).setDesc(input.description);
-    setting.settingEl.addClass('superpower-inside-settings-block');
-    const editor = setting.controlEl.createDiv({ cls: 'superpower-inside-exclude-editor' });
-    const inputRow = editor.createDiv({ cls: 'superpower-inside-exclude-input-row' });
-    const textInput = inputRow.createEl('input', {
-      cls: 'superpower-inside-exclude-input',
-      attr: { type: 'text', placeholder: input.placeholder, 'aria-label': input.name },
-    });
-    const addButton = inputRow.createEl('button', {
-      cls: 'superpower-inside-exclude-add-btn',
-      text: t('excludeListAdd'),
-      attr: { type: 'button' },
-    });
-    const feedbackEl = editor.createDiv({
-      cls: 'superpower-inside-exclude-feedback',
-      attr: { role: 'status', 'aria-live': 'polite' },
-    });
-    const countMetaEl = input.countMeta
-      ? editor.createDiv({ cls: 'superpower-inside-exclude-count-meta' })
-      : null;
-    const listEl = editor.createDiv({ cls: 'superpower-inside-exclude-list' });
     let itemCounts = input.countMeta?.getCounts() ?? {};
+    const totalExcludedCount = (): number =>
+      input.countMeta
+        ? input.values.reduce(
+            (sum, value) => sum + (itemCounts[value.trim().toLowerCase()] ?? 0),
+            0,
+          )
+        : 0;
+    const descriptionFor = (): string | undefined =>
+      input.countMeta ? input.countMeta.getSummaryLabel(totalExcludedCount()) : input.description;
+    const row = createRow(input.containerEl, {
+      label: input.name,
+      description: descriptionFor(),
+    });
+    const fieldId = `superpower-inside-exclude-field-${++this.excludeFieldSequence}`;
+    if (row.labelEl) row.labelEl.id = `${fieldId}-label`;
+    const textInput = row.control.createEl('input', {
+      cls: 'superpower-inside-exclude-input',
+      attr: {
+        type: 'text',
+        placeholder: input.placeholder,
+        'aria-label': input.name,
+        ...(row.labelEl ? { 'aria-labelledby': `${fieldId}-label` } : {}),
+        'aria-describedby': `${fieldId}-feedback`,
+      },
+    });
+    const addButton = createButton(row.control, {
+      label: t('excludeListAdd'),
+      variant: 'secondary',
+      className: 'superpower-inside-exclude-add',
+    });
+    const feedbackEl = input.containerEl.createDiv({
+      cls: 'superpower-inside-exclude-feedback',
+      attr: { id: `${fieldId}-feedback`, role: 'status', 'aria-live': 'polite' },
+    });
+    const listEl = input.containerEl.createDiv({ cls: 'superpower-inside-exclude-list' });
+    const updateCountSummary = (): void => {
+      if (!input.countMeta || !row.descriptionEl) return;
+      row.descriptionEl.setText(input.countMeta.getSummaryLabel(totalExcludedCount()));
+    };
     const getExistingWithoutIndex = (index: number): string[] =>
       input.values.filter((_, itemIndex) => itemIndex !== index);
     const renderIssues = (
@@ -4407,22 +3043,45 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     };
     const renderInputValidation = (): ExcludeValidationResult => {
       const result = input.validate(textInput.value, input.values);
-      renderIssues(feedbackEl, textInput.value.length > 0 ? result.issues : []);
+      const issues = textInput.value.length > 0 ? result.issues : [];
+      renderIssues(feedbackEl, issues);
       addButton.disabled = !result.valid || result.normalized.length === 0;
+      textInput.setAttribute(
+        'aria-invalid',
+        String(issues.some((issue) => issue.level === 'error')),
+      );
       return result;
     };
+    let rowPopover: ExcludePathPopoverController<
+      ExcludePathMetadata | ExcludeExtensionMetadata
+    > | null = null;
+    const destroyRowPopover = (): void => {
+      if (!rowPopover) return;
+      const controller = rowPopover;
+      rowPopover = null;
+      controller.destroy();
+      this.metadataPopoverControllers = this.metadataPopoverControllers.filter(
+        (item) => item !== controller,
+      );
+    };
     const renderList = (): void => {
-      listEl.empty();
-      if (countMetaEl && input.countMeta) {
-        countMetaEl.empty();
-        const totalCount = input.values.reduce(
-          (sum, value) => sum + (itemCounts[value.trim().toLowerCase()] ?? 0),
-          0,
+      const active = listEl.ownerDocument.activeElement;
+      let restoreValue: string | null = null;
+      let restoreRemove = false;
+      if (active && listEl.contains(active)) {
+        const activeItem = active.closest<HTMLElement>('.superpower-inside-exclude-item');
+        const activeValue = activeItem?.querySelector<HTMLElement>(
+          '.superpower-inside-exclude-value',
         );
-        countMetaEl.createDiv({
-          cls: 'superpower-inside-exclude-count-summary',
-          text: input.countMeta.getSummaryLabel(totalCount),
-        });
+        if (activeValue?.textContent) {
+          restoreValue = activeValue.textContent;
+          restoreRemove = active !== activeValue;
+        }
+      }
+      destroyRowPopover();
+      listEl.empty();
+      updateCountSummary();
+      if (input.countMeta) {
         const countMeta = input.countMeta;
         this.excludeCountRenderer = () => {
           itemCounts = countMeta.getCounts();
@@ -4431,42 +3090,90 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       }
       if (input.values.length === 0) {
         listEl.createDiv({
-          cls: 'superpower-inside-exclude-empty',
+          cls: 'superpower-inside-settings-empty',
           text: t('excludeListEmpty'),
         });
-        return;
-      }
-      input.values.forEach((value, index) => {
-        const item = listEl.createDiv({ cls: 'superpower-inside-exclude-item' });
-        const content = item.createDiv({ cls: 'superpower-inside-exclude-item-content' });
-        const valueRow = content.createDiv({ cls: 'superpower-inside-exclude-value-row' });
-        valueRow.createDiv({ cls: 'superpower-inside-exclude-value', text: value });
-        if (input.countMeta) {
+      } else {
+        if (input.getMetadata) {
+          rowPopover = new ExcludePathPopoverController<
+            ExcludePathMetadata | ExcludeExtensionMetadata
+          >({
+            doc: listEl.ownerDocument,
+            container: listEl.ownerDocument.body,
+            boundsEl: input.containerEl,
+            getMetadata: input.getMetadata,
+            ...(input.renderPopoverContent ? { renderContent: input.renderPopoverContent } : {}),
+          });
+          this.metadataPopoverControllers.push(rowPopover);
+        }
+        input.values.forEach((value, index) => {
           const count = itemCounts[value.trim().toLowerCase()] ?? 0;
-          valueRow.createDiv({
-            cls: 'superpower-inside-exclude-count-badge',
-            text: input.countMeta.getItemLabel(count),
+          const itemRow = createListRow(listEl, {
+            title: value,
+            ...(input.countMeta ? { trailing: input.countMeta.getItemLabel(count) } : {}),
           });
-        }
-        const itemIssues = input.validate(value, getExistingWithoutIndex(index)).issues;
-        if (itemIssues.length > 0) {
-          const itemFeedback = content.createDiv({
-            cls: 'superpower-inside-exclude-item-feedback',
+          itemRow.root.addClass('superpower-inside-exclude-item');
+          itemRow.titleEl.addClass('superpower-inside-exclude-value');
+          const itemIssues = input.validate(value, getExistingWithoutIndex(index)).issues;
+          if (itemIssues.length > 0) {
+            const copy = itemRow.titleEl.parentElement;
+            if (copy) {
+              for (const issue of itemIssues) {
+                copy.createSpan({
+                  cls:
+                    issue.level === 'error'
+                      ? 'superpower-inside-list-row-detail is-danger'
+                      : 'superpower-inside-list-row-detail',
+                  text: this.getExcludeIssueText(issue),
+                });
+              }
+            }
+          }
+          const removeButton = createIconButton(itemRow.root, {
+            icon: 'trash-2',
+            ariaLabel: t('settingsRemoveNamed', { name: value }),
+            title: t('settingsRemoveNamed', { name: value }),
+            variant: 'ghost',
+            className: 'superpower-inside-exclude-remove',
+            onClick: () => {
+              const removedIndex = index;
+              input.values.splice(index, 1);
+              input.onChange([...input.values]);
+              renderInputValidation();
+              renderList();
+              const remaining = [
+                ...listEl.querySelectorAll<HTMLElement>('.superpower-inside-exclude-item'),
+              ];
+              const nextItem = remaining[Math.min(removedIndex, remaining.length - 1)];
+              const nextControl =
+                nextItem?.querySelector<HTMLElement>('.superpower-inside-exclude-remove') ??
+                nextItem?.querySelector<HTMLElement>('.superpower-inside-exclude-value');
+              if (nextControl) nextControl.focus({ preventScroll: true });
+              else textInput.focus({ preventScroll: true });
+            },
           });
-          renderIssues(itemFeedback, itemIssues);
-        }
-        const removeButton = item.createEl('button', {
-          cls: 'superpower-inside-exclude-remove-btn',
-          text: t('excludeListRemove'),
-          attr: { type: 'button', 'aria-label': t('settingsRemoveNamed', { name: value }) },
+          rowPopover?.attachRow({
+            rowEl: itemRow.root,
+            valueEl: itemRow.titleEl,
+            removeButtonEl: removeButton,
+            value: value,
+          });
         });
-        removeButton.addEventListener('click', () => {
-          input.values.splice(index, 1);
-          input.onChange([...input.values]);
-          renderInputValidation();
-          renderList();
-        });
-      });
+      }
+      if (restoreValue) {
+        const matches = [
+          ...listEl.querySelectorAll<HTMLElement>('.superpower-inside-exclude-item'),
+        ];
+        const match = matches.find(
+          (item) =>
+            item.querySelector<HTMLElement>('.superpower-inside-exclude-value')?.textContent ===
+            restoreValue,
+        );
+        const target = restoreRemove
+          ? match?.querySelector<HTMLElement>('.superpower-inside-exclude-remove')
+          : match?.querySelector<HTMLElement>('.superpower-inside-exclude-value');
+        target?.focus({ preventScroll: true });
+      }
     };
     const addValue = (): void => {
       const result = renderInputValidation();
@@ -4512,13 +3219,31 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         return t('excludeExtProtectedDocument');
     }
   }
+  private getEffectiveExcludePathsForVault(): readonly string[] {
+    return getEffectiveExcludePaths(
+      this.plugin.settings.rag,
+      this.plugin.settings.chat,
+      this.app.vault.configDir,
+    );
+  }
+
+  private getExcludeExtensionMetadataForRow(value: string): ExcludeExtensionMetadata {
+    const query = value === '(none)' ? '' : value;
+    const metadata = getExcludeExtensionMetadata(
+      this.app.vault,
+      query,
+      this.getEffectiveExcludePathsForVault(),
+    );
+    return value === '(none)'
+      ? { ...metadata, entry: value, displayExtension: t('noExtensionLabel') }
+      : metadata;
+  }
+
   private buildExcludeOptionsSection(containerEl: HTMLElement): void {
-    const section = this.createRagGroup(containerEl, t('settingsAuto181'));
     const rag = this.plugin.settings.rag;
     this.buildExcludeListSetting({
-      containerEl: section,
+      containerEl,
       name: t('excludePaths'),
-      description: t('excludePathsDesc'),
       placeholder: t('excludePathPlaceholder'),
       values: this.plugin.settings.rag.excludePaths,
       validate: (value, existingValues) =>
@@ -4529,22 +3254,28 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         ),
       onChange: (values) => {
         this.plugin.settings.rag.excludePaths = values;
-        this.debouncedRagSave();
+        this.debouncedSearchSave();
       },
+      getMetadata: (value) => getExcludePathMetadata(this.app.vault, value),
     });
-    new Setting(section)
-      .setName(t('excludeChatFolder'))
-      .setDesc(getChatFolderExcludeDescription(this.plugin.settings.chat.saveFolder))
-      .addToggle((toggle) =>
-        toggle.setValue(this.plugin.settings.rag.excludeChatFolder).onChange((value) => {
-          this.plugin.settings.rag.excludeChatFolder = value;
-          this.debouncedRagSave();
-        }),
+    const chatFolderRow = createRow(containerEl, {
+      label: t('excludeChatFolder'),
+      description: getChatFolderExcludeDescription(this.plugin.settings.chat.saveFolder),
+    });
+    const chatFolderToggle = new ToggleComponent(chatFolderRow.control);
+    chatFolderToggle.toggleEl.setAttribute('aria-label', t('excludeChatFolder'));
+    chatFolderToggle.setValue(this.plugin.settings.rag.excludeChatFolder).onChange((value) => {
+      this.plugin.settings.rag.excludeChatFolder = value;
+      this.debouncedSearchSave();
+    });
+    this.chatFolderExcludeDescriptionRenderer = () => {
+      chatFolderRow.descriptionEl?.setText(
+        getChatFolderExcludeDescription(this.plugin.settings.chat.saveFolder),
       );
+    };
     this.buildExcludeListSetting({
-      containerEl: section,
+      containerEl,
       name: t('excludeExts'),
-      description: t('excludeExtsDesc'),
       placeholder: t('excludeExtPlaceholder'),
       get values() {
         return rag.excludeExts;
@@ -4552,67 +3283,99 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       validate: validateExcludeExtensionInput,
       onChange: (values) => {
         this.plugin.settings.rag.excludeExts = values;
-        this.debouncedRagSave();
+        this.debouncedSearchSave();
       },
       countMeta: {
         getCounts: () =>
           countFilesByExtensions(
             this.app.vault,
             this.plugin.settings.rag.excludeExts,
-            getEffectiveExcludePaths(
-              this.plugin.settings.rag,
-              this.plugin.settings.chat,
-              this.app.vault.configDir,
-            ),
+            this.getEffectiveExcludePathsForVault(),
           ),
         getItemLabel: (count) => t('excludeExtFileCount', { count }),
         getSummaryLabel: (count) => t('excludeExtTotalFileCount', { count }),
         refreshLabel: t('refresh'),
       },
+      getMetadata: (value) => this.getExcludeExtensionMetadataForRow(value),
+      renderPopoverContent: (root, metadata) => {
+        if ('extension' in metadata) {
+          renderExcludeExtensionPopoverContent(root, metadata);
+        }
+      },
     });
-    this.buildFrontmatterExclusions(section);
+    this.buildFrontmatterExclusions(containerEl);
   }
   private buildFrontmatterExclusions(containerEl: HTMLElement): void {
-    new Setting(containerEl)
-      .setName(t('frontmatterExclusions'))
-      .setDesc(t('frontmatterExclusionsDesc'));
+    const group = this.createSearchGroup(containerEl, t('frontmatterExclusions'));
     const commandId = `${this.plugin.manifest?.id ?? 'superpower-inside'}:${TOGGLE_DOCUMENT_EXCLUSION_COMMAND_ID}`;
     const hotkey = getDocumentExclusionHotkeyLabel(this.app, commandId);
-    const hotkeySetting = new Setting(containerEl)
-      .setName(t('cmdToggleDocumentExclusion'))
-      .setDesc(t('documentExclusionHotkeyDesc'));
-    hotkeySetting.controlEl.createSpan({
-      cls: 'superpower-inside-document-exclusion-hotkey',
-      text:
+    const hotkeyRow = createRow(group.body, {
+      label: t('cmdToggleDocumentExclusion'),
+      value:
         hotkey === ''
           ? t('documentExclusionHotkeyUnset')
           : (hotkey ?? t('documentExclusionHotkeyUnavailable')),
     });
-    hotkeySetting.addButton((button) => {
-      button.setButtonText(t('documentExclusionHotkeyConfigure')).setDisabled(hotkey === null);
-      button.onClick(() => {
+    createButton(hotkeyRow.control, {
+      label: t('documentExclusionHotkeyConfigure'),
+      variant: 'secondary',
+      disabled: hotkey === null,
+      onClick: () => {
         if (!openDocumentExclusionHotkeys(this.app, commandId))
           new Notice(t('documentExclusionHotkeyUnavailable'));
-      });
+      },
     });
-    const list = containerEl.createDiv({
+    const list = group.body.createDiv({
       cls: 'superpower-inside-frontmatter-exclusions',
       attr: { role: 'status', 'aria-live': 'polite' },
     });
     let revision = 0;
+    let popover: ExcludePathPopoverController<ExcludeFilePathMetadata> | null = null;
+    const destroyPopover = (): void => {
+      if (!popover) return;
+      const controller = popover;
+      popover = null;
+      controller.destroy();
+      this.metadataPopoverControllers = this.metadataPopoverControllers.filter(
+        (item) => item !== controller,
+      );
+    };
+    const setListMessage = (text: string): void => {
+      list.empty();
+      list.createDiv({ cls: 'superpower-inside-settings-empty', text });
+    };
     const refresh = async (): Promise<void> => {
       const currentRevision = ++revision;
-      list.setText(t('frontmatterExclusionsLoading'));
+      destroyPopover();
+      setListMessage(t('frontmatterExclusionsLoading'));
       try {
         const files = await getFrontmatterExcludedFiles(this.app.vault);
         if (currentRevision !== revision || this.frontmatterExclusionRenderer !== render) return;
+        destroyPopover();
         list.empty();
-        if (files.length === 0) list.setText(t('frontmatterExclusionsEmpty'));
-        for (const file of files)
-          list.createDiv({ cls: 'superpower-inside-frontmatter-exclusion-path', text: file.path });
+        if (files.length === 0) {
+          setListMessage(t('frontmatterExclusionsEmpty'));
+          return;
+        }
+        popover = new ExcludePathPopoverController<ExcludeFilePathMetadata>({
+          doc: list.ownerDocument,
+          container: list.ownerDocument.body,
+          boundsEl: containerEl,
+          getMetadata: (value) => getExcludeFilePathMetadata(this.app.vault, value),
+          renderContent: renderExcludeFilePathPopoverContent,
+        });
+        this.metadataPopoverControllers.push(popover);
+        for (const file of files) {
+          const row = createListRow(list, { title: file.path });
+          row.root.addClass('superpower-inside-frontmatter-exclusion-path');
+          row.titleEl.addClass('superpower-inside-exclude-value');
+          popover.attachRow({ rowEl: row.root, valueEl: row.titleEl, value: file.path });
+        }
       } catch {
-        if (currentRevision === revision && this.frontmatterExclusionRenderer === render)
-          list.setText(t('frontmatterExclusionsError'));
+        if (currentRevision === revision && this.frontmatterExclusionRenderer === render) {
+          destroyPopover();
+          setListMessage(t('frontmatterExclusionsError'));
+        }
       }
     };
     const render = (): void => {
@@ -4628,167 +3391,6 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       this.refreshBusUnsubscribers.push(() => this.app.vault.offref(ref));
     }
     render();
-  }
-  private buildIndexingOptionsSection(containerEl: HTMLElement): void {
-    const section = this.createRagGroup(containerEl, t('settingsAuto182'));
-    // 자동 업데이트 토글
-    let autoUpdateInput: HTMLInputElement | null = null;
-    new Setting(section)
-      .setName(t('settingsAuto120'))
-      .setDesc(t('settingsAuto183'))
-      .addToggle((toggle) =>
-        toggle.setValue(this.plugin.settings.rag.autoUpdateEnabled).onChange((value) => {
-          this.plugin.settings.rag.autoUpdateEnabled = value;
-          if (autoUpdateInput) this.setDependentInputState(autoUpdateInput, value);
-          this.debouncedSave();
-          this.plugin.setupAutoUpdate();
-        }),
-      );
-    // 자동 업데이트 간격 (분)
-    new Setting(section)
-      .setName(t('autoUpdateInterval'))
-      .setDesc(t('autoUpdateIntervalDesc'))
-      .addText((text) => {
-        text
-          .setValue(String(this.plugin.settings.rag.autoUpdateIntervalMin))
-          .setPlaceholder('5')
-          .onChange((value) => {
-            const num = parseSettingsNumberRust(value, 1, 99);
-            this.showNumericInputValidation(text.inputEl, num);
-            if (num === null) return;
-            this.plugin.settings.rag.autoUpdateIntervalMin = num;
-            this.debouncedSave();
-            this.plugin.setupAutoUpdate();
-          });
-        text.inputEl.type = 'number';
-        text.inputEl.min = '1';
-        text.inputEl.max = '99';
-        text.inputEl.step = '1';
-        text.inputEl.setAttribute('aria-label', t('autoUpdateInterval'));
-        this.setDependentInputState(text.inputEl, this.plugin.settings.rag.autoUpdateEnabled);
-        autoUpdateInput = text.inputEl;
-      });
-    const embeddingSelection = resolveProviderModelRef(
-      this.plugin.settings,
-      this.pendingEmbeddingModel ?? this.plugin.settings.rag.embeddingModelRef ?? '',
-      'embedding',
-    );
-    if (embeddingSelection) {
-      const performanceSettings = resolveRagPerformanceSettings(
-        embeddingSelection.profile.strategy,
-        embeddingSelection.modelId,
-      );
-      section.createDiv({
-        cls: 'superpower-inside-rag-performance-summary',
-        text: performanceSettings.enabled
-          ? t('settingsAuto188', { v0: String(performanceSettings.maxEmbeddingBatchSize) })
-          : t('ragTernlightPerformanceSummary'),
-      });
-    }
-    // 청크 크기
-    const chunkSizeSetting = new Setting(section)
-      .setName(t('chunkSize'))
-      .setDesc(t('chunkSizeDesc'))
-      .addText((text) => {
-        text
-          .setValue(String(this.plugin.settings.rag.chunkSize))
-          .setPlaceholder('100')
-          .onChange((value) => {
-            const num = parseSettingsNumberRust(value, 100, 5000);
-            this.showNumericInputValidation(text.inputEl, num);
-            if (num === null) return;
-            this.plugin.settings.rag.chunkSize = num;
-            this.debouncedRagSave();
-          });
-        text.inputEl.type = 'number';
-        text.inputEl.min = '100';
-        text.inputEl.max = '5000';
-      });
-    // Ollama 임베딩 모델 컨텍스트 길이 경고
-    if (embeddingSelection?.profile.strategy === 'ollama') {
-      const warnEl = chunkSizeSetting.descEl.createEl('div', {
-        cls: 'superpower-inside-settings-warning',
-      });
-      warnEl.setText(t('ragChunkSizeOllamaWarning'));
-    }
-  }
-  private buildSearchQualitySection(containerEl: HTMLElement): void {
-    const section = this.createRagGroup(containerEl, t('settingsAuto198'));
-    let bm25Input: HTMLInputElement | null = null;
-    section.createDiv({
-      cls: 'superpower-inside-rag-guidance',
-      text: t('bm25Guidance'),
-    });
-    new Setting(section)
-      .setName(t('minScore'))
-      .setDesc(
-        `${t('minScoreDesc')} ${t('searchQualityDefault', { value: String(DEFAULT_SEARCH_QUALITY.minScore) })}`,
-      )
-      .addText((text) => {
-        text
-          .setValue(String(this.plugin.settings.rag.minScore))
-          .setPlaceholder(String(DEFAULT_SEARCH_QUALITY.minScore))
-          .onChange((value) => {
-            const num = parseSettingsNumberRust(value, 0, 1, false);
-            this.showNumericInputValidation(text.inputEl, num);
-            if (num === null) return;
-            this.plugin.settings.rag.minScore = num;
-            this.debouncedRagSave();
-          });
-        text.inputEl.type = 'number';
-        text.inputEl.min = '0';
-        text.inputEl.max = '1';
-        text.inputEl.step = '0.05';
-      });
-    new Setting(section)
-      .setName(t('enableBM25'))
-      .setDesc(
-        `${t('enableBM25Desc')} ${t('searchQualityDefault', { value: t('chatEnabledStatus') })}`,
-      )
-      .addToggle((toggle) =>
-        toggle.setValue(this.plugin.settings.rag.enableBM25).onChange((value) => {
-          this.plugin.settings.rag.enableBM25 = value;
-          if (bm25Input) this.setDependentInputState(bm25Input, value);
-          this.debouncedRagSave();
-        }),
-      );
-    new Setting(section)
-      .setName(t('bm25Weight'))
-      .setDesc(
-        `${t('bm25WeightDesc')} ${t('searchQualityDefault', { value: String(DEFAULT_SEARCH_QUALITY.bm25Weight) })}`,
-      )
-      .addText((text) => {
-        text
-          .setValue(String(this.plugin.settings.rag.bm25Weight))
-          .setPlaceholder(String(DEFAULT_SEARCH_QUALITY.bm25Weight))
-          .onChange((value) => {
-            const num = parseSettingsNumberRust(value, 0, 1, false);
-            this.showNumericInputValidation(text.inputEl, num);
-            if (num === null) return;
-            this.plugin.settings.rag.bm25Weight = num;
-            this.debouncedRagSave();
-          });
-        text.inputEl.type = 'number';
-        text.inputEl.min = '0';
-        text.inputEl.max = '1';
-        text.inputEl.step = '0.05';
-        this.setDependentInputState(text.inputEl, this.plugin.settings.rag.enableBM25);
-        text.inputEl.setAttribute('aria-label', t('bm25Weight'));
-        bm25Input = text.inputEl;
-      });
-    new Setting(section)
-      .setName(t('resetToDefault'))
-      .setDesc(t('searchQualityResetDesc'))
-      .addButton((button) =>
-        button.setButtonText(t('resetToDefault')).onClick(() => {
-          Object.assign(this.plugin.settings.rag, DEFAULT_SEARCH_QUALITY);
-          this.debouncedRagSave();
-          this.preserveSettingsFocus(containerEl, () => {
-            section.remove();
-            this.buildSearchQualitySection(containerEl);
-          });
-        }),
-      );
   }
   private buildChatTab(containerEl: HTMLElement): void {
     containerEl.empty();
@@ -4807,14 +3409,22 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     this.buildAdvancedTab(advanced.content);
   }
   private buildChatStatusSection(containerEl: HTMLElement): void {
-    const { body } = this.createSettingsSection(containerEl, t('chatStatusTitle'), {
-      description: t('chatStatusDesc'),
-      className: 'superpower-inside-settings-status-section',
-    });
-    this.chatStatusBody = body;
-    this.renderChatStatus(body);
+    this.chatStatusBody = containerEl.createDiv({ cls: 'superpower-inside-chat-status-section' });
+    this.chatStatusSignature = null;
+    this.renderChatStatus(this.chatStatusBody);
   }
   private renderChatStatus(body: HTMLElement): void {
+    const modelPlan = resolveChatModelPlan(this.plugin.settings);
+    const signature = JSON.stringify({
+      effectiveModel: modelPlan.selectedModel,
+      options: modelPlan.options.map((option) => [option.value, option.label]),
+      configuredModel: this.plugin.settings.chat.defaultModel.trim(),
+    });
+    if (this.chatStatusSignature === signature) return;
+    this.chatStatusSignature = signature;
+    this.preserveSettingsFocus(body, () => this.populateChatStatus(body));
+  }
+  private populateChatStatus(body: HTMLElement): void {
     body.empty();
     const modelPlan = resolveChatModelPlan(this.plugin.settings);
     const configuredModel = this.plugin.settings.chat.defaultModel.trim();
@@ -4822,294 +3432,275 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       (option) => option.value === modelPlan.selectedModel,
     );
     const configuredOption = modelPlan.options.find((option) => option.value === configuredModel);
-    this.createSettingsStatusRow(body, {
-      label: t('defaultModel'),
-      value:
-        effectiveOption?.label ??
-        (modelPlan.options.length > 0 ? t('chatReadinessSelectModelAction') : t('noModelsEnabled')),
-      statusLabel: configuredOption ? t('providerStatusReady') : t('chatReadinessModelMissing'),
-      detail: configuredOption
-        ? t('chatStatusModelReadyDetail')
-        : t('chatReadinessModelMissingDetail'),
-      tone: configuredOption ? 'success' : 'warning',
+    const ready = Boolean(configuredOption);
+    const fallback = !ready && Boolean(effectiveOption);
+    const band = this.createSettingsStatusBand(body, {
+      tone: ready ? 'success' : 'warning',
+      headline: ready
+        ? (effectiveOption?.label ?? t('providerStatusReady'))
+        : t('chatReadinessModelMissing'),
+      meta: ready ? t('overviewReady') : '',
+      detail: ready ? '' : t('chatReadinessModelMissingDetail'),
+      action: ready
+        ? undefined
+        : {
+            label: t('overviewOpenProviders'),
+            icon: 'plug',
+            primary: true,
+            onClick: () => this.switchTab('providers'),
+          },
+      className: ready ? 'is-compact' : undefined,
     });
-    const activePrompt = getActivePromptEntry(this.plugin.settings);
-    this.createSettingsStatusRow(body, {
-      label: t('systemPrompt'),
-      value: activePrompt.title,
-      statusLabel: t('chatActiveStatus'),
-      detail: t('chatStatusPromptDetail'),
-      tone: 'success',
-    });
-    const autoSaveEnabled = this.plugin.settings.chat.autoSaveEnabled;
-    this.createSettingsStatusRow(body, {
-      label: t('chatAutoSave'),
-      value: this.plugin.settings.chat.saveFolder,
-      statusLabel: autoSaveEnabled ? t('chatEnabledStatus') : t('chatDisabledStatus'),
-      detail: autoSaveEnabled ? t('chatStatusAutosaveOnDetail') : t('chatStatusAutosaveOffDetail'),
-      tone: autoSaveEnabled ? 'success' : 'neutral',
-    });
-    this.createSettingsStatusRow(body, {
-      label: t('mcpToolExecutionPolicy'),
-      value: this.getChatToolPolicyLabel(),
-      statusLabel: t('chatSelectedStatus'),
-      detail: t('chatStatusToolsDetail'),
-      tone:
-        this.plugin.settings.chat.mcpToolExecutionPolicy === 'always-auto' ? 'warning' : 'neutral',
+    if (!fallback) return;
+    const details = this.createSettingsDisclosure(
+      band.extra,
+      'chat-status-details',
+      t('settingsStatusDetails'),
+    );
+    details.content.createDiv({
+      cls: 'superpower-inside-row-description superpower-inside-chat-status-fallback',
+      text: t('chatStatusModelFallbackDetail'),
     });
   }
   private buildChatPromptSection(containerEl: HTMLElement): void {
     const { body } = this.createSettingsSection(containerEl, t('chatPromptSectionTitle'), {
-      description: t('chatPromptSectionDesc'),
+      icon: 'message-square',
     });
-    new Setting(body)
-      .setName(t('defaultModel'))
-      .setDesc(t('defaultModelDesc'))
-      .addDropdown((dropdown) => {
-        this.chatModelDropdownEl = dropdown.selectEl;
-        this.repopulateDefaultModelDropdown();
-        dropdown.onChange((value) => {
-          this.plugin.settings.chat.defaultModel = value;
-          this.debouncedSave();
-          this.repopulateDefaultModelDropdown();
+    const modelRow = createRow(body, { label: t('defaultModel') });
+    const modelDropdown = new DropdownComponent(modelRow.control);
+    this.chatModelDropdownEl = modelDropdown.selectEl;
+    this.chatModelDropdownEl.setAttribute('aria-label', t('defaultModel'));
+    this.repopulateDefaultModelDropdown();
+    modelDropdown.onChange((value) => {
+      this.plugin.settings.chat.defaultModel = value;
+      this.debouncedSave();
+      this.repopulateDefaultModelDropdown();
+    });
+
+    const libraryRow = createRow(body, { label: t('promptLibraryTitle') });
+    createButton(libraryRow.control, {
+      label: t('openLabel'),
+      variant: 'secondary',
+      className: 'superpower-inside-prompt-library-open',
+      ariaLabel: t('promptLibraryOpen'),
+      onClick: () => {
+        openPromptLibraryModal({
+          containerEl: body,
+          plugin: this.plugin,
+          currentSessionPrompt: null,
+          selectedModel: this.plugin.settings.chat.defaultModel,
+          onClose: () => {
+            this.refreshChatTab();
+            this.tabPanels
+              .get('chat')
+              ?.querySelector<HTMLElement>('.superpower-inside-prompt-library-open')
+              ?.focus();
+          },
         });
-      });
-    new Setting(body)
-      .setName(t('promptLibraryOpen'))
-      .setDesc(t('chatPromptLibraryDesc'))
-      .addButton((button) => {
-        button.setButtonText(t('promptLibraryOpen')).setCta();
-        button.buttonEl.addClass('superpower-inside-prompt-library-open');
-        button.onClick(() => {
-          openPromptLibraryModal({
-            containerEl: body,
-            plugin: this.plugin,
-            currentSessionPrompt: null,
-            selectedModel: this.plugin.settings.chat.defaultModel,
-            onClose: () => {
-              this.refreshChatTab();
-              this.tabPanels
-                .get('chat')
-                ?.querySelector<HTMLElement>('.superpower-inside-prompt-library-open')
-                ?.focus();
-            },
-          });
-        });
-      });
-    new Setting(body)
-      .setClass('superpower-inside-settings-block')
-      .setName(t('systemPrompt'))
-      .setDesc(t('systemPromptDesc'))
-      .addTextArea((text) => {
-        const activePrompt = getActivePromptEntry(this.plugin.settings);
-        text.inputEl.rows = 10;
-        text.inputEl.setAttribute('aria-label', t('systemPrompt'));
-        text.setValue(activePrompt.content);
-        text.setPlaceholder(t('systemPromptPlaceholder'));
-        text.onChange((value) => {
-          updateActivePromptContent(this.plugin.settings, value);
-          this.debouncedSave();
-        });
-      });
-    const shortcuts = this.createSettingsDisclosure(
+      },
+    });
+
+    const activePrompt = getActivePromptEntry(this.plugin.settings);
+    const systemPrompt = this.createSettingsDisclosure(
       body,
-      'chat-prompt-shortcuts',
-      t('chatPromptShortcutsTitle'),
-      t('chatPromptShortcutsDesc'),
+      'chat-system-prompt',
+      t('systemPrompt'),
+      undefined,
+      { summary: activePrompt.title },
     );
-    const presetList = shortcuts.content.createDiv({ cls: 'superpower-inside-chat-preset-list' });
-    for (const [presetIndex, preset] of getChatPromptPresets().entries()) {
-      const preview = this.createSettingsDisclosure(
-        presetList,
-        'preset-' + presetIndex,
-        preset.label,
-        preset.description,
-        { className: 'superpower-inside-chat-preset-row' },
-      );
-      preview.button.setAttribute('aria-label', t('settingsPresetPreview') + ': ' + preset.label);
-      preview.button.setAttribute('title', t('settingsPresetPreview'));
-      const button = presetList.createEl('button', {
-        text: t('chatApplyPreset'),
-        attr: { type: 'button', 'aria-label': t('chatApplyPreset') + ': ' + preset.label },
-      });
-      preview.content.before(button);
-      preview.content.createEl('pre', {
-        cls: 'superpower-inside-settings-prompt-preview',
-        text: preset.prompt,
-      });
-      button.addEventListener('click', () => this.applyChatPromptPreset(preset));
-    }
-    const reset = this.createSettingsDisclosure(
-      shortcuts.content,
-      'chat-prompt-reset',
-      t('resetToDefault'),
-      t('chatPromptResetDesc'),
-    );
-    new Setting(reset.content).setName(t('systemPrompt')).addButton((button) =>
-      button.setButtonText(t('resetToDefault')).onClick(async () => {
-        if (!(await confirmWithModal(this.app, t('settingsResetPromptConfirm')))) return;
-        resetActivePromptToDefault(this.plugin.settings);
-        this.debouncedSave();
-        this.refreshChatTab();
-        new Notice(t('settingsAuto220'));
-      }),
-    );
-  }
-  private applyChatPromptPreset(preset: {
-    label: string;
-    description: string;
-    prompt: string;
-  }): void {
-    const reusableIndex = findReusablePromptRust(
-      this.plugin.settings.chat.promptLibrary,
-      preset.prompt,
-    );
-    if (reusableIndex === null) {
-      new Notice(t('settingsApplyFailed'));
-      return;
-    }
-    const existing =
-      reusableIndex < 0 ? null : this.plugin.settings.chat.promptLibrary[reusableIndex];
-    const entry =
-      existing ??
-      createPromptEntry({
-        title: preset.label,
-        description: preset.description,
-        content: preset.prompt,
-        source: 'user',
-      });
-    if (!existing)
-      this.plugin.settings.chat.promptLibrary = [entry, ...this.plugin.settings.chat.promptLibrary];
-    setActivePromptEntry(this.plugin.settings, entry);
-    this.debouncedSave();
-    this.refreshChatTab();
-    new Notice(t('settingsAuto219', { v0: String(preset.label) }));
+    systemPrompt.content.addClass('superpower-inside-chat-prompt-panel');
+    const promptId = 'superpower-inside-chat-system-prompt';
+    const promptField = createRow(systemPrompt.content);
+    promptField.root.addClass('is-block');
+    promptField.main.createEl('label', {
+      cls: 'superpower-inside-row-label',
+      text: t('promptContentLabel'),
+      attr: { for: promptId },
+    });
+    const promptInput = promptField.control.createEl('textarea', {
+      cls: 'superpower-inside-chat-system-prompt',
+      attr: {
+        id: promptId,
+        rows: '6',
+        placeholder: t('systemPromptPlaceholder'),
+        'aria-label': t('systemPrompt'),
+      },
+    });
+    promptInput.rows = 6;
+    promptInput.value = activePrompt.content;
+    promptInput.addEventListener('input', () => {
+      updateActivePromptContent(this.plugin.settings, promptInput.value);
+      this.debouncedSave();
+    });
+
+    const promptActions = systemPrompt.content.createDiv({
+      cls: 'superpower-inside-chat-prompt-footer',
+    });
+    createButton(promptActions, {
+      label: t('resetToDefault'),
+      variant: 'secondary',
+      className: 'superpower-inside-chat-prompt-reset',
+      onClick: () => {
+        void (async () => {
+          if (!(await confirmWithModal(this.app, t('settingsResetPromptConfirm')))) return;
+          resetActivePromptToDefault(this.plugin.settings);
+          this.debouncedSave();
+          this.refreshChatTab();
+          new Notice(t('settingsAuto220'));
+        })();
+      },
+    });
   }
   private buildChatStorageSection(containerEl: HTMLElement): void {
     const { body } = this.createSettingsSection(containerEl, t('chatStorageSectionTitle'), {
-      description: t('chatStorageSectionDesc'),
+      icon: 'folder',
     });
-    const folderFeedback = body.createDiv({ attr: { role: 'status', 'aria-live': 'polite' } });
+    const folderRow = createRow(body, { label: t('chatSaveFolder') });
+    const folderControl = folderRow.control.createDiv({
+      cls: 'superpower-inside-folder-control',
+    });
+    const folderFeedbackId = 'superpower-inside-chat-folder-feedback';
     let folderInput: HTMLInputElement | null = null;
+    let folderDropdown: HTMLSelectElement | null = null;
+    let folderFeedback: HTMLElement | null = null;
     const applyFolder = (value: string): void => {
       const path = value.trim();
       const file = this.app.vault.getAbstractFileByPath(path);
       const valid = isValidSettingsFolderRust(path) === true && !(file instanceof TFile);
       folderInput?.setAttribute('aria-invalid', String(!valid));
-      folderFeedback.setText(valid ? '' : t('settingsChatFolderError'));
+      folderFeedback?.setText(valid ? '' : t('settingsChatFolderError'));
       if (!valid) return;
       this.plugin.settings.chat.saveFolder = path;
-      this.debouncedRagSave();
+      if (folderDropdown) {
+        const hasOption = Array.from(folderDropdown.options).some(
+          (option) => option.value === path,
+        );
+        folderDropdown.value = hasOption ? path : '';
+      }
+      this.chatFolderExcludeDescriptionRenderer?.();
+      this.refreshChatStatusSection();
+      this.debouncedSearchSave();
     };
-    new Setting(body)
-      .setName(t('chatSaveFolder'))
-      .setDesc(t('chatSaveFolderDesc'))
-      .addText((text) => {
-        folderInput = text.inputEl;
-        text.inputEl.setAttribute('aria-label', t('chatSaveFolder'));
-        text.setValue(this.plugin.settings.chat.saveFolder).onChange(applyFolder);
-      })
-      .addDropdown((dropdown) => {
-        dropdown.selectEl.setAttribute('aria-label', t('settingsChooseFolder'));
-        dropdown.addOption('', t('settingsChooseFolder'));
-        for (const folder of this.app.vault.getAllLoadedFiles()) {
-          if (folder instanceof TFolder && folder.path)
-            dropdown.addOption(folder.path, folder.path);
-        }
-        dropdown.onChange((value) => {
-          if (!value) return;
-          if (folderInput) folderInput.value = value;
-          applyFolder(value);
-        });
-      });
-    let chatDelayInput: HTMLInputElement | null = null;
-    new Setting(body)
-      .setName(t('chatAutoSave'))
-      .setDesc(t('chatAutoSaveDesc'))
-      .addToggle((toggle) =>
-        toggle.setValue(this.plugin.settings.chat.autoSaveEnabled).onChange((value) => {
-          this.plugin.settings.chat.autoSaveEnabled = value;
-          if (chatDelayInput) this.setDependentInputState(chatDelayInput, value);
-          this.debouncedSave();
-        }),
-      );
+    const folderText = new TextComponent(folderControl);
+    folderInput = folderText.inputEl;
+    folderInput.setAttribute('aria-label', t('chatSaveFolder'));
+    folderInput.setAttribute('aria-describedby', folderFeedbackId);
+    folderText.setValue(this.plugin.settings.chat.saveFolder).onChange(applyFolder);
+    const picker = folderControl.createDiv({ cls: 'superpower-inside-folder-picker' });
+    const pickerIcon = picker.createSpan({
+      cls: 'superpower-inside-folder-picker-icon',
+      attr: { 'aria-hidden': 'true' },
+    });
+    setIcon(pickerIcon, 'folder');
+    const dropdown = new DropdownComponent(picker);
+    folderDropdown = dropdown.selectEl;
+    folderDropdown.addClass('superpower-inside-folder-picker-select');
+    folderDropdown.setAttribute('aria-label', t('settingsChooseFolder'));
+    folderDropdown.setAttribute('title', t('settingsChooseFolder'));
+    dropdown.addOption('', t('settingsChooseFolder'));
+    for (const folder of this.app.vault.getAllLoadedFiles()) {
+      if (folder instanceof TFolder && folder.path) dropdown.addOption(folder.path, folder.path);
+    }
+    const currentFolder = this.plugin.settings.chat.saveFolder;
+    if (Array.from(folderDropdown.options).some((option) => option.value === currentFolder)) {
+      folderDropdown.value = currentFolder;
+    }
+    dropdown.onChange((value) => {
+      if (!value) return;
+      if (folderInput) folderInput.value = value;
+      applyFolder(value);
+    });
+    const folderFeedbackEl = body.createDiv({
+      cls: 'superpower-inside-folder-feedback',
+      attr: { id: folderFeedbackId, role: 'status', 'aria-live': 'polite' },
+    });
+    folderFeedback = folderFeedbackEl;
+    const autoSaveRow = createRow(body, { label: t('chatAutoSave') });
+    let delayInput: HTMLInputElement | null = null;
+    let delayReason: HTMLElement | null = null;
+    const syncDelayAvailability = (enabled: boolean): void => {
+      if (delayInput) delayInput.disabled = !enabled;
+      if (delayReason) delayReason.hidden = enabled;
+    };
+    const autoSaveToggle = new ToggleComponent(autoSaveRow.control);
+    autoSaveToggle.toggleEl.setAttribute('aria-label', t('chatAutoSave'));
+    autoSaveToggle.setValue(this.plugin.settings.chat.autoSaveEnabled).onChange((value) => {
+      this.plugin.settings.chat.autoSaveEnabled = value;
+      syncDelayAvailability(value);
+      this.debouncedSave();
+    });
     const details = this.createSettingsDisclosure(
       body,
       'chat-storage-details',
       t('chatStorageDetailsTitle'),
-      t('chatStorageDetailsDesc'),
     );
-    new Setting(details.content)
-      .setName(t('chatAutoSaveDelay'))
-      .setDesc(t('chatAutoSaveDelayDesc'))
-      .addText((text) => {
-        text
-          .setValue(String(this.plugin.settings.chat.autoSaveDebounceMs))
-          .setPlaceholder('3000')
-          .onChange((value) => {
-            const num = parseSettingsNumberRust(value, 1000, 10000);
-            this.showNumericInputValidation(text.inputEl, num);
-            if (num === null) return;
-            this.plugin.settings.chat.autoSaveDebounceMs = num;
-            this.debouncedSave();
-          });
-        text.inputEl.type = 'number';
-        text.inputEl.min = '1000';
-        text.inputEl.max = '10000';
-        text.inputEl.step = '500';
-        text.inputEl.setAttribute('aria-label', t('chatAutoSaveDelay'));
-        this.setDependentInputState(text.inputEl, this.plugin.settings.chat.autoSaveEnabled);
-        chatDelayInput = text.inputEl;
+    const delayRow = createRow(details.content, { label: t('chatAutoSaveDelay') });
+    const delayDescription = delayRow.main.createDiv({
+      cls: 'superpower-inside-row-description',
+    });
+    delayReason = delayDescription.createDiv({
+      cls: 'superpower-inside-settings-dependent-reason',
+      text: t('settingsOffDependent'),
+    });
+    const delayText = new TextComponent(delayRow.control);
+    delayInput = delayText.inputEl;
+    delayInput.type = 'number';
+    delayInput.min = '1000';
+    delayInput.max = '10000';
+    delayInput.step = '500';
+    delayInput.setAttribute('aria-label', t('chatAutoSaveDelay'));
+    delayText
+      .setValue(String(this.plugin.settings.chat.autoSaveDebounceMs))
+      .setPlaceholder('3000')
+      .onChange((value) => {
+        const num = parseSettingsNumberRust(value, 1000, 10000);
+        this.showNumericInputValidation(delayText.inputEl, num);
+        if (num === null) return;
+        this.plugin.settings.chat.autoSaveDebounceMs = num;
+        this.debouncedSave();
       });
+    syncDelayAvailability(this.plugin.settings.chat.autoSaveEnabled);
   }
   private buildChatToolsSection(containerEl: HTMLElement): void {
     const { body } = this.createSettingsSection(containerEl, t('chatToolsSectionTitle'), {
-      description: t('chatToolsSectionDesc'),
+      icon: 'shield',
     });
-    if (this.plugin.settings.chat.mcpToolExecutionPolicy === 'always-auto') {
-      this.createSettingsNotice(body, {
-        text: t('chatAlwaysAutoWarning'),
-        tone: 'warning',
-        icon: 'shield-alert',
-      });
-    }
-    new Setting(body)
-      .setName(t('mcpToolExecutionPolicy'))
-      .setDesc(t('mcpToolExecutionPolicyDesc'))
-      .addDropdown((dropdown) =>
-        dropdown
-          .addOption('mentioned-auto', t('mcpToolExecutionMentionedAuto'))
-          .addOption('always-manual', t('mcpToolExecutionAlwaysManual'))
-          .addOption('always-auto', t('mcpToolExecutionAlwaysAuto'))
-          .setValue(this.plugin.settings.chat.mcpToolExecutionPolicy)
-          .onChange((value) => {
-            this.plugin.settings.chat.mcpToolExecutionPolicy =
-              value as ChatConfig['mcpToolExecutionPolicy'];
-            this.debouncedSave();
-            this.refreshChatTab();
-          }),
-      );
+    const policyRow = createRow(body, { label: t('mcpToolExecutionPolicy') });
+    const policyDropdown = new DropdownComponent(policyRow.control);
+    policyDropdown.selectEl.setAttribute('aria-label', t('mcpToolExecutionPolicy'));
+    policyDropdown
+      .addOption('mentioned-auto', t('mcpToolExecutionMentionedAuto'))
+      .addOption('always-manual', t('mcpToolExecutionAlwaysManual'))
+      .addOption('always-auto', t('mcpToolExecutionAlwaysAuto'))
+      .setValue(this.plugin.settings.chat.mcpToolExecutionPolicy);
+    const warning = this.createSettingsNotice(body, {
+      text: t('chatAlwaysAutoWarning'),
+      tone: 'warning',
+      icon: 'shield-alert',
+    });
+    warning.addClass('superpower-inside-chat-tool-warning');
+    const syncWarning = (policy: ChatConfig['mcpToolExecutionPolicy']): void => {
+      warning.hidden = policy !== 'always-auto';
+    };
+    policyDropdown.onChange((value) => {
+      const policy = value as ChatConfig['mcpToolExecutionPolicy'];
+      this.plugin.settings.chat.mcpToolExecutionPolicy = policy;
+      this.debouncedSave();
+      syncWarning(policy);
+    });
+    syncWarning(this.plugin.settings.chat.mcpToolExecutionPolicy);
     const details = this.createSettingsDisclosure(
       body,
       'chat-tool-details',
       t('chatToolDetailsTitle'),
-      t('chatToolDetailsDesc'),
     );
-    new Setting(details.content)
-      .setName(t('enforceMcpTools'))
-      .setDesc(t('enforceMcpToolsDesc'))
-      .addToggle((toggle) =>
-        toggle.setValue(this.plugin.settings.chat.enforceMcpTools).onChange((value) => {
-          this.plugin.settings.chat.enforceMcpTools = value;
-          this.debouncedSave();
-        }),
-      );
-  }
-  private getChatToolPolicyLabel(): string {
-    const value = this.plugin.settings.chat.mcpToolExecutionPolicy;
-    if (value === 'always-manual') return t('mcpToolExecutionAlwaysManual');
-    if (value === 'always-auto') return t('mcpToolExecutionAlwaysAuto');
-    return t('mcpToolExecutionMentionedAuto');
+    const mentionRow = createRow(details.content, { label: t('mcpMentionOnly') });
+    const mentionToggle = new ToggleComponent(mentionRow.control);
+    mentionToggle.toggleEl.setAttribute('aria-label', t('mcpMentionOnly'));
+    mentionToggle.setValue(this.plugin.settings.chat.mcpMentionOnly).onChange((value) => {
+      this.plugin.settings.chat.mcpMentionOnly = value;
+      this.debouncedSave();
+    });
   }
   private refreshChatTab(): void {
     const chatPanel = this.tabPanels.get('chat');
@@ -5118,65 +3709,80 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
   }
   private buildMCPTab(containerEl: HTMLElement): void {
     if (this.mcpLintTimeout !== null) window.clearTimeout(this.mcpLintTimeout);
+    this.mcpLintTimeout = null;
+    this.mcpServerListRenderer = null;
     containerEl.empty();
+    let openAddServer = (): void => {};
     const workspace = containerEl.createDiv({
       cls: 'superpower-inside-settings-workspace superpower-inside-mcp-settings-workspace',
     });
-    const statusSection = this.createSettingsSection(workspace, t('mcpStatusSectionTitle'), {
-      description: t('mcpStatusSectionDesc'),
-      className: 'superpower-inside-settings-status-section',
-    });
+    const statusBody = workspace.createDiv({ cls: 'superpower-inside-mcp-status' });
     const serversSection = this.createSettingsSection(workspace, t('mcpServersSectionTitle'), {
-      description: t('mcpServersSectionDesc'),
+      icon: 'list',
+      action: {
+        label: t('settingsAddServer'),
+        icon: 'plus',
+        onClick: () => openAddServer(),
+      },
     });
-    const environmentSection = this.createSettingsSection(
-      workspace,
-      t('mcpEnvironmentSectionTitle'),
-      { description: t('mcpEnvironmentSectionDesc') },
+    const addServer = serversSection.action;
+    const serverList = serversSection.body.createDiv({ cls: 'superpower-inside-row-list' });
+    const lintStatus = serversSection.body.createDiv({
+      cls: 'superpower-inside-mcp-lint-status',
+      attr: {
+        id: 'superpower-inside-mcp-lint-status',
+        role: 'status',
+        'aria-live': 'polite',
+        'aria-atomic': 'true',
+      },
+    });
+    lintStatus.hidden = true;
+    const advancedSection = this.createSettingsSection(workspace, t('mcpAdvancedSectionTitle'), {
+      icon: 'wrench',
+    });
+    const jsonDetails = this.createSettingsDisclosure(
+      advancedSection.body,
+      'mcp-json',
+      t('settingsMcpJsonTitle'),
     );
     const environmentDetails = this.createSettingsDisclosure(
-      environmentSection.body,
+      advancedSection.body,
       'mcp-environment-details',
       t('mcpEnvironmentDetailsTitle'),
-      t('mcpEnvironmentDetailsDesc'),
     );
+
     const pathContent = environmentDetails.content;
     if (Platform.isWin) {
-      new Setting(pathContent)
-        .setName(t('mcpIncludeWslPath'))
-        .setDesc(t('mcpIncludeWslPathDesc'))
-        .addToggle((toggle) =>
-          toggle.setValue(this.plugin.settings.mcpIncludeWslPath).onChange((value) => {
-            this.plugin.settings.mcpIncludeWslPath = value;
-            this.debouncedSave();
-          }),
-        );
+      new Setting(pathContent).setName(t('mcpIncludeWslPath')).addToggle((toggle) =>
+        toggle.setValue(this.plugin.settings.mcpIncludeWslPath).onChange((value) => {
+          this.plugin.settings.mcpIncludeWslPath = value;
+          this.debouncedSave();
+        }),
+      );
     }
-    const pathRow = pathContent.createDiv({
-      cls: 'superpower-inside-mcp-path-row superpower-inside-settings-row',
-    });
-    pathRow.createEl('label', {
+    const pathField = pathContent.createDiv({ cls: 'superpower-inside-mcp-field-stack' });
+    pathField.createEl('label', {
       text: t('settingsMcpPathLabel'),
       attr: { for: 'superpower-inside-mcp-path-input' },
     });
-    const pathText = pathRow.createEl('textarea', {
-      cls: 'superpower-inside-mcp-json-editor',
+    const pathText = pathField.createEl('textarea', {
       attr: {
         id: 'superpower-inside-mcp-path-input',
         'aria-label': t('settingsMcpPathLabel'),
+        'aria-describedby': 'superpower-inside-mcp-path-status',
         rows: '3',
         placeholder: t('mcpPathPlaceholder'),
       },
     });
     pathText.value = this.plugin.settings.mcpPath;
-    const pathStatus = pathRow.createDiv({
-      attr: { role: 'status', 'aria-live': 'polite' },
+    const pathStatus = pathField.createDiv({
+      attr: { id: 'superpower-inside-mcp-path-status', role: 'status', 'aria-live': 'polite' },
       text: t('settingsMcpPathHelp'),
     });
-    const pathActions = pathRow.createDiv({ cls: 'superpower-inside-mcp-path-actions' });
-    const fetchBtn = pathActions.createEl('button', {
-      text: t('mcpPathFetch'),
-      attr: { type: 'button' },
+    const pathActions = pathField.createDiv({ cls: 'superpower-inside-mcp-actions' });
+    const fetchBtn = createButton(pathActions, {
+      label: t('mcpPathFetch'),
+      variant: 'secondary',
     });
     fetchBtn.addEventListener('click', () => {
       void runActionWithFeedback({
@@ -5195,9 +3801,9 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         },
       });
     });
-    const pathApply = pathActions.createEl('button', {
-      text: t('settingsApplyPath'),
-      attr: { type: 'button' },
+    const pathApply = createButton(pathActions, {
+      label: t('settingsApplyPath'),
+      variant: 'secondary',
     });
     pathApply.disabled = this.mcpApplying;
     pathApply.addEventListener('click', () => {
@@ -5211,7 +3817,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           const previous = this.plugin.settings.mcpPath;
           this.plugin.settings.mcpPath = pathText.value.trim();
           try {
-            const result = await this.plugin.saveSettings({ reinitRag: false, reinitMcp: true });
+            const result = await this.plugin.saveSettings({ reinitSearch: false, reinitMcp: true });
             if (!result.success && (result.mcpErrors?.length ?? 0) === 0)
               throw new Error(t('settingsSaveFailed'));
             const detail = result.success
@@ -5229,48 +3835,18 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         },
       });
     });
-    const statusBody = statusSection.body.createDiv({
-      cls: 'superpower-inside-mcp-status superpower-inside-settings-status-list',
-    });
-    this.renderMCPStatus(statusBody);
-    this.unregisterMcpStatusEvent();
-    this.mcpStatusEventRef = (this.app.workspace as unknown as Events).on(
-      MCP_STATUS_CHANGE_EVENT,
-      () => {
-        if (statusBody.isConnected) this.renderMCPStatus(statusBody);
-      },
-    );
-    const editorPanel = serversSection.body;
-    const list = editorPanel.createDiv({ cls: 'superpower-inside-settings-status-list' });
-    const addServer = editorPanel.createEl('button', {
-      text: t('settingsAddServer'),
-      attr: { type: 'button' },
-    });
-    const lintStatus = editorPanel.createDiv({
-      cls: 'superpower-inside-mcp-lint-status',
-      attr: {
-        id: 'superpower-inside-mcp-lint-status',
-        role: 'status',
-        'aria-live': 'polite',
-        'aria-atomic': 'true',
-      },
-    });
-    const advanced = this.createSettingsDisclosure(
-      editorPanel,
-      'mcp-json',
-      t('settingsMcpJsonTitle'),
-      t('settingsMcpDraftHelp'),
-    );
-    advanced.content.createEl('p', {
+
+    const jsonField = jsonDetails.content.createDiv({ cls: 'superpower-inside-mcp-field-stack' });
+    jsonField.createEl('p', {
       cls: 'setting-item-description',
       text: t('settingsMcpJsonFormatHelp'),
       attr: { id: 'superpower-inside-mcp-json-format-help' },
     });
-    advanced.content.createEl('label', {
+    jsonField.createEl('label', {
       text: t('settingsMcpJsonLabel'),
       attr: { for: 'superpower-inside-mcp-json-input' },
     });
-    const jsonTextArea = advanced.content.createEl('textarea', {
+    const jsonTextArea = jsonField.createEl('textarea', {
       cls: 'superpower-inside-mcp-json-editor',
       attr: {
         id: 'superpower-inside-mcp-json-input',
@@ -5278,63 +3854,29 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         'aria-describedby':
           'superpower-inside-mcp-json-format-help superpower-inside-mcp-lint-status',
         rows: '12',
+        spellcheck: 'false',
       },
     });
     jsonTextArea.spellcheck = false;
     jsonTextArea.value =
       this.mcpDraftJson ?? buildMcpJsonEditorValue(this.plugin.settings.mcpServers);
     jsonTextArea.disabled = this.mcpApplying;
-    const apply = advanced.content.createEl('button', {
-      cls: 'mod-cta',
-      text: t('settingsApplyServers'),
-      attr: { type: 'button' },
+    const jsonActions = jsonField.createDiv({ cls: 'superpower-inside-mcp-actions' });
+    const revert = createButton(jsonActions, {
+      label: t('settingsDiscardChanges'),
+      variant: 'secondary',
     });
-    const revert = advanced.content.createEl('button', {
-      text: t('settingsDiscardChanges'),
-      attr: { type: 'button' },
+    const apply = createButton(jsonActions, {
+      label: t('settingsApplyServers'),
+      variant: 'primary',
     });
-    const renderDraft = (): void => {
-      list.empty();
-      const result = validateMcpJson(jsonTextArea.value);
-      jsonTextArea.setAttribute('aria-invalid', String(!result.valid));
-      apply.disabled = this.mcpApplying || !result.valid || this.mcpDraftJson === null;
-      revert.disabled = this.mcpApplying || this.mcpDraftJson === null;
-      lintStatus.toggleClass('error', !result.valid);
-      lintStatus.setText(
-        result.valid
-          ? t(this.mcpDraftJson === null ? 'settingsMcpApplied' : 'settingsMcpDraftValid')
-          : this.buildDetailedMcpError(result.error ?? '').full,
-      );
-      addServer.disabled = this.mcpApplying || !result.valid;
-      if (!result.valid) return;
-      const servers = standardToInternal(result.data as StandardMcpConfig);
-      if (servers.length === 0) list.createDiv({ text: t('mcpStatusNoServersDetail') });
-      for (const server of servers) {
-        new Setting(list)
-          .setName(server.name)
-          .setDesc(server.url ?? server.command)
-          .addButton((button) =>
-            button
-              .setButtonText(t('settingsEditServer'))
-              .setDisabled(this.mcpApplying)
-              .onClick(() => openEditor(server, servers)),
-          )
-          .addButton((button) =>
-            button
-              .setButtonText(t('deleteLabel'))
-              .setDisabled(this.mcpApplying)
-              .onClick(() => {
-                jsonTextArea.value = buildMcpJsonEditorValue(
-                  servers.filter((item) => item.name !== server.name),
-                );
-                this.mcpDraftJson = jsonTextArea.value;
-                this.mcpDraftRevision += 1;
-                renderDraft();
-              }),
-          );
-      }
-    };
+
+    let lastDraftServers: MCPServerConfig[] = [];
+    let draftValid = false;
+    let renderDraft = (): void => {};
+
     const openEditor = (server: MCPServerConfig | null, servers: MCPServerConfig[]): void => {
+      const trigger = this.containerEl.ownerDocument.activeElement;
       new McpServerDraftModal(this.app, server, (draft) => {
         if (servers.some((item) => item.name === draft.name && item.name !== server?.name))
           return false;
@@ -5345,17 +3887,148 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         this.mcpDraftJson = jsonTextArea.value;
         this.mcpDraftRevision += 1;
         renderDraft();
+        if (!trigger || !trigger.isConnected) {
+          window.setTimeout(() => {
+            if (!serverList.isConnected) return;
+            const editLabel = t('settingsEditServerNamed', { name: draft.name });
+            const nextEdit = Array.from(
+              serverList.querySelectorAll<HTMLButtonElement>('button'),
+            ).find((button) => button.getAttribute('aria-label') === editLabel);
+            (nextEdit ?? addServer)?.focus({ preventScroll: true });
+          }, 0);
+        }
         return true;
       }).open();
     };
-    addServer.addEventListener('click', () => {
+
+    openAddServer = (): void => {
       const result = validateMcpJson(jsonTextArea.value);
       if (result.valid) openEditor(null, standardToInternal(result.data as StandardMcpConfig));
-    });
+    };
+
+    const renderServerRows = (servers: MCPServerConfig[]): void => {
+      const active = serverList.ownerDocument.activeElement;
+      const activeLabel =
+        active && serverList.contains(active) ? active.getAttribute('aria-label') : null;
+      serverList.empty();
+      if (servers.length === 0) {
+        serverList.createDiv({
+          cls: 'superpower-inside-settings-empty',
+          text: t('mcpStatusNoServersDetail'),
+        });
+        return;
+      }
+      for (const server of servers) {
+        let status: MCPServerConnectionStatus = 'disconnected';
+        if (this.plugin.mcpRegistry) {
+          status = this.plugin.mcpRegistry.getConnectionStatus(server.name);
+        }
+        const statusLabel =
+          status === 'connected'
+            ? t('mcpStatusConnected')
+            : status === 'connecting'
+              ? t('mcpStatusConnecting')
+              : status === 'error'
+                ? t('mcpStatusError')
+                : t('mcpStatusDisconnected');
+        const tone: StatusTone =
+          status === 'connected'
+            ? 'success'
+            : status === 'error'
+              ? 'danger'
+              : status === 'connecting'
+                ? 'warning'
+                : 'neutral';
+        const subtitle = server.url
+          ? `${server.url} · ${server.transport ?? 'http'}`
+          : server.command;
+        const row = createListRow(serverList, {
+          title: server.name,
+          subtitle,
+          trailing: statusLabel,
+        });
+        row.root.addClass(`is-${tone}`);
+        row.trailingEl?.addClass('superpower-inside-list-row-status');
+        const error = this.plugin.mcpRegistry?.getLastError(server.name);
+        if (error) {
+          const copy = row.titleEl.parentElement;
+          if (copy) {
+            copy.createSpan({
+              cls: 'superpower-inside-list-row-detail is-danger',
+              text: error,
+            });
+          }
+        }
+        const actions = row.root.createDiv({ cls: 'superpower-inside-list-row-actions' });
+        const editLabel = t('settingsEditServerNamed', { name: server.name });
+        const editButton = createIconButton(actions, {
+          icon: 'pencil',
+          ariaLabel: editLabel,
+          title: editLabel,
+          onClick: () => openEditor(server, servers),
+        });
+        editButton.disabled = this.mcpApplying;
+        const deleteLabel = t('settingsDeleteServerNamed', { name: server.name });
+        const deleteButton = createIconButton(actions, {
+          icon: 'trash-2',
+          ariaLabel: deleteLabel,
+          title: deleteLabel,
+          onClick: () => {
+            const index = servers.findIndex((item) => item.name === server.name);
+            jsonTextArea.value = buildMcpJsonEditorValue(
+              servers.filter((item) => item.name !== server.name),
+            );
+            this.mcpDraftJson = jsonTextArea.value;
+            this.mcpDraftRevision += 1;
+            renderDraft();
+            const rows = Array.from(
+              serverList.querySelectorAll<HTMLElement>('.superpower-inside-list-row'),
+            );
+            const nextRow = rows[Math.min(Math.max(index, 0), rows.length - 1)];
+            const nextButton =
+              nextRow?.querySelector<HTMLButtonElement>('button') ?? addServer ?? undefined;
+            nextButton?.focus({ preventScroll: true });
+          },
+        });
+        deleteButton.disabled = this.mcpApplying;
+      }
+      if (activeLabel) {
+        const match = Array.from(serverList.querySelectorAll<HTMLButtonElement>('button')).find(
+          (button) => button.getAttribute('aria-label') === activeLabel,
+        );
+        match?.focus({ preventScroll: true });
+      }
+    };
+
+    renderDraft = (): void => {
+      const result = validateMcpJson(jsonTextArea.value);
+      draftValid = result.valid;
+      jsonTextArea.setAttribute('aria-invalid', String(!result.valid));
+      apply.disabled = this.mcpApplying || !result.valid || this.mcpDraftJson === null;
+      revert.disabled = this.mcpApplying || this.mcpDraftJson === null;
+      lintStatus.toggleClass('error', !result.valid);
+      if (!result.valid) {
+        lastDraftServers = [];
+        serverList.empty();
+        lintStatus.setText(this.buildDetailedMcpError(result.error ?? '').full);
+        lintStatus.hidden = false;
+        if (addServer) addServer.disabled = true;
+        return;
+      }
+      const lintText = this.mcpDraftJson === null ? '' : t('settingsMcpDraftValid');
+      lintStatus.setText(lintText);
+      lintStatus.hidden = lintText === '';
+      if (addServer) addServer.disabled = this.mcpApplying;
+      lastDraftServers = standardToInternal(result.data as StandardMcpConfig);
+      renderServerRows(lastDraftServers);
+    };
+
     jsonTextArea.addEventListener('input', () => {
       this.mcpDraftJson = jsonTextArea.value;
       this.mcpDraftRevision += 1;
+      lintStatus.toggleClass('error', false);
       lintStatus.setText(t('mcpJsonLinting'));
+      lintStatus.hidden = false;
       apply.disabled = true;
       if (this.mcpLintTimeout !== null) window.clearTimeout(this.mcpLintTimeout);
       this.mcpLintTimeout = window.setTimeout(() => {
@@ -5382,13 +4055,14 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       pathApply.disabled = true;
       renderDraft();
       lintStatus.setText(t('settingsApplyingServers'));
+      lintStatus.hidden = false;
       const previous = this.plugin.settings.mcpServers;
       void (async () => {
         try {
           this.flushSave();
           await this.saveChain;
           this.plugin.settings.mcpServers = standardToInternal(result.data as StandardMcpConfig);
-          const saved = await this.plugin.saveSettings({ reinitRag: false, reinitMcp: true });
+          const saved = await this.plugin.saveSettings({ reinitSearch: false, reinitMcp: true });
           if (!saved.success && (saved.mcpErrors?.length ?? 0) === 0)
             throw new Error(t('settingsSaveFailed'));
           if (saved.success || (saved.mcpErrors?.length ?? 0) > 0) {
@@ -5397,16 +4071,22 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           }
           this.mcpApplying = false;
           renderDraft();
-          if (!saved.success)
+          if (!saved.success) {
+            lintStatus.toggleClass('error', true);
             lintStatus.setText(
               t('settingsMcpPartialFailure', { count: saved.mcpErrors?.length ?? 0 }),
             );
+            lintStatus.hidden = false;
+          }
           if (statusBody.isConnected) this.renderMCPStatus(statusBody);
+          this.mcpServerListRenderer?.();
         } catch {
           this.plugin.settings.mcpServers = previous;
           this.mcpApplying = false;
           renderDraft();
+          lintStatus.toggleClass('error', true);
           lintStatus.setText(t('settingsSaveFailed'));
+          lintStatus.hidden = false;
         } finally {
           jsonTextArea.disabled = false;
           pathApply.disabled = false;
@@ -5417,7 +4097,23 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         }
       })();
     });
+
+    this.mcpServerListRenderer = () => {
+      if (!serverList.isConnected || !draftValid) return;
+      renderServerRows(lastDraftServers);
+    };
+    this.renderMCPStatus(statusBody);
     renderDraft();
+    this.unregisterMcpStatusEvent();
+    this.mcpStatusEventRef = (this.app.workspace as unknown as Events).on(
+      MCP_STATUS_CHANGE_EVENT,
+      () => {
+        if (statusBody.isConnected) {
+          this.renderMCPStatus(statusBody);
+          this.mcpServerListRenderer?.();
+        }
+      },
+    );
   }
   private buildDetailedMcpError(rawError: string): {
     short: string;
@@ -5472,68 +4168,61 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
   }
   private buildAdvancedTab(containerEl: HTMLElement): void {
     containerEl.empty();
-    const workspace = containerEl.createDiv({
-      cls: 'superpower-inside-settings-workspace superpower-inside-advanced-settings-workspace',
-    });
-    const { body } = this.createSettingsSection(workspace, t('advancedPluginAwareTitle'), {
-      description: t('advancedPluginAwareDesc'),
-    });
+    const controls = containerEl.createDiv({ cls: 'superpower-inside-advanced-controls' });
     const enabled = this.plugin.settings.pluginAwareEnabled;
-    this.createSettingsStatusRow(body, {
+    const enabledRow = createRow(controls, {
       label: t('pluginAwareGeneration'),
-      value: enabled ? t('advancedEnabledStatus') : t('advancedDisabledStatus'),
-      statusLabel: enabled ? t('advancedEnabledStatus') : t('advancedDisabledStatus'),
-      detail: enabled ? t('advancedPluginAwareOnDetail') : t('advancedPluginAwareOffDetail'),
-      tone: enabled ? 'success' : 'neutral',
+      description: t('pluginAwareGenerationDesc'),
     });
-    if (
+    const toggle = new ToggleComponent(enabledRow.control);
+    toggle.toggleEl.setAttribute('aria-label', t('pluginAwareGeneration'));
+    const warningRow = controls.createDiv({ cls: 'superpower-inside-advanced-warning' });
+    this.createSettingsNotice(warningRow, {
+      text: t('pluginAwareContext7MissingWarning'),
+      tone: 'warning',
+      icon: 'triangle-alert',
+    });
+    createButton(warningRow, {
+      label: t('settingsOpenMcp'),
+      variant: 'secondary',
+      icon: 'server',
+      onClick: () => this.switchTab('mcp'),
+    });
+    const limitNotice = this.createSettingsNotice(controls, {
+      text: t('pluginAwareGenerationLimitNotice'),
+      tone: 'info',
+      icon: 'info',
+    });
+    limitNotice.addClass('superpower-inside-advanced-limit');
+    const shouldShowWarning = (value: boolean): boolean =>
       shouldShowPluginAwareContext7Warning({
-        pluginAwareEnabled: enabled,
+        pluginAwareEnabled: value,
         servers: this.plugin.settings.mcpServers,
         connected: this.plugin.settings.mcpServers.some(
           (server) =>
             isContext7McpServer(server) &&
             this.plugin.mcpRegistry?.getConnectionStatus(server.name) === 'connected',
         ),
-      })
-    ) {
-      this.createSettingsNotice(body, {
-        text: t('pluginAwareContext7MissingWarning'),
-        tone: 'warning',
-        icon: 'triangle-alert',
       });
-      const openMcp = body.createEl('button', {
-        text: t('settingsOpenMcp'),
-        attr: { type: 'button' },
-      });
-      openMcp.addEventListener('click', () => this.switchTab('mcp'));
-    }
-    new Setting(body)
-      .setName(t('pluginAwareGeneration'))
-      .setDesc(t('pluginAwareGenerationDesc'))
-      .addToggle((toggle) =>
-        toggle.setValue(this.plugin.settings.pluginAwareEnabled).onChange((value) => {
-          this.plugin.settings.pluginAwareEnabled = value;
-          this.debouncedSave();
-          this.preserveSettingsFocus(containerEl, () => this.buildAdvancedTab(containerEl));
-        }),
-      );
-    this.createSettingsNotice(body, {
-      text: t('pluginAwareGenerationLimitNotice'),
-      tone: 'info',
-      icon: 'info',
+    const sync = (value: boolean): void => {
+      warningRow.hidden = !(value && shouldShowWarning(value));
+      limitNotice.hidden = !value;
+    };
+    toggle.setValue(enabled).onChange((value) => {
+      this.plugin.settings.pluginAwareEnabled = value;
+      this.debouncedSave();
+      sync(value);
     });
+    sync(enabled);
   }
   private buildProviderStatusSection(
     containerEl: HTMLElement,
     profiles: readonly ProviderProfileConfig[],
   ): void {
-    const section = this.createSettingsSection(containerEl, t('providerStatusSectionTitle'), {
-      description: t('providerStatusSectionDesc'),
-      className: 'superpower-inside-settings-status-section',
+    this.providerStatusBody = containerEl.createDiv({
+      cls: 'superpower-inside-provider-status-section',
     });
-    this.providerStatusBody = section.body;
-    this.renderProviderStatusSection(section.body, profiles);
+    this.renderProviderStatusSection(this.providerStatusBody, profiles);
   }
 
   private renderProviderStatusSection(
@@ -5550,9 +4239,6 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     const readyCount = profiles.filter(
       (profile) => resolveProviderProfileTone(profile) === 'ready',
     ).length;
-    const configuredCount = profiles.filter(
-      (profile) => resolveProviderProfileTone(profile) === 'configured',
-    ).length;
     const enabledCount = profiles.filter((profile) => profile.enabled).length;
     const attentionCount = profiles.filter((profile) =>
       attentionTones.has(resolveProviderProfileTone(profile)),
@@ -5561,66 +4247,47 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       attentionTones.has(resolveProviderProfileTone(profile)),
     );
     const firstAttentionName = firstAttention ? getProviderProfileDisplayName(firstAttention) : '';
-    this.createSettingsStatusRow(containerEl, {
-      label: t('providerConnectionTitle'),
-      value: t('providerStatusReadyCount', { count: readyCount }),
-      statusLabel:
-        profiles.length === 0
-          ? t('providerStatusNone')
-          : attentionCount > 0
-            ? t('providerStatusNeedsSetup', { count: attentionCount })
-            : enabledCount === 0
-              ? t('providerStatusOff')
-              : readyCount > 0
-                ? t('providerStatusReady')
-                : t('providerStatusConfigured'),
-      detail:
-        profiles.length === 0
-          ? t('providerSummaryNoProfiles')
-          : t('providerStatusSummaryDetail', {
-              total: profiles.length,
-              enabled: enabledCount,
-              ready: readyCount,
-              configured: configuredCount,
-            }),
-      tone: attentionCount > 0 ? 'warning' : readyCount > 0 ? 'success' : 'neutral',
+    const tone = attentionCount > 0 ? 'warning' : readyCount > 0 ? 'success' : 'neutral';
+    const headline =
+      profiles.length === 0
+        ? t('providerStatusNone')
+        : attentionCount > 0
+          ? t('providerStatusNeedsSetup', { count: attentionCount })
+          : enabledCount === 0
+            ? t('providerStatusOff')
+            : readyCount > 0
+              ? t('providerStatusReady')
+              : t('providerStatusConfigured');
+    const meta =
+      profiles.length === 0 ? '' : t('providerStatusConnections', { count: profiles.length });
+    const detail = firstAttention
+      ? t('providerAttentionTitle', { provider: firstAttentionName })
+      : '';
+    const action = firstAttention
+      ? {
+          label: t('providerContinueSetup'),
+          icon: 'arrow-right',
+          primary: true,
+          onClick: () => {
+            this.expandedProviderProfileId = firstAttention.id;
+            this.refreshProvidersTab(firstAttention.id);
+          },
+        }
+      : undefined;
+    this.createSettingsStatusBand(containerEl, {
+      tone,
+      headline,
+      meta,
+      detail,
+      action,
+      className: action || detail ? undefined : 'is-compact',
     });
-    if (firstAttention) {
-      const tone = resolveProviderProfileTone(firstAttention);
-      this.createSettingsActionRow(containerEl, {
-        label: t('providerAttentionTitle', { provider: firstAttentionName }),
-        detail:
-          tone === 'needs-key'
-            ? t('providerSummaryNeedsKey')
-            : tone === 'needs-url'
-              ? t('providerSummaryNeedsBaseUrl')
-              : tone === 'failed'
-                ? t('providerSummaryValidationFailed')
-                : t('providerSummaryNeedsModels'),
-        actionLabel: t('providerContinueSetup'),
-        tone: 'warning',
-        onActivate: () => {
-          this.expandedProviderProfileId = firstAttention.id;
-          this.refreshProvidersTab(firstAttention.id);
-        },
-      });
-    }
-    new Setting(containerEl)
-      .setName(t('providerAddTitle'))
-      .setDesc(t('providerAddDesc'))
-      .addButton((button) => {
-        button.setButtonText(t('settingsAuto268'));
-        if (!firstAttention) button.setCta();
-        button.onClick(() => this.openProviderPicker());
-      });
   }
 
   private refreshProviderStatusSection(): void {
     const containerEl = this.providerStatusBody;
     if (!containerEl?.isConnected) return;
-    const profiles = this.plugin.settings.providerProfiles.filter(
-      (profile) => profile.strategy !== 'ternlight',
-    );
+    const profiles = this.plugin.settings.providerProfiles;
     this.renderProviderStatusSection(containerEl, profiles);
   }
 
@@ -5629,13 +4296,17 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     profiles: readonly ProviderProfileConfig[],
   ): void {
     const section = this.createSettingsSection(containerEl, t('providerConnectionsSectionTitle'), {
-      description: t('providerConnectionsSectionDesc'),
+      icon: 'plug',
+      action: {
+        label: t('settingsAuto268'),
+        icon: 'plus',
+        onClick: () => this.openProviderPicker(),
+      },
     });
     if (profiles.length === 0) {
-      this.createSettingsNotice(section.body, {
+      section.body.createDiv({
+        cls: 'superpower-inside-settings-empty',
         text: t('providerConnectionsEmpty'),
-        tone: 'info',
-        icon: 'plug-zap',
       });
       return;
     }
@@ -5656,41 +4327,45 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       `provider-${profile.id.replace(/[^a-zA-Z0-9_-]/g, '-')}`,
       getProviderProfileDisplayName(profile),
       t('providerModelCountLine', {
-        provider: getProviderStrategyLabels()[profile.strategy],
-        general: String(profile.models.filter((model) => model.kind === 'general').length),
-        embedding: String(profile.models.filter((model) => model.kind === 'embedding').length),
+        general: profile.models.length,
       }),
-      { idPrefix: 'superpower-inside-provider-disclosure' },
+      {
+        idPrefix: 'superpower-inside-provider-disclosure',
+        rootClassName: 'superpower-inside-provider-disclosure',
+        valueCluster: true,
+      },
     );
-    const root = disclosure.button.parentElement;
-    root?.addClass('superpower-inside-provider-disclosure');
-    root?.setAttribute('data-provider-key', profile.id);
-    const icon = disclosure.button.querySelector('.superpower-inside-settings-disclosure-icon');
-    const status = disclosure.button.createSpan({
-      cls: `superpower-inside-provider-disclosure-status is-${tone}`,
+    const title = disclosure.button.querySelector<HTMLElement>(
+      '.superpower-inside-disclosure-title',
+    );
+    if (title) {
+      title.empty();
+      title.createSpan({
+        cls: 'superpower-inside-provider-title-name',
+        text: getProviderProfileDisplayName(profile),
+      });
+    }
+    const root = disclosure.root;
+    root.setAttribute('data-provider-key', profile.id);
+    const valueHost = disclosure.value ?? disclosure.button;
+    const quota = createProviderQuotaDisplay(valueHost);
+    this.providerQuotaElements.set(profile.id, quota);
+    renderProviderQuota(quota, profile, this.plugin.providerQuota?.get(profile.id));
+    const status = createToneStatus(valueHost, {
+      tone: getProviderProfileStatusTone(tone),
       text: this.getProviderProfileStatusLabel(tone, profile),
+      className: 'superpower-inside-provider-disclosure-status',
     });
-    status.dataset.providerTone = tone;
-    status.setAttribute('aria-live', 'polite');
-    if (icon) disclosure.button.insertBefore(status, icon);
+    status.root.dataset.providerTone = tone;
+    status.root.setAttribute('aria-live', 'polite');
     disclosure.content.addClass('superpower-inside-provider-profile-content');
-    const detailContext = disclosure.content.createDiv({
-      cls: 'superpower-inside-provider-detail-context',
-    });
-    const detailContextIcon = detailContext.createSpan({
-      cls: 'superpower-inside-provider-detail-context-icon',
-    });
-    setIcon(detailContextIcon, 'settings-2');
-    detailContext.createSpan({ text: t('providerDetailContextLabel') });
     disclosure.button.addEventListener('click', () => {
       this.expandedProviderProfileId =
         this.expandedProviderProfileId === profile.id ? null : profile.id;
       this.refreshProviderProfileDisclosures(containerEl);
     });
     if (this.expandedProviderProfileId === profile.id) {
-      disclosure.button.setAttribute('aria-expanded', 'true');
-      root?.addClass('is-open');
-      disclosure.content.removeClass('is-collapsed');
+      disclosure.setOpen(true, { silent: true });
     }
     const attention = disclosure.content.createDiv({
       cls: 'superpower-inside-provider-profile-attention',
@@ -5701,15 +4376,6 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       this.buildProviderProfileModelSection(
         disclosure.content,
         profile,
-        'general',
-        this.getProviderStatusElement(disclosure.content),
-      );
-    }
-    if (profileState.embeddingSupported) {
-      this.buildProviderProfileModelSection(
-        disclosure.content,
-        profile,
-        'embedding',
         this.getProviderStatusElement(disclosure.content),
       );
     }
@@ -5717,7 +4383,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       disclosure.content,
       'provider-danger',
       t('providerDangerTitle'),
-      t('providerDangerDesc'),
+      undefined,
       { idPrefix: `superpower-inside-provider-${profile.id}` },
     );
     danger.button.addClass('is-danger');
@@ -5731,12 +4397,12 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     const dangerActions = danger.content.createDiv({
       cls: 'superpower-inside-settings-danger-actions',
     });
-    const removeButton = dangerActions.createEl('button', {
-      cls: 'superpower-inside-settings-danger-button',
-      attr: { type: 'button' },
+    const removeButton = createButton(dangerActions, {
+      label: t('settingsAuto267'),
+      icon: 'trash-2',
+      variant: 'ghost',
+      className: 'superpower-inside-settings-danger-button',
     });
-    setIcon(removeButton, 'trash-2');
-    removeButton.createSpan({ text: t('settingsAuto267') });
     removeButton.addEventListener('click', () => {
       void this.removeProviderProfile(profile, removeButton);
     });
@@ -5757,36 +4423,36 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       cls: 'superpower-inside-provider-group-title',
       text: t('providerConnectionSection'),
     });
-    new Setting(group).setName(t('enabled')).addToggle((toggle) => {
-      toggle.toggleEl.setAttribute('aria-label', t('enabled'));
-      toggle.setValue(profile.enabled).onChange((value) => {
-        profile.enabled = value;
-        this.debouncedProviderSave();
+    const enabledRow = createRow(group, { label: t('enabled') });
+    const enabledToggle = new ToggleComponent(enabledRow.control);
+    enabledToggle.toggleEl.setAttribute('aria-label', t('enabled'));
+    enabledToggle.setValue(profile.enabled).onChange((value) => {
+      profile.enabled = value;
+      this.debouncedProviderSave();
+      this.refreshProviderProfilePresentation(profile, disclosureRoot);
+    });
+    const nameRow = createRow(group, { label: t('settingsAuto244') });
+    const nameInput = new TextComponent(nameRow.control);
+    nameInput.inputEl.setAttribute('aria-label', t('settingsAuto244'));
+    nameInput
+      .setPlaceholder(t('settingsAuto245'))
+      .setValue(profile.name)
+      .onChange((value) => {
+        profile.name = value.trim();
+        this.debouncedProviderSave(false);
         this.refreshProviderProfilePresentation(profile, disclosureRoot);
       });
-    });
-    new Setting(group).setName(t('settingsAuto244')).addText((text) => {
-      text.inputEl.setAttribute('aria-label', t('settingsAuto244'));
-      text
-        .setPlaceholder(t('settingsAuto245'))
-        .setValue(profile.name)
-        .onChange((value) => {
-          profile.name = value.trim();
-          this.debouncedProviderSave(false);
-          this.refreshProviderProfilePresentation(profile, disclosureRoot);
-        });
-    });
     this.buildProviderStrategySelector(group, profile);
-    this.createSettingsNotice(group, {
-      text:
-        profile.strategy === 'openAIChatGPT'
-          ? t('providerChatGPTSetup')
-          : profile.strategy === 'gemini'
-            ? t('providerGeminiSetup')
-            : t('settingsProviderSetupSteps'),
-      tone: 'info',
-      icon: 'list-checks',
-    });
+    if (profile.strategy === 'openAIChatGPT' || profile.strategy === 'gemini') {
+      this.createSettingsNotice(group, {
+        text:
+          profile.strategy === 'openAIChatGPT'
+            ? t('providerChatGPTSetup')
+            : t('providerGeminiSetup'),
+        tone: 'info',
+        icon: 'info',
+      });
+    }
     if (profile.strategy === 'openAIChatGPT') {
       buildChatGPTLoginSettings(group, profile.id, async () => {
         if (
@@ -5795,36 +4461,34 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         )
           return;
         this.invalidateProviderProfileVerification(profile);
-        const saved = await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false });
+        const saved = await this.plugin.saveSettings({ reinitSearch: true, reinitMcp: false });
         if (!saved.success) throw new Error(t('settingsApplyFailed'));
         this.notifyProviderModelsChanged();
         this.refreshProvidersTab(profile.id);
       });
-      new Setting(group)
-        .setName(t('providerBaseUrl'))
-        .setDesc(t('providerChatGPTEndpointFixed'));
+      createRow(group, {
+        label: t('providerBaseUrl'),
+        description: t('providerChatGPTEndpointFixed'),
+      });
       return;
     }
     if (profile.strategy === 'gemini') {
-      new Setting(group)
-        .setName(t('geminiAuthModeLabel'))
-        .setDesc(t('geminiAuthModeDesc'))
-        .addDropdown((dropdown) => {
-          dropdown.addOption('apiKey', t('geminiAuthModeApiKey'));
-          dropdown.addOption('oauth', t('geminiAuthModeOAuth'));
-          dropdown.selectEl.setAttribute('aria-label', t('geminiAuthModeLabel'));
-          dropdown.setValue(profile.geminiAuthMode ?? 'apiKey').onChange((value) => {
-            const mode = value === 'oauth' ? 'oauth' : 'apiKey';
-            if ((profile.geminiAuthMode ?? 'apiKey') === mode) return;
-            googleGeminiOAuth.cancelLogin(profile.id);
-            profile.geminiAuthMode = mode;
-            profile.baseUrl =
-              mode === 'apiKey' ? this.getProviderStrategyDefaultBaseUrl('gemini') : undefined;
-            this.invalidateProviderProfileVerification(profile);
-            this.debouncedProviderSave();
-            this.refreshProvidersTab(profile.id);
-          });
-        });
+      const authModeRow = createRow(group, { label: t('geminiAuthModeLabel') });
+      const authModeDropdown = new DropdownComponent(authModeRow.control);
+      authModeDropdown.addOption('apiKey', t('geminiAuthModeApiKey'));
+      authModeDropdown.addOption('oauth', t('geminiAuthModeOAuth'));
+      authModeDropdown.selectEl.setAttribute('aria-label', t('geminiAuthModeLabel'));
+      authModeDropdown.setValue(profile.geminiAuthMode ?? 'apiKey').onChange((value) => {
+        const mode = value === 'oauth' ? 'oauth' : 'apiKey';
+        if ((profile.geminiAuthMode ?? 'apiKey') === mode) return;
+        googleGeminiOAuth.cancelLogin(profile.id);
+        profile.geminiAuthMode = mode;
+        profile.baseUrl =
+          mode === 'apiKey' ? this.getProviderStrategyDefaultBaseUrl('gemini') : undefined;
+        this.invalidateProviderProfileVerification(profile);
+        this.debouncedProviderSave();
+        this.refreshProvidersTab(profile.id);
+      });
       if (profile.geminiAuthMode === 'oauth') {
         buildGeminiLoginSettings(group, profile.id, async () => {
           if (
@@ -5834,109 +4498,107 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           )
             return;
           this.invalidateProviderProfileVerification(profile);
-          const saved = await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false });
+          const saved = await this.plugin.saveSettings({ reinitSearch: true, reinitMcp: false });
           if (!saved.success) throw new Error(t('settingsApplyFailed'));
           this.notifyProviderModelsChanged();
           this.refreshProvidersTab(profile.id);
         });
-        new Setting(group)
-          .setName(t('providerBaseUrl'))
-          .setDesc(t('providerGeminiEndpointFixed'));
+        createRow(group, {
+          label: t('providerBaseUrl'),
+          description: t('providerGeminiEndpointFixed'),
+        });
         return;
       }
     }
     if (shouldShowProviderApiKey(this.getProfileApiKeyVisibilityKey(profile))) {
       const keyLabel = t('apiKey');
-      let apiKeyInput: HTMLInputElement | null = null;
       let keyStateNotice: HTMLElement | null = null;
-      const keySetting = new Setting(group).setName(keyLabel);
-      if (profile.strategy === 'ollama') {
-        keySetting.setDesc(t('providerOllamaApiKeyDesc'));
-      }
-      keySetting
-        .addText((text) => {
-          apiKeyInput = text.inputEl;
-          text.inputEl.type = 'password';
-          text.inputEl.autocomplete = 'off';
-          text.inputEl.setAttribute('aria-label', keyLabel);
-          text
-            .setPlaceholder(
-              profile.strategy === 'gemini'
-                ? 'AIza...'
-                : profile.strategy === 'opencode'
-                  ? 'oc_sk_...'
-                  : 'sk-...',
-            )
-            .setValue(profile.apiKey)
-            .onChange((value) => {
-              const nextApiKey = value.trim();
-              if (profile.apiKey === nextApiKey) return;
-              profile.apiKey = nextApiKey;
-              if (keyStateNotice) keyStateNotice.hidden = nextApiKey.length > 0;
-              this.invalidateProviderProfileVerification(profile);
-              this.debouncedProviderSave();
-              this.refreshProviderProfilePresentation(profile, disclosureRoot);
-            });
-        })
-        .addExtraButton((button) => {
-          const showLabel = t('providerApiKeyShow');
-          const hideLabel = t('providerApiKeyHide');
-          button.setIcon('eye').setTooltip(showLabel);
-          button.extraSettingsEl.setAttribute('aria-pressed', 'false');
-          button.onClick(() => {
-            if (!apiKeyInput) return;
-            const isVisible = apiKeyInput.type === 'text';
-            apiKeyInput.type = isVisible ? 'password' : 'text';
-            button.extraSettingsEl.setAttribute('aria-pressed', String(!isVisible));
-            button
-              .setIcon(isVisible ? 'eye' : 'eye-off')
-              .setTooltip(isVisible ? showLabel : hideLabel);
+      const keyRow = createRow(group, { label: keyLabel });
+      const keyInput = new TextComponent(keyRow.control);
+      keyInput.inputEl.type = 'password';
+      keyInput.inputEl.autocomplete = 'off';
+      keyInput.inputEl.setAttribute('aria-label', keyLabel);
+      keyInput
+        .setPlaceholder(
+          profile.strategy === 'gemini'
+            ? 'AIza...'
+            : profile.strategy === 'opencode'
+              ? 'oc_sk_...'
+              : profile.strategy === 'commandCode'
+                ? 'user_...'
+                : 'sk-...',
+        )
+        .setValue(profile.apiKey)
+        .onChange((value) => {
+          const nextApiKey = value.trim();
+          if (profile.apiKey === nextApiKey) return;
+          profile.apiKey = nextApiKey;
+          if (keyStateNotice) keyStateNotice.hidden = nextApiKey.length > 0;
+          this.invalidateProviderProfileVerification(profile);
+          this.debouncedProviderSave();
+          this.refreshProviderProfilePresentation(profile, disclosureRoot, {
+            refreshModels: true,
+            clearValidation: true,
           });
         });
+      const showLabel = t('providerApiKeyShow');
+      const hideLabel = t('providerApiKeyHide');
+      const eyeButton = createIconButton(keyRow.control, {
+        icon: 'eye',
+        ariaLabel: showLabel,
+        title: showLabel,
+      });
+      eyeButton.setAttribute('aria-pressed', 'false');
+      eyeButton.addEventListener('click', () => {
+        const isVisible = keyInput.inputEl.type === 'text';
+        keyInput.inputEl.type = isVisible ? 'password' : 'text';
+        eyeButton.setAttribute('aria-pressed', String(!isVisible));
+        const nextLabel = isVisible ? showLabel : hideLabel;
+        eyeButton.setAttribute('aria-label', nextLabel);
+        eyeButton.setAttribute('title', nextLabel);
+        refreshIconButtonIcon(eyeButton, isVisible ? 'eye' : 'eye-off');
+      });
       keyStateNotice =
         profile.strategy === 'ollama' && !shouldRequireProviderApiKey('ollama', profile.baseUrl)
           ? null
           : this.appendProviderKeyStateNotice(group, profile);
     }
     if (providerStrategyUsesEditableBaseUrl(profile.strategy)) {
-      new Setting(group)
-        .setName(t('providerBaseUrl'))
-        .setDesc(this.getProviderBaseUrlDescription(profile.strategy))
-        .addText((text) => {
-          text.inputEl.setAttribute('aria-label', t('providerBaseUrl'));
-          text
-            .setPlaceholder(this.getProviderStrategyDefaultBaseUrl(profile.strategy))
-            .setValue(profile.baseUrl ?? '')
-            .onChange((value) => {
-              const nextBaseUrl = value.trim();
-              if ((profile.baseUrl ?? '') === nextBaseUrl) return;
-              profile.baseUrl = nextBaseUrl;
-              this.invalidateProviderProfileVerification(profile);
-              this.debouncedProviderSave();
-              this.refreshProviderProfilePresentation(profile, disclosureRoot);
-            });
+      const baseUrlRow = createRow(group, { label: t('providerBaseUrl') });
+      const baseUrlInput = new TextComponent(baseUrlRow.control);
+      baseUrlInput.inputEl.setAttribute('aria-label', t('providerBaseUrl'));
+      baseUrlInput
+        .setPlaceholder(this.getProviderStrategyDefaultBaseUrl(profile.strategy))
+        .setValue(profile.baseUrl ?? '')
+        .onChange((value) => {
+          const nextBaseUrl = value.trim();
+          if ((profile.baseUrl ?? '') === nextBaseUrl) return;
+          profile.baseUrl = nextBaseUrl;
+          this.invalidateProviderProfileVerification(profile);
+          this.debouncedProviderSave();
+          this.refreshProviderProfilePresentation(profile, disclosureRoot, {
+            refreshModels: true,
+            clearValidation: true,
+          });
         });
     }
-  }
-
-  private getProviderBaseUrlDescription(strategy: ProviderStrategyKey): string {
-    switch (strategy) {
-      case 'opencode':
-        return t('providerOpenCodeBaseUrlDesc');
-      case 'ollama':
-        return t('providerOllamaBaseUrlDesc');
-      case 'openai':
-        return t('providerOpenAIBaseUrlDesc');
-      case 'claude':
-        return t('providerClaudeBaseUrlDesc');
-      case 'openRouter':
-        return t('providerOpenRouterBaseUrlDesc');
-      case 'gemini':
-        return t('providerGeminiBaseUrlDesc');
-      case 'openAICompatible':
-        return t('providerCustomBaseUrlDesc');
-      default:
-        return '';
+    if (profile.strategy === 'opencode') {
+      const planRow = createRow(group, { label: t('providerOpenCodePlanName') });
+      const planDropdown = new DropdownComponent(planRow.control);
+      planDropdown.addOption('zen', t('providerOpenCodePlanZen'));
+      planDropdown.addOption('go', t('providerOpenCodePlanGo'));
+      planDropdown.selectEl.setAttribute('aria-label', t('providerOpenCodePlanName'));
+      planDropdown
+        .setValue(resolveOpenCodePlan(profile.baseUrl) === 'go' ? 'go' : 'zen')
+        .onChange((value) => {
+          if (value !== 'zen' && value !== 'go') return;
+          const nextBaseUrl = value === 'go' ? OPENCODE_GO_BASE_URL : OPENCODE_DEFAULT_BASE_URL;
+          if ((profile.baseUrl ?? '') === nextBaseUrl) return;
+          profile.baseUrl = nextBaseUrl;
+          this.invalidateProviderProfileVerification(profile);
+          this.debouncedProviderSave();
+          this.refreshProvidersTab(profile.id);
+        });
     }
   }
 
@@ -5947,51 +4609,60 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
   ): void {
     containerEl.empty();
     containerEl.dataset.providerTone = tone;
-    if (
-      tone !== 'needs-key' &&
-      tone !== 'needs-url' &&
-      tone !== 'needs-models' &&
-      tone !== 'failed'
-    ) {
-      return;
-    }
-    this.createSettingsNotice(containerEl, {
-      text:
-        tone === 'needs-key'
-          ? this.getProviderAuthRequiredText(profile)
-          : tone === 'needs-url'
-            ? t('providerSummaryNeedsBaseUrl')
-            : tone === 'failed'
-              ? t('providerSummaryValidationFailed')
-              : t('providerSummaryNeedsModels'),
-      tone: 'warning',
-      icon:
-        tone === 'needs-key'
-          ? 'key-round'
-          : tone === 'needs-url'
-            ? 'link'
-            : tone === 'failed'
-              ? 'triangle-alert'
-              : 'list-plus',
+    const message =
+      tone === 'needs-key'
+        ? this.getProviderAuthRequiredText(profile)
+        : tone === 'needs-url'
+          ? t('providerSummaryNeedsBaseUrl')
+          : tone === 'failed'
+            ? t('providerSummaryValidationFailed')
+            : tone === 'needs-models'
+              ? t('providerSummaryNeedsModels')
+              : tone === 'disabled'
+                ? t('providerDisabledReason')
+                : '';
+    containerEl.hidden = message === '';
+    if (message === '') return;
+    createToneStatus(containerEl, {
+      tone:
+        tone === 'failed'
+          ? 'danger'
+          : tone === 'disabled'
+            ? 'neutral'
+            : tone === 'needs-key' || tone === 'needs-url' || tone === 'needs-models'
+              ? 'warning'
+              : 'neutral',
+      text: message,
+      className: 'superpower-inside-provider-attention-status',
     });
   }
 
   private refreshProviderProfilePresentation(
     profile: ProviderProfileConfig,
     disclosureRoot: HTMLElement | null,
+    options: { refreshModels?: boolean; clearValidation?: boolean } = {},
   ): void {
     if (!disclosureRoot?.isConnected) return;
     const tone = resolveProviderProfileTone(profile);
     disclosureRoot
-      .querySelector<HTMLElement>('.superpower-inside-settings-disclosure-title')
+      .querySelector<HTMLElement>('.superpower-inside-provider-title-name')
       ?.setText(getProviderProfileDisplayName(profile));
+    disclosureRoot
+      .querySelector<HTMLElement>('.superpower-inside-disclosure-description')
+      ?.setText(t('providerModelCountLine', { general: profile.models.length }));
+    this.refreshProviderQuotas(profile.id);
     const status = disclosureRoot.querySelector<HTMLElement>(
       '.superpower-inside-provider-disclosure-status',
     );
     if (status && status.dataset.providerTone !== tone) {
-      status.className = `superpower-inside-provider-disclosure-status is-${tone}`;
+      const statusTone = getProviderProfileStatusTone(tone);
+      for (const candidate of ['neutral', 'success', 'warning', 'danger'] as const) {
+        status.toggleClass(`is-${candidate}`, candidate === statusTone);
+      }
       status.dataset.providerTone = tone;
-      status.setText(this.getProviderProfileStatusLabel(tone, profile));
+      const statusText = status.querySelector<HTMLElement>('.superpower-inside-tone-status-text');
+      if (statusText) statusText.setText(this.getProviderProfileStatusLabel(tone, profile));
+      else status.setText(this.getProviderProfileStatusLabel(tone, profile));
     }
     const attention = disclosureRoot.querySelector<HTMLElement>(
       '.superpower-inside-provider-profile-attention',
@@ -6004,6 +4675,14 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         '.superpower-inside-provider-remove-warning .superpower-inside-settings-notice-text',
       )
       ?.setText(t('providerRemoveWarning', { provider: getProviderProfileDisplayName(profile) }));
+    if (options.clearValidation) {
+      disclosureRoot
+        .querySelector<HTMLElement>('.superpower-inside-provider-validation-status')
+        ?.setText('');
+    }
+    if (options.refreshModels) this.providerModelSectionRenderers.get(profile.id)?.();
+    const chevron = disclosureRoot.querySelector<HTMLElement>('.superpower-inside-disclosure-icon');
+    if (chevron) setIcon(chevron, 'chevron-right');
     this.refreshProviderStatusSection();
   }
 
@@ -6032,7 +4711,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     if (tone === 'needs-key')
       return profile.strategy === 'openAIChatGPT' ||
         (profile.strategy === 'gemini' && profile.geminiAuthMode === 'oauth')
-        ? this.getProviderAuthRequiredText(profile)
+        ? t('providerStatusNeedsLogin')
         : t('providerStatusNeedsKey');
     if (tone === 'needs-url') return t('providerStatusNeedsBaseUrl');
     if (tone === 'needs-models') return t('providerStatusNeedsModels');
@@ -6041,9 +4720,9 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
   }
 
   private getProviderAuthRequiredText(profile: ProviderProfileConfig): string {
-    if (profile.strategy === 'openAIChatGPT') return t('chatGPTOAuthRequired');
+    if (profile.strategy === 'openAIChatGPT') return t('providerSummaryNeedsLogin');
     if (profile.strategy === 'gemini' && profile.geminiAuthMode === 'oauth') {
-      return t('geminiOAuthRequired');
+      return t('providerSummaryNeedsLogin');
     }
     return t('providerSummaryNeedsKey');
   }
@@ -6059,48 +4738,32 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       const expanded = key === this.expandedProviderProfileId;
       disclosure.toggleClass('is-open', expanded);
       disclosure
-        .querySelector<HTMLElement>('.superpower-inside-settings-disclosure-button')
+        .querySelector<HTMLElement>('.superpower-inside-disclosure-button')
         ?.setAttribute('aria-expanded', String(expanded));
-      disclosure
-        .querySelector<HTMLElement>('.superpower-inside-settings-disclosure-content')
-        ?.toggleClass('is-collapsed', !expanded);
+      const panel = disclosure.querySelector<HTMLElement>('.superpower-inside-disclosure-panel');
+      panel?.toggleClass('is-collapsed', !expanded);
+      if (panel) panel.inert = !expanded;
     }
   }
 
   private openProviderPicker(): void {
-    const icons: Partial<Record<ProviderStrategyKey, string>> = {
-      openAIChatGPT: 'sparkles',
-      opencode: 'terminal',
-      gemini: 'sparkle',
-      claude: 'brain',
-      ollama: 'hard-drive',
-      openRouter: 'route',
-      openai: 'key-round',
-      openAICompatible: 'plug',
-    };
-    const options: ProviderPickerOption[] = getChatProviderStrategies().map((strategy) => ({
-      strategy,
-      label: getProviderStrategyLabels()[strategy],
-      description: getProviderStrategyDescription(strategy),
-      icon: icons[strategy] ?? 'plug',
-      recommended: strategy === 'openAIChatGPT',
-      legacy: strategy === 'openai',
-    }));
-    new ProviderPickerModal(this.app, options, (strategy) => {
-      this.createProviderProfile(strategy);
+    new ProviderPickerModal(this.app, buildProviderPickerOptions(), (option) => {
+      this.createProviderProfile(option.strategy, option.baseUrl, option.profileName);
     }).open();
   }
 
-  private createProviderProfile(strategy: ProviderStrategyKey = 'openAIChatGPT'): void {
+  private createProviderProfile(
+    strategy: ProviderStrategyKey = 'openAIChatGPT',
+    baseUrl?: string,
+    profileName?: string,
+  ): void {
     const id = this.createProviderProfileId();
-    const apiFormat = getDefaultProviderApiFormat(strategy);
     this.plugin.settings.providerProfiles.push({
       id,
-      name: getProviderStrategyLabels()[strategy],
+      name: profileName?.trim() || getProviderStrategyLabels()[strategy],
       strategy,
       apiKey: '',
-      baseUrl: this.getProviderStrategyDefaultBaseUrl(strategy) || undefined,
-      ...(apiFormat ? { apiFormat } : {}),
+      baseUrl: baseUrl?.trim() || this.getProviderStrategyDefaultBaseUrl(strategy) || undefined,
       ...(strategy === 'gemini' ? { geminiAuthMode: 'apiKey' as const } : {}),
       enabled: true,
       models: [],
@@ -6137,7 +4800,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       ? Array.from(disclosure?.querySelectorAll<HTMLElement>('[aria-label]') ?? []).find(
           (el) => el.getAttribute('aria-label') === targetLabel,
         )
-      : disclosure?.querySelector<HTMLElement>('.superpower-inside-settings-disclosure-button');
+      : disclosure?.querySelector<HTMLElement>('.superpower-inside-disclosure-button');
     window.setTimeout(() => {
       if (focusTarget?.isConnected) focusTarget.focus();
     }, 0);
@@ -6165,7 +4828,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           this.expandedProviderProfileId = null;
         }
         try {
-          const saved = await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false });
+          const saved = await this.plugin.saveSettings({ reinitSearch: true, reinitMcp: false });
           if (!saved.success) throw new Error(t('settingsApplyFailed'));
         } catch (err) {
           this.plugin.settings.providerProfiles = previousProfiles;
@@ -6185,248 +4848,193 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     containerEl: HTMLElement,
     profile: ProviderProfileConfig,
   ): void {
-    const strategySetting = new Setting(containerEl)
-      .setName(t('providerStrategyLabel'))
-      .setDesc(getProviderStrategyDescription(profile.strategy));
-    strategySetting.addDropdown((dropdown) => {
-      for (const strategy of getChatProviderStrategies()) {
-        dropdown.addOption(strategy, getProviderStrategyLabels()[strategy]);
-      }
-      dropdown.selectEl.setAttribute('aria-label', t('providerStrategyLabel'));
-      dropdown.setValue(profile.strategy).onChange((value) => {
-        const strategy = value as ProviderStrategyKey;
-        if (profile.strategy === strategy) return;
-        chatGPTOAuth.cancelLogin(profile.id);
-        googleGeminiOAuth.cancelLogin(profile.id);
-        const previousDefault = this.getProviderStrategyDefaultBaseUrl(profile.strategy);
-        const nextDefault = this.getProviderStrategyDefaultBaseUrl(strategy);
-        if (!providerStrategyUsesEditableBaseUrl(strategy)) {
-          profile.baseUrl = undefined;
-        } else if (!profile.baseUrl?.trim() || profile.baseUrl === previousDefault) {
-          profile.baseUrl = nextDefault || undefined;
-        }
-        const defaultName = getProviderStrategyLabels()[profile.strategy];
-        if (!profile.name || profile.name === defaultName)
-          profile.name = getProviderStrategyLabels()[strategy];
-        profile.apiFormat = getDefaultProviderApiFormat(strategy);
-        if (strategy === 'gemini') {
-          profile.geminiAuthMode = profile.geminiAuthMode ?? 'apiKey';
-        } else {
-          delete profile.geminiAuthMode;
-        }
-        profile.strategy = strategy;
-        strategySetting.setDesc(getProviderStrategyDescription(strategy));
-        this.invalidateProviderProfileVerification(profile);
-        this.debouncedProviderSave();
-        this.refreshProvidersTab(profile.id);
-      });
-    });
-    if (supportsProviderApiFormatSelection(profile.strategy)) {
-      new Setting(containerEl)
-        .setName(t('providerApiFormatLabel'))
-        .setDesc(t('providerApiFormatDesc'))
-        .addDropdown((dropdown) => {
-          for (const format of PROVIDER_API_FORMATS) {
-            dropdown.addOption(format, getProviderApiFormatLabel(format));
-          }
-          dropdown.selectEl.setAttribute('aria-label', t('providerApiFormatLabel'));
-          dropdown
-            .setValue(profile.apiFormat ?? getDefaultProviderApiFormat(profile.strategy) ?? 'chat')
-            .onChange((value) => {
-              const apiFormat = normalizeProviderApiFormat(value);
-              if (!apiFormat || profile.apiFormat === apiFormat) return;
-              profile.apiFormat = apiFormat;
-              this.invalidateProviderProfileVerification(profile);
-              this.debouncedProviderSave();
-              this.refreshProvidersTab(profile.id);
-            });
-        });
+    const strategyRow = createRow(containerEl, { label: t('providerStrategyLabel') });
+    const dropdown = new DropdownComponent(strategyRow.control);
+    for (const strategy of getChatProviderStrategies()) {
+      dropdown.addOption(strategy, getProviderStrategyLabels()[strategy]);
     }
+    dropdown.selectEl.setAttribute('aria-label', t('providerStrategyLabel'));
+    dropdown.setValue(profile.strategy).onChange((value) => {
+      const strategy = value as ProviderStrategyKey;
+      if (profile.strategy === strategy) return;
+      chatGPTOAuth.cancelLogin(profile.id);
+      googleGeminiOAuth.cancelLogin(profile.id);
+      const nextDefault = this.getProviderStrategyDefaultBaseUrl(strategy);
+      if (providerStrategyUsesEditableBaseUrl(strategy) || strategy === 'opencode') {
+        profile.baseUrl = nextDefault || undefined;
+      } else {
+        profile.baseUrl = undefined;
+      }
+      if (isDefaultProviderName(profile.strategy, profile.name))
+        profile.name = getProviderStrategyLabels()[strategy];
+      if (strategy === 'gemini') {
+        profile.geminiAuthMode = profile.geminiAuthMode ?? 'apiKey';
+      } else {
+        delete profile.geminiAuthMode;
+      }
+      profile.strategy = strategy;
+      this.invalidateProviderProfileVerification(profile);
+      this.debouncedProviderSave();
+      this.refreshProvidersTab(profile.id);
+    });
   }
 
   private buildProviderProfileModelSection(
     containerEl: HTMLElement,
     profile: ProviderProfileConfig,
-    kind: ProviderModelKind,
     statusEl: HTMLElement,
   ): void {
     const section = containerEl.createDiv({
       cls: 'superpower-inside-provider-model-group superpower-inside-provider-profile-model-section',
     });
+    const render = (): void => {
+      this.populateProviderProfileModelSection(section, profile, statusEl);
+    };
+    this.providerModelSectionRenderers.set(profile.id, render);
+    render();
+  }
+
+  private populateProviderProfileModelSection(
+    section: HTMLElement,
+    profile: ProviderProfileConfig,
+    statusEl: HTMLElement,
+  ): void {
+    section.empty();
     const header = section.createDiv({
       cls: 'superpower-inside-provider-model-group-header',
     });
     header.createDiv({
       cls: 'superpower-inside-provider-group-title',
-      text: kind === 'embedding' ? t('providerEmbeddingModels') : t('providerGeneralModels'),
+      text: t('providerGeneralModels'),
     });
     const toolbar = header.createDiv({ cls: 'superpower-inside-provider-model-actions' });
-    if (kind === 'general') {
-      const fetchButton = toolbar.createEl('button', {
-        cls: 'superpower-inside-provider-model-fetch-btn',
-        attr: { type: 'button', 'aria-label': t('fetchModels'), title: t('fetchModels') },
+    const fetchButton = createButton(toolbar, {
+      label: t('fetchModels'),
+      icon: 'download',
+      variant: 'secondary',
+      className: 'superpower-inside-provider-model-fetch-btn',
+      ariaLabel: t('fetchModels'),
+    });
+    fetchButton.title = t('fetchModels');
+    fetchButton.addEventListener('click', () => {
+      void runActionWithFeedback({
+        button: fetchButton,
+        action: async () => {
+          const setupWarning = this.getProviderConnectionSetupWarning(profile);
+          if (setupWarning) {
+            statusEl.setText(setupWarning);
+            return { status: 'error', detail: setupWarning, notice: setupWarning };
+          }
+          const { fetchProviderModelsForStrategy } = await import('./llm/validation');
+          const result = await fetchProviderModelsForStrategy(profile.strategy, {
+            ...profile,
+            models: profile.models.map((model) => model.id),
+          });
+          if (!result.valid) {
+            const detail = formatUserFacingDetail(result.error);
+            statusEl.setText(detail);
+            return { status: 'error', detail, notice: detail };
+          }
+          const candidates =
+            result.modelDetails && result.modelDetails.length > 0
+              ? result.modelDetails
+              : result.models.map((id) => ({ id }));
+          this.openProviderModelImportModal(profile, candidates, statusEl);
+          return {
+            status: 'success',
+            detail: t('providerImportFound', { count: candidates.length }),
+            notice: false,
+          };
+        },
       });
-      setIcon(fetchButton, 'download');
-      fetchButton.createSpan({ text: t('fetchModels') });
-      fetchButton.addEventListener('click', () => {
-        void runActionWithFeedback({
-          button: fetchButton,
-          action: async () => {
-            const setupWarning = this.getProviderConnectionSetupWarning(profile);
-            if (setupWarning) {
-              statusEl.setText(setupWarning);
-              return { status: 'error', detail: setupWarning, notice: setupWarning };
-            }
-            const { fetchProviderModelsForStrategy } = await import('./llm/validation');
-            const result = await fetchProviderModelsForStrategy(profile.strategy, {
-              ...profile,
-              models: profile.models.map((model) => model.id),
-            });
-            if (!result.valid) {
-              const detail = String(result.error);
-              statusEl.setText(detail);
-              return { status: 'error', detail, notice: detail };
-            }
-            const candidates =
-              result.modelDetails && result.modelDetails.length > 0
-                ? result.modelDetails
-                : result.models.map((id) => ({ id }));
-            this.openProviderModelImportModal(profile, candidates, statusEl);
-            return {
-              status: 'success',
-              detail: t('providerImportFound', { count: candidates.length }),
-              notice: false,
-            };
-          },
-        });
-      });
-    }
+    });
     const manual = this.createSettingsDisclosure(
       section,
-      'manual-' + kind,
+      'manual-general',
       t('settingsAddModelManually'),
       undefined,
       { idPrefix: 'superpower-inside-model-' + profile.id },
     );
-    if (kind === 'embedding' && profile.models.every((model) => model.kind !== kind))
-      manual.button.click();
-    const addRow = manual.content.createDiv({ cls: 'superpower-inside-provider-model-add-row' });
-    const input = addRow.createEl('input', {
-      type: 'text',
-      placeholder: kind === 'embedding' ? 'text-embedding-3-small' : 'gpt-4o-mini',
-      cls: 'superpower-inside-provider-model-add-input',
-      attr: {
-        'aria-label':
-          kind === 'embedding' ? t('providerEmbeddingModelId') : t('providerChatModelId'),
-      },
+    const addRow = createRow(manual.content, { label: t('providerChatModelId') });
+    const modelInput = new TextComponent(addRow.control);
+    modelInput.inputEl.setAttribute('aria-label', t('providerChatModelId'));
+    modelInput.setPlaceholder('gpt-4o-mini');
+    const addButton = createIconButton(addRow.control, {
+      icon: 'plus',
+      ariaLabel: t('providerAddGeneralModel'),
+      title: t('providerAddGeneralModel'),
     });
-    const addButton = addRow.createEl('button', {
-      cls: 'superpower-inside-provider-model-add-btn',
-      attr: {
-        type: 'button',
-        'aria-label':
-          kind === 'embedding' ? t('providerAddEmbeddingModel') : t('providerAddGeneralModel'),
-        title: kind === 'embedding' ? t('providerAddEmbeddingModel') : t('providerAddGeneralModel'),
-      },
-    });
-    setIcon(addButton, 'plus');
     const updateAddButtonState = (): void => {
-      addButton.disabled = !input.value.trim();
+      addButton.disabled = !modelInput.inputEl.value.trim();
     };
     const addModel = (): void => {
-      const id = input.value.trim();
+      const id = modelInput.inputEl.value.trim();
       if (!id) return;
-      profile.models = upsertProviderProfileModel(
-        profile.models,
-        createProviderModel(id, kind, {
-          chatStatus: kind === 'general' ? 'unknown' : 'unknown',
-          embeddingStatus: kind === 'embedding' ? 'unknown' : 'unknown',
-        }),
-      );
-      input.value = '';
+      profile.models = upsertProviderProfileModel(profile.models, createProviderModel(id));
+      modelInput.setValue('');
+      updateAddButtonState();
       this.debouncedProviderSave();
       this.refreshProvidersTab(profile.id);
     };
     addButton.addEventListener('click', addModel);
-    input.addEventListener('input', updateAddButtonState);
-    input.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' || !input.value.trim()) return;
+    modelInput.inputEl.addEventListener('input', updateAddButtonState);
+    modelInput.inputEl.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || !modelInput.inputEl.value.trim()) return;
       event.preventDefault();
       addModel();
     });
     updateAddButtonState();
     const list = section.createDiv({
-      cls: 'superpower-inside-settings-model-list superpower-inside-provider-model-list',
+      cls: 'superpower-inside-provider-model-list',
     });
-    const models = profile.models.filter((model) => model.kind === kind);
+    const models = profile.models.filter((model) => model.kind === 'general');
     if (models.length === 0) {
       list.createDiv({
-        cls: 'superpower-inside-provider-empty-models',
+        cls: 'superpower-inside-settings-empty',
         text: t('providerNoModelsAdded'),
       });
       return;
     }
     for (const model of models) {
-      const item = list.createDiv({ cls: 'superpower-inside-settings-model-item' });
-      item.createSpan({ cls: 'superpower-inside-provider-model-name', text: model.id });
-      if (kind === 'general' && supportsProviderApiFormatSelection(profile.strategy)) {
-        const format =
-          resolveProviderModelApiFormat(profile.apiFormat, model) ??
-          getDefaultProviderApiFormat(profile.strategy);
+      const row = createRow(list, { label: model.id });
+      row.root.addClass('superpower-inside-provider-model-row');
+      row.labelEl?.addClass('superpower-inside-provider-model-name');
+      if (showsProviderModelApiFormat(profile.strategy)) {
+        const format = resolveAutomaticProviderApiFormat(profile.strategy, profile.baseUrl, model);
         if (format) {
-          item.createSpan({
+          row.control.createSpan({
             cls: 'superpower-inside-provider-model-format',
             text: getProviderApiFormatLabel(format),
           });
         }
       }
-      const capabilityRow = item.createSpan({
-        cls: 'superpower-inside-provider-model-capabilities',
+      const chatStatus = model.verification.chatStatus;
+      const capability = createToneStatus(row.control, {
+        tone: chatStatus === 'success' ? 'success' : chatStatus === 'failed' ? 'danger' : 'neutral',
+        text: this.getCapabilityLabel(chatStatus),
+        className: 'superpower-inside-provider-model-capability',
       });
-      const status =
-        kind === 'embedding' ? model.verification.embeddingStatus : model.verification.chatStatus;
-      capabilityRow.createSpan({
-        cls: `superpower-inside-provider-model-capability is-${status}`,
-        text: this.getCapabilityLabel(kind === 'embedding' ? 'embedding' : 'chat', status),
-      });
-      const actions = item.createSpan({ cls: 'superpower-inside-provider-model-actions' });
-      const verifyButton = actions.createEl('button', {
-        cls: 'superpower-inside-provider-model-action-btn',
-        attr: {
-          type: 'button',
-          'aria-label':
-            kind === 'embedding' ? t('providerTestEmbeddingModel') : t('providerTestChatModel'),
-          title:
-            kind === 'embedding' ? t('providerTestEmbeddingModel') : t('providerTestChatModel'),
-        },
-      });
-      setIcon(verifyButton, kind === 'embedding' ? 'scan-search' : 'sparkles');
-      verifyButton.createSpan({ text: t('settingsTestModel') });
-      if (model.verification.lastCheckedAt)
-        item.createSpan({
-          cls: 'superpower-inside-provider-model-checked',
-          text: t('settingsLastChecked', {
-            time: new Date(model.verification.lastCheckedAt).toLocaleString(),
-          }),
+      capability.root.dataset.modelStatus = chatStatus ?? 'unknown';
+      if (model.verification.lastError) {
+        row.main.createDiv({
+          cls: 'superpower-inside-row-description superpower-inside-provider-model-error',
+          text: formatUserFacingDetail(model.verification.lastError),
         });
-      if (status === 'failed' && model.verification.lastError)
-        item.createDiv({
-          cls: 'superpower-inside-settings-input-feedback',
-          text: model.verification.lastError,
-        });
+      }
+      const actions = row.control.createSpan({ cls: 'superpower-inside-row-actions' });
+      const verifyButton = createIconButton(actions, {
+        icon: 'sparkles',
+        ariaLabel: t('providerTestChatModel'),
+        title: t('providerTestChatModel'),
+      });
       verifyButton.addEventListener('click', () => {
-        void this.verifyProviderProfileModel(profile, model.id, kind, verifyButton, statusEl);
+        void this.verifyProviderProfileModel(profile, model.id, verifyButton, statusEl);
       });
-      const removeButton = actions.createEl('button', {
-        cls: 'superpower-inside-provider-model-action-btn',
-        attr: {
-          type: 'button',
-          'aria-label': t('providerRemoveModel'),
-          title: t('providerRemoveModel'),
-        },
+      const removeButton = createIconButton(actions, {
+        icon: 'x',
+        ariaLabel: t('settingsRemoveNamed', { name: model.id }),
+        title: t('providerRemoveModel'),
       });
-      setIcon(removeButton, 'x');
-      removeButton.setAttribute('aria-label', t('settingsRemoveNamed', { name: model.id }));
       removeButton.addEventListener('click', () => {
         void this.removeProviderProfileModel(profile, model.id, removeButton);
       });
@@ -6450,7 +5058,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         const previousModels = profile.models;
         profile.models = profile.models.filter((model) => model.id !== modelId);
         try {
-          const saved = await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false });
+          const saved = await this.plugin.saveSettings({ reinitSearch: true, reinitMcp: false });
           if (!saved.success) throw new Error(t('settingsApplyFailed'));
         } catch (err) {
           profile.models = previousModels;
@@ -6476,20 +5084,20 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         const previousModels = profile.models;
         for (const modelId of modelIds) {
           profile.models = upsertProviderProfileModel(profile.models, {
-            ...createProviderModel(modelId, 'general'),
+            ...createProviderModel(modelId),
             ...candidates.find((candidate) => candidate.id === modelId),
           });
         }
         try {
-          const saved = await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false });
+          const saved = await this.plugin.saveSettings({ reinitSearch: true, reinitMcp: false });
           if (!saved.success) throw new Error(t('settingsApplyFailed'));
-          statusEl.setText(t('providerImportAdded', { v0: String(modelIds.length) }));
+          new Notice(t('providerImportAdded', { v0: modelIds.length }));
           this.notifyProviderModelsChanged();
           this.refreshProvidersTab(profile.id);
           return true;
         } catch (err) {
           profile.models = previousModels;
-          const message = err instanceof Error ? err.message : String(err);
+          const message = formatUserFacingError(err);
           statusEl.setText(t('autoSaveFailedNotice', { message }));
           new Notice(t('autoSaveFailedNotice', { message }), 7000);
           return false;
@@ -6502,14 +5110,13 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
   private async verifyProviderProfileModel(
     profile: ProviderProfileConfig,
     modelId: string,
-    kind: ProviderModelKind,
     button: HTMLButtonElement,
     statusEl: HTMLElement,
   ): Promise<void> {
     const previousModels = profile.models;
     const persistVerification = async (): Promise<void> => {
       try {
-        const saved = await this.plugin.saveSettings({ reinitRag: true, reinitMcp: false });
+        const saved = await this.plugin.saveSettings({ reinitSearch: true, reinitMcp: false });
         if (!saved.success) throw new Error(t('settingsApplyFailed'));
       } catch (err) {
         profile.models = previousModels;
@@ -6526,72 +5133,48 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
           return { status: 'error', detail: setupWarning, notice: setupWarning };
         }
         const profileState = resolveProviderProfileState(profile);
-        if (
-          (kind === 'embedding' && !profileState.embeddingSupported) ||
-          (kind === 'general' && !profileState.chatSupported)
-        ) {
+        if (!profileState.chatSupported) {
           const detail = t('providerSummaryNeedsModels');
           statusEl.setText(detail);
           return { status: 'error', detail, notice: detail };
         }
         const validationConfig = {
           ...profile,
-          apiFormat: resolveProviderModelApiFormat(
-            profile.apiFormat,
+          apiFormat: resolveAutomaticProviderApiFormat(
+            profile.strategy,
+            profile.baseUrl,
             profile.models.find((model) => model.id === modelId),
           ),
           models: profile.models.map((model) => model.id),
         };
-        if (kind === 'embedding') {
-          const { testEmbeddingGenerationForStrategy } = await import('./llm/validation');
-          const result = await testEmbeddingGenerationForStrategy(
-            profile.strategy,
-            modelId,
-            validationConfig,
-            this.getTernlightRuntimeOptions(),
-          );
-          profile.models = upsertProviderProfileModel(
-            profile.models,
-            createProviderModel(modelId, 'embedding', {
-              embeddingStatus: result.valid ? 'success' : 'failed',
-              lastError: result.valid ? undefined : String(result.error),
-              lastCheckedAt: Date.now(),
-            }),
-          );
-          await persistVerification();
-          this.notifyProviderModelsChanged();
-          const detail = result.valid
-            ? t('settingsAuto101', { v0: String(modelId) })
-            : t('settingsAuto102', { v0: String(result.error) });
-          statusEl.setText(detail);
-          return result.valid
-            ? { status: 'success' as const, detail }
-            : { status: 'error' as const, detail: String(result.error), notice: detail };
-        }
         const { testProviderGenerationForStrategy } = await import('./llm/validation');
         const result = await testProviderGenerationForStrategy(
           profile.strategy,
           validationConfig,
           modelId,
         );
-        const existing = profile.models.find((model) => model.id === modelId);
+        const previousModel = profile.models.find((model) => model.id === modelId);
         profile.models = upsertProviderProfileModel(
           profile.models,
-          createProviderModel(modelId, existing?.kind === 'embedding' ? 'embedding' : 'general', {
-            chatStatus: result.valid ? 'success' : 'failed',
-            lastError: result.valid ? undefined : String(result.error),
-            lastCheckedAt: Date.now(),
-          }),
+          createProviderModel(
+            modelId,
+            resolveProviderModelVerification(
+              previousModel?.verification ?? { chatStatus: 'unknown' },
+              result,
+              Date.now(),
+            ),
+          ),
         );
         await persistVerification();
         this.notifyProviderModelsChanged();
+        const failureDetail = result.valid ? '' : formatUserFacingDetail(result.error);
         const detail = result.valid
           ? t('settingsAuto264', { v0: String(modelId) })
-          : t('settingsAuto265', { v0: String(result.error) });
+          : t('settingsAuto265', { v0: failureDetail });
         statusEl.setText(detail);
         return result.valid
           ? { status: 'success' as const, detail }
-          : { status: 'error' as const, detail: String(result.error), notice: detail };
+          : { status: 'error' as const, detail: failureDetail, notice: detail };
       },
     });
     this.refreshProvidersTab(profile.id);
@@ -6600,7 +5183,7 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
   private getProviderConnectionSetupWarning(profile: ProviderProfileConfig): string | null {
     const tone = resolveProviderProfileTone(profile);
     if (tone === 'disabled') {
-      return t('ragIndexerEnableProvider', {
+      return t('searchIndexerEnableProvider', {
         provider: getProviderProfileDisplayName(profile),
       });
     }
@@ -6612,27 +5195,19 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
   private getProfileApiKeyVisibilityKey(
     profile: ProviderProfileConfig,
   ):
-    | 'ternlight'
     | 'openai'
     | 'claude'
     | 'ollama'
     | 'ollamaCloud'
     | 'openRouter'
     | 'opencode'
+    | 'commandCode'
     | 'gemini'
     | 'customOpenAI' {
     if (profile.strategy === 'openAICompatible' || profile.strategy === 'openAIChatGPT')
       return 'customOpenAI';
     if (profile.strategy === 'gemini' && profile.geminiAuthMode === 'oauth') return 'customOpenAI';
     return profile.strategy;
-  }
-
-  private getTernlightRuntimeOptions(): TernlightRuntimeOptions {
-    return {
-      app: this.plugin.app,
-      pluginId: this.plugin.manifest?.id ?? 'superpower-inside',
-      pluginVersion: this.plugin.manifest?.version ?? 'development',
-    };
   }
 
   private getProviderStrategyDefaultBaseUrl(strategy: ProviderStrategyKey): string {
@@ -6651,11 +5226,11 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
         return 'https://generativelanguage.googleapis.com/v1beta';
       case 'openRouter':
         return 'https://openrouter.ai/api';
+      case 'commandCode':
+        return COMMAND_CODE_DEFAULT_BASE_URL;
       case 'openAICompatible':
         return 'http://localhost:1234/v1';
       case 'openAIChatGPT':
-        return '';
-      case 'ternlight':
         return '';
       default:
         return '';
@@ -6673,848 +5248,19 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     return id;
   }
 
-  private getFreshProviderValidation(
-    providerKey: string,
-    config: ProviderConfig | CustomOpenAIProviderConfig,
-  ): ProviderValidationSnapshot | undefined {
-    return getFreshProviderValidation(this.plugin.settings.providerValidation, providerKey, config);
-  }
-  private getProviderModelCapabilities(
-    providerKey: string,
-    config: ProviderConfig | CustomOpenAIProviderConfig,
-  ): Record<string, ModelCapabilitySnapshot> {
-    return this.getFreshProviderValidation(providerKey, config)?.modelCapabilities ?? {};
-  }
-  private async recordProviderValidation(
-    providerKey: string,
-    config: ProviderConfig | CustomOpenAIProviderConfig,
-    patch: Partial<ProviderValidationSnapshot>,
-  ): Promise<void> {
-    const checkedAt = Date.now();
-    const current =
-      this.getFreshProviderValidation(providerKey, config) ??
-      ({
-        providerFingerprint: createProviderValidationFingerprint(config),
-        modelCapabilities: {},
-      } satisfies ProviderValidationSnapshot);
-    this.plugin.settings.providerValidation[providerKey] = {
-      ...current,
-      ...patch,
-      providerFingerprint: createProviderValidationFingerprint(config),
-      lastCheckedAt: checkedAt,
-      modelCapabilities: current.modelCapabilities ?? {},
-    };
-    await this.plugin.saveSettingsLight();
-  }
-  private async recordModelCapability(
-    providerKey: string,
-    config: ProviderConfig | CustomOpenAIProviderConfig,
-    modelId: string,
-    capability: 'chatStatus' | 'embeddingStatus',
-    status: ModelCapabilityStatus,
-    error?: string,
-  ): Promise<void> {
-    const checkedAt = Date.now();
-    const current =
-      this.getFreshProviderValidation(providerKey, config) ??
-      ({
-        providerFingerprint: createProviderValidationFingerprint(config),
-        modelCapabilities: {},
-      } satisfies ProviderValidationSnapshot);
-    const modelCapabilities = { ...(current.modelCapabilities ?? {}) };
-    modelCapabilities[modelId] = mergeModelCapability(
-      modelCapabilities[modelId],
-      {
-        [capability]: status,
-        ...(error ? { lastError: error } : { lastError: undefined }),
-      },
-      checkedAt,
-    );
-    this.plugin.settings.providerValidation[providerKey] = {
-      ...current,
-      providerFingerprint: createProviderValidationFingerprint(config),
-      serverReachable: status === 'success' || current.serverReachable,
-      authenticated:
-        capability === 'chatStatus' && status === 'success' ? true : current.authenticated,
-      generationTested:
-        capability === 'chatStatus' && status === 'success' ? true : current.generationTested,
-      lastCheckedAt: checkedAt,
-      lastError: error,
-      modelCapabilities,
-    };
-    await this.plugin.saveSettingsLight();
-  }
-  private getEmbeddingValidationKeyForTarget(
-    target: ProviderSettingsTarget,
-  ): EmbeddingProviderKey | null {
-    if (target.kind === 'custom') {
-      return `customOpenAI:${target.config.id}`;
-    }
-    if (target.key === 'openai' || target.key === 'openRouter' || target.key === 'ollama') {
-      return target.key;
-    }
-    return null;
-  }
-  private getCapabilityLabel(
-    kind: 'chat' | 'embedding',
-    status: ModelCapabilityStatus | undefined,
-  ): string {
-    if (kind === 'chat') {
-      if (status === 'success') return t('providerModelChatVerified');
-      if (status === 'failed') return t('providerModelChatFailed');
-      return t('providerModelChatUnknown');
-    }
-    if (status === 'success') return t('providerModelEmbeddingVerified');
-    if (status === 'failed') return t('providerModelEmbeddingFailed');
-    return t('providerModelEmbeddingUnknown');
-  }
-  private getProviderVisualState(target: ProviderSettingsTarget): ProviderVisualState {
-    const { config } = target;
-    const apiKeyVisibilityKey = target.kind === 'custom' ? 'customOpenAI' : target.key;
-    const apiKeyRequired = shouldRequireProviderApiKey(apiKeyVisibilityKey, config.baseUrl);
-    const hasApiKey = !apiKeyRequired || config.apiKey.trim().length > 0;
-    const modelCount = config.models.length;
-    const validation = this.getFreshProviderValidation(target.key, config);
-    const readiness = resolveProviderReadiness({
-      enabled: config.enabled,
-      modelCount,
-      apiKeyRequired,
-      hasApiKey,
-      validation,
-    });
-    const modelLabel =
-      modelCount > 0
-        ? t('providerModelsSelected', { v0: String(modelCount) })
-        : t('providerNoModelsShort');
-    const keyLabel = apiKeyRequired
-      ? hasApiKey
-        ? t('providerKeyReady')
-        : t('providerKeyMissing')
-      : t('providerKeyNotRequired');
-    const typeLabel = target.kind === 'custom' ? t('providerTypeCustom') : t('providerTypeBuiltIn');
-
-    if (!config.enabled) {
-      return {
-        tone: 'disabled',
-        iconName: 'power-off',
-        statusLabel: t('providerStatusOff'),
-        summary: t('providerSummaryOff'),
-        keyLabel,
-        modelLabel,
-        typeLabel,
-      };
-    }
-    if (readiness.tone === 'needs-key') {
-      return {
-        tone: 'needs-key',
-        iconName: 'key-round',
-        statusLabel: t('providerStatusNeedsKey'),
-        summary: t('providerSummaryNeedsKey'),
-        keyLabel,
-        modelLabel,
-        typeLabel,
-      };
-    }
-    if (readiness.tone === 'needs-models') {
-      return {
-        tone: 'needs-models',
-        iconName: 'list-plus',
-        statusLabel: t('providerStatusNeedsModels'),
-        summary: t('providerSummaryNeedsModels'),
-        keyLabel,
-        modelLabel,
-        typeLabel,
-      };
-    }
-    return {
-      tone: 'ready',
-      iconName: 'badge-check',
-      statusLabel: t('providerStatusReady'),
-      summary: t('providerSummaryReady', { v0: String(modelCount) }),
-      keyLabel,
-      modelLabel,
-      typeLabel,
-    };
-  }
-  private buildProviderSettings(containerEl: HTMLElement, target: ProviderSettingsTarget): void {
-    const { config, label } = target;
-    const cacheKey = target.key;
-    const initialState = this.getProviderVisualState(target);
-    const startsExpanded = initialState.tone !== 'disabled' || target.kind === 'custom';
-    const section = containerEl.createDiv({
-      cls: `superpower-inside-provider-shell superpower-inside-provider-card is-${initialState.tone}`,
-    });
-    section.toggleClass('is-expanded', startsExpanded);
-    section.toggleClass('is-collapsed', !startsExpanded);
-    section.setAttribute('data-provider-key', cacheKey);
-
-    const hero = section.createEl('button', {
-      cls: 'superpower-inside-provider-hero',
-      attr: { type: 'button', 'aria-expanded': String(startsExpanded) },
-    });
-    const brandIcon = hero.createSpan({ cls: 'superpower-inside-provider-brand-icon' });
-    const titleCopy = hero.createSpan({ cls: 'superpower-inside-provider-title-copy' });
-    titleCopy.createSpan({ cls: 'superpower-inside-provider-title-text', text: label });
-    const summaryText = titleCopy.createSpan({ cls: 'superpower-inside-provider-subtitle' });
-    const statusToken = hero.createSpan({ cls: 'superpower-inside-provider-status-token' });
-    const modelPreview = hero.createSpan({ cls: 'superpower-inside-provider-model-preview' });
-    const chevron = hero.createSpan({ cls: 'superpower-inside-provider-chevron' });
-    setIcon(chevron, 'chevron-right');
-
-    const body = section.createDiv({ cls: 'superpower-inside-provider-body' });
-    const quickRow = body.createDiv({ cls: 'superpower-inside-provider-quick-row' });
-
-    const renderProviderHeader = (): void => {
-      const visualState = this.getProviderVisualState(target);
-      section.classList.remove('is-ready', 'is-needs-key', 'is-needs-models', 'is-disabled');
-      section.classList.add(`is-${visualState.tone}`);
-      brandIcon.empty();
-      setIcon(brandIcon, visualState.iconName);
-      summaryText.setText(visualState.summary);
-      statusToken.className = `superpower-inside-provider-status-token is-${visualState.tone}`;
-      statusToken.setText(visualState.statusLabel);
-      modelPreview.empty();
-      if (config.models.length === 0) {
-        modelPreview.createSpan({
-          cls: 'superpower-inside-provider-preview-empty',
-          text: t('providerNoModelsShort'),
-        });
-      } else {
-        for (const model of config.models.slice(0, 2)) {
-          modelPreview.createSpan({ cls: 'superpower-inside-provider-preview-chip', text: model });
-        }
-        if (config.models.length > 2) {
-          modelPreview.createSpan({
-            cls: 'superpower-inside-provider-preview-more',
-            text: `+${config.models.length - 2}`,
-          });
-        }
-      }
-      quickRow.empty();
-      const quickFacts = [
-        { iconName: 'key-round', label: t('providerQuickKey'), value: visualState.keyLabel },
-        { iconName: 'boxes', label: t('providerQuickModels'), value: visualState.modelLabel },
-        { iconName: 'route', label: t('providerQuickType'), value: visualState.typeLabel },
-      ];
-      for (const fact of quickFacts) {
-        const item = quickRow.createDiv({ cls: 'superpower-inside-provider-quick-fact' });
-        const icon = item.createSpan({ cls: 'superpower-inside-provider-quick-icon' });
-        setIcon(icon, fact.iconName);
-        const copy = item.createSpan({ cls: 'superpower-inside-provider-quick-copy' });
-        copy.createSpan({ cls: 'superpower-inside-provider-quick-label', text: fact.label });
-        copy.createSpan({ cls: 'superpower-inside-provider-quick-value', text: fact.value });
-      }
-    };
-
-    hero.addEventListener('click', () => {
-      const expanded = section.hasClass('is-collapsed');
-      section.toggleClass('is-expanded', expanded);
-      section.toggleClass('is-collapsed', !expanded);
-      hero.setAttribute('aria-expanded', String(expanded));
-    });
-
-    const connectionSection = body.createDiv({
-      cls: 'superpower-inside-provider-section superpower-inside-provider-connection-panel',
-    });
-    connectionSection.createDiv({
-      cls: 'superpower-inside-provider-section-title',
-      text: t('providerConnectionSection'),
-    });
-    new Setting(connectionSection).setName(t('enabled')).addToggle((toggle) =>
-      toggle.setValue(config.enabled).onChange((value) => {
-        config.enabled = value;
-        renderProviderHeader();
-        this.debouncedSave();
-      }),
-    );
-    const apiKeyVisibilityKey = target.kind === 'custom' ? 'customOpenAI' : target.key;
-    if (shouldShowProviderApiKey(apiKeyVisibilityKey)) {
-      let keyStateNotice: HTMLElement | null = null;
-      new Setting(connectionSection).setName(t('apiKey')).addText((text) => {
-        text.inputEl.type = 'password';
-        text.inputEl.autocomplete = 'off';
-        text.inputEl.setAttribute('aria-label', t('apiKey'));
-        text
-          .setPlaceholder('sk-...')
-          .setValue(config.apiKey)
-          .onChange((value) => {
-            const nextApiKey = value.trim();
-            if (config.apiKey === nextApiKey) return;
-            config.apiKey = nextApiKey;
-            if (keyStateNotice) keyStateNotice.hidden = nextApiKey.length > 0;
-            renderProviderHeader();
-            this.debouncedSave();
-          });
-      });
-      keyStateNotice = this.appendProviderKeyStateNotice(connectionSection, config);
-    }
-    if (target.kind === 'custom') {
-      new Setting(connectionSection).setName(t('settingsAuto244')).addText((text) =>
-        text
-          .setPlaceholder(t('settingsAuto245'))
-          .setValue(target.config.name)
-          .onChange((value) => {
-            target.config.name = value.trim();
-            this.debouncedSave();
-          }),
-      );
-      new Setting(connectionSection).setName('OpenAI v1 Base URL').addText((text) =>
-        text
-          .setPlaceholder(t('settingsAuto246'))
-          .setValue(target.config.baseUrl ?? '')
-          .onChange((value) => {
-            target.config.baseUrl = value.trim();
-            this.debouncedSave();
-          }),
-      );
-      const useRequestUrl = target.config.useRequestUrl ?? true;
-      new Setting(connectionSection)
-        .setName(t('settingsAuto247'))
-        .setDesc(t('settingsAuto248') + t('settingsAuto249'))
-        .addToggle((toggle) =>
-          toggle.setValue(useRequestUrl).onChange((value) => {
-            target.config.useRequestUrl = value;
-            this.debouncedSave();
-          }),
-        );
-      const capabilityOverrides = target.config.capabilityOverrides ?? {};
-      const updateCapabilityOverride = <K extends keyof ProviderCapabilityOverrides>(
-        key: K,
-        value: ProviderCapabilityOverrides[K],
-      ): void => {
-        target.config.capabilityOverrides = {
-          ...(target.config.capabilityOverrides ?? {}),
-          [key]: value,
-        };
-        this.debouncedSave();
-      };
-      new Setting(connectionSection)
-        .setName(t('providerCapabilityToolCalling'))
-        .setDesc(t('providerCapabilityToolCallingDesc'))
-        .addToggle((toggle) =>
-          toggle.setValue(capabilityOverrides.toolCalling ?? false).onChange((value) => {
-            updateCapabilityOverride('toolCalling', value);
-          }),
-        );
-      new Setting(connectionSection)
-        .setName(t('providerCapabilityReasoning'))
-        .setDesc(t('providerCapabilityReasoningDesc'))
-        .addToggle((toggle) =>
-          toggle.setValue(capabilityOverrides.reasoning ?? false).onChange((value) => {
-            updateCapabilityOverride('reasoning', value);
-          }),
-        );
-      new Setting(connectionSection)
-        .setName(t('providerCapabilityLiveStreaming'))
-        .setDesc(t('providerCapabilityLiveStreamingDesc'))
-        .addToggle((toggle) =>
-          toggle.setValue(capabilityOverrides.streaming ?? !useRequestUrl).onChange((value) => {
-            updateCapabilityOverride('streaming', value);
-          }),
-        );
-      const defaultAbort = useRequestUrl ? 'best-effort' : 'native';
-      new Setting(connectionSection)
-        .setName(t('providerCapabilityNativeAbort'))
-        .setDesc(t('providerCapabilityNativeAbortDesc'))
-        .addToggle((toggle) =>
-          toggle
-            .setValue((capabilityOverrides.abort ?? defaultAbort) === 'native')
-            .onChange((value) => {
-              updateCapabilityOverride('abort', value ? 'native' : 'best-effort');
-            }),
-        );
-      new Setting(connectionSection)
-        .setName(t('providerCapabilityMaxToolRounds'))
-        .setDesc(t('providerCapabilityMaxToolRoundsDesc'))
-        .addText((text) =>
-          text
-            .setPlaceholder('0')
-            .setValue(String(capabilityOverrides.maxToolRounds ?? 0))
-            .onChange((value) => {
-              const parsed = Number(value.trim());
-              updateCapabilityOverride(
-                'maxToolRounds',
-                Number.isInteger(parsed) && parsed >= 0
-                  ? Math.min(parsed, MAX_PROVIDER_TOOL_ROUNDS)
-                  : 0,
-              );
-            }),
-        );
-    }
-
-    const modelSection = body.createDiv({
-      cls: 'superpower-inside-provider-section superpower-inside-provider-model-shell',
-    });
-    modelSection.createDiv({
-      cls: 'superpower-inside-provider-section-title',
-      text: t('providerModelsSection'),
-    });
-    const controls = modelSection.createDiv({ cls: 'superpower-inside-provider-model-controls' });
-    const searchInput = controls.createEl('input', {
-      type: 'search',
-      placeholder: t('settingsAuto250'),
-      cls: 'superpower-inside-provider-model-search',
-    });
-    const selectedOnlyLabel = controls.createEl('label', {
-      cls: 'superpower-inside-provider-selected-only',
-    });
-    const selectedOnlyInput = selectedOnlyLabel.createEl('input', { type: 'checkbox' });
-    selectedOnlyLabel.createSpan({ text: t('selectedOnly') });
-    const modelListContainer = modelSection.createDiv({
-      cls: 'superpower-inside-settings-model-list superpower-inside-provider-model-list',
-    });
-    const statusContainer = body.createDiv({
-      cls: 'superpower-inside-provider-validation-status',
-    });
-    statusContainer.setAttribute('role', 'status');
-    statusContainer.setAttribute('aria-live', 'polite');
-    let filterText = '';
-    let selectedOnly = false;
-    let availableModels = this.getInitialProviderModels(cacheKey, config);
-    const renderModelList = () => {
-      modelListContainer.empty();
-      renderProviderHeader();
-      if (availableModels.length === 0) {
-        modelListContainer.createDiv({
-          cls: 'superpower-inside-provider-empty-models',
-          text: t('noModelsFound'),
-        });
-        return;
-      }
-      const normalizedFilter = filterText.trim().toLowerCase();
-      const sortedModels = [...availableModels].sort((a, b) => a.localeCompare(b, 'en'));
-      const visibleModels = sortedModels.filter((model) => {
-        if (selectedOnly && !config.models.includes(model)) return false;
-        if (!normalizedFilter) return true;
-        return model.toLowerCase().includes(normalizedFilter);
-      });
-      const header = modelListContainer.createDiv({
-        cls: 'superpower-inside-settings-model-list-header',
-      });
-      header.textContent = t('settingsAuto253', {
-        v0: String(visibleModels.length),
-        v1: String(sortedModels.length),
-      });
-      if (visibleModels.length === 0) {
-        modelListContainer.createDiv({
-          cls: 'superpower-inside-provider-empty-models',
-          text: t('settingsAuto254'),
-        });
-        return;
-      }
-      visibleModels.forEach((model) => {
-        const item = modelListContainer.createDiv({ cls: 'superpower-inside-settings-model-item' });
-        const checkbox = item.createEl('input', { type: 'checkbox' });
-        checkbox.checked = config.models.includes(model);
-        item.createSpan({ text: model });
-        const capability = this.getProviderModelCapabilities(cacheKey, config)[model];
-        const capabilityRow = item.createSpan({
-          cls: 'superpower-inside-provider-model-capabilities',
-        });
-        const chatStatus = capabilityRow.createSpan({
-          cls: `superpower-inside-provider-model-capability is-${capability?.chatStatus ?? 'unknown'}`,
-          text: this.getCapabilityLabel('chat', capability?.chatStatus),
-        });
-        chatStatus.setAttribute('title', capability?.lastError ?? '');
-        const embeddingStatus = capabilityRow.createSpan({
-          cls: `superpower-inside-provider-model-capability is-${capability?.embeddingStatus ?? 'unknown'}`,
-          text: this.getCapabilityLabel('embedding', capability?.embeddingStatus),
-        });
-        embeddingStatus.setAttribute('title', capability?.lastError ?? '');
-        const modelActions = item.createSpan({
-          cls: 'superpower-inside-provider-model-actions',
-        });
-        const chatTestButton = modelActions.createEl('button', {
-          cls: 'superpower-inside-provider-model-action-btn',
-          attr: { type: 'button', 'aria-label': t('providerTestChatModel') },
-        });
-        setIcon(chatTestButton, 'sparkles');
-        chatTestButton.addEventListener('click', () => {
-          void runActionWithFeedback({
-            button: chatTestButton,
-            action: async () => {
-              statusContainer.setText('');
-              try {
-                const { testProviderGeneration } = await import('./llm/validation');
-                const result =
-                  target.kind === 'fixed'
-                    ? await testProviderGeneration(target.key, config, model)
-                    : await testProviderGeneration('customOpenAI', target.config, model);
-                if (result.valid) {
-                  await this.recordModelCapability(
-                    cacheKey,
-                    config,
-                    model,
-                    'chatStatus',
-                    'success',
-                  );
-                  const detail = t('settingsAuto264', { v0: String(model) });
-                  statusContainer.setText(detail);
-                  renderModelList();
-                  return { status: 'success', detail };
-                }
-                await this.recordModelCapability(
-                  cacheKey,
-                  config,
-                  model,
-                  'chatStatus',
-                  'failed',
-                  String(result.error),
-                );
-                const detail = t('settingsAuto265', { v0: String(result.error) });
-                statusContainer.setText(detail);
-                renderModelList();
-                return { status: 'error', detail: String(result.error), notice: detail };
-              } catch (err) {
-                const msg = err instanceof Error ? err.message : String(err);
-                const detail = `${t('error')}: ${msg}`;
-                statusContainer.setText(detail);
-                return { status: 'error', detail: msg, notice: detail };
-              }
-            },
-          });
-        });
-        const embeddingTestButton = modelActions.createEl('button', {
-          cls: 'superpower-inside-provider-model-action-btn',
-          attr: { type: 'button', 'aria-label': t('providerTestEmbeddingModel') },
-        });
-        setIcon(embeddingTestButton, 'scan-search');
-        const embeddingProviderKey = this.getEmbeddingValidationKeyForTarget(target);
-        if (embeddingProviderKey === null) {
-          embeddingTestButton.disabled = true;
-          embeddingTestButton.setAttribute('title', t('providerEmbeddingUnsupported'));
-        } else {
-          embeddingTestButton.addEventListener('click', () => {
-            void runActionWithFeedback({
-              button: embeddingTestButton,
-              action: async () => {
-                statusContainer.setText('');
-                try {
-                  const { testEmbeddingGeneration } = await import('./llm/validation');
-                  const result = await testEmbeddingGeneration(embeddingProviderKey, model, config);
-                  if (result.valid) {
-                    await this.recordModelCapability(
-                      cacheKey,
-                      config,
-                      model,
-                      'embeddingStatus',
-                      'success',
-                    );
-                    const detail = t('settingsAuto101', { v0: String(model) });
-                    statusContainer.setText(detail);
-                    renderModelList();
-                    return { status: 'success', detail };
-                  }
-                  await this.recordModelCapability(
-                    cacheKey,
-                    config,
-                    model,
-                    'embeddingStatus',
-                    'failed',
-                    String(result.error),
-                  );
-                  const detail = t('settingsAuto102', { v0: String(result.error) });
-                  statusContainer.setText(detail);
-                  renderModelList();
-                  return { status: 'error', detail: String(result.error), notice: detail };
-                } catch (err) {
-                  const msg = err instanceof Error ? err.message : String(err);
-                  const detail = `${t('error')}: ${msg}`;
-                  statusContainer.setText(detail);
-                  return { status: 'error', detail: msg, notice: detail };
-                }
-              },
-            });
-          });
-        }
-        checkbox.addEventListener('change', () => {
-          if (checkbox.checked) {
-            config.models.push(model);
-          } else {
-            config.models = config.models.filter((m) => m !== model);
-          }
-          this.debouncedSave();
-          renderModelList();
-        });
-      });
-    };
-    searchInput.addEventListener('input', () => {
-      filterText = searchInput.value;
-      renderModelList();
-    });
-    selectedOnlyInput.addEventListener('change', () => {
-      selectedOnly = selectedOnlyInput.checked;
-      renderModelList();
-    });
-
-    const actionRail = body.createDiv({ cls: 'superpower-inside-provider-action-rail' });
-    const createActionButton = (
-      labelText: string,
-      iconName: string,
-      onClick: (button: HTMLButtonElement) => Promise<void>,
-    ): void => {
-      const button = actionRail.createEl('button', {
-        cls: 'superpower-inside-provider-action-btn',
-        attr: { type: 'button' },
-      });
-      setIcon(button, iconName);
-      button.createSpan({ text: labelText });
-      button.addEventListener('click', () => {
-        void onClick(button);
-      });
-    };
-    createActionButton(t('fetchModels'), 'download', async (button) => {
-      await runActionWithFeedback({
-        button,
-        refreshBus: this.plugin.refreshBus,
-        refreshDomains: ['models'],
-        action: async () => {
-          statusContainer.setText('');
-          const spinner = statusContainer.createSpan({ cls: 'superpower-inside-spinner' });
-          try {
-            const { fetchProviderModels } = await import('./llm/validation');
-            const result =
-              target.kind === 'fixed'
-                ? await fetchProviderModels(target.key, config)
-                : await fetchProviderModels('customOpenAI', target.config);
-            if (result.valid) {
-              availableModels = this.mergeModels(config.models, result.models);
-              this.validationCache[cacheKey] = result;
-              await this.recordProviderValidation(cacheKey, config, {
-                modelsFetched: true,
-                serverReachable: true,
-                lastError: undefined,
-              });
-              const detail = t('settingsAuto258', { v0: String(result.models.length) });
-              statusContainer.setText(detail);
-              renderModelList();
-              return { status: 'success', detail };
-            }
-            const detail = t('settingsAuto259', { v0: String(result.error) });
-            statusContainer.setText(detail);
-            this.validationCache[cacheKey] = {
-              valid: false,
-              models: this.validationCache[cacheKey]?.models ?? [],
-              error: result.error,
-            };
-            await this.recordProviderValidation(cacheKey, config, {
-              modelsFetched: false,
-              lastError: String(result.error),
-            });
-            return { status: 'error', detail: String(result.error), notice: detail };
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            const detail = `${t('error')}: ${msg}`;
-            statusContainer.setText(detail);
-            return { status: 'error', detail: msg, notice: detail };
-          } finally {
-            spinner.remove();
-          }
-        },
-      });
-    });
-    createActionButton(t('testConnection'), 'plug-zap', async (button) => {
-      await runActionWithFeedback({
-        button,
-        refreshBus: this.plugin.refreshBus,
-        refreshDomains: ['models'],
-        action: async () => {
-          statusContainer.setText('');
-          const spinner = statusContainer.createSpan({ cls: 'superpower-inside-spinner' });
-          try {
-            const { validateProviderConnection } = await import('./llm/validation');
-            const result =
-              target.kind === 'fixed'
-                ? await validateProviderConnection(target.key, config)
-                : await validateProviderConnection('customOpenAI', target.config);
-            if (result.valid) {
-              availableModels = this.mergeModels(config.models, result.models);
-              const detail = t('settingsAuto260', { v0: String(result.models.length) });
-              statusContainer.setText(detail);
-              this.validationCache[cacheKey] = result;
-              await this.recordProviderValidation(cacheKey, config, {
-                connectionTested: true,
-                serverReachable: true,
-                lastError: undefined,
-              });
-              renderModelList();
-              return { status: 'success', detail };
-            }
-            const detail = t('settingsAuto097', { v0: String(result.error) });
-            statusContainer.setText(detail);
-            this.validationCache[cacheKey] = {
-              valid: false,
-              models: this.validationCache[cacheKey]?.models ?? [],
-              error: result.error,
-            };
-            await this.recordProviderValidation(cacheKey, config, {
-              connectionTested: false,
-              lastError: String(result.error),
-            });
-            return { status: 'error', detail: String(result.error), notice: detail };
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            const detail = `${t('error')}: ${msg}`;
-            statusContainer.setText(detail);
-            return { status: 'error', detail: msg, notice: detail };
-          } finally {
-            spinner.remove();
-          }
-        },
-      });
-    });
-    createActionButton(t('testGeneration'), 'sparkles', async (button) => {
-      await runActionWithFeedback({
-        button,
-        action: async () => {
-          statusContainer.setText('');
-          const model = config.models[0];
-          if (!model) {
-            const detail = t('settingsAuto263');
-            statusContainer.setText(detail);
-            return { status: 'noop', detail };
-          }
-          const spinner = statusContainer.createSpan({ cls: 'superpower-inside-spinner' });
-          try {
-            const { testProviderGeneration } = await import('./llm/validation');
-            const result =
-              target.kind === 'fixed'
-                ? await testProviderGeneration(target.key, config, model)
-                : await testProviderGeneration('customOpenAI', target.config, model);
-            if (result.valid) {
-              await this.recordProviderValidation(cacheKey, config, {
-                generationTested: true,
-                authenticated: true,
-                serverReachable: true,
-                lastError: undefined,
-              });
-              await this.recordModelCapability(cacheKey, config, model, 'chatStatus', 'success');
-              const detail = t('settingsAuto264', { v0: String(model) });
-              statusContainer.setText(detail);
-              this.validationCache[cacheKey] = result;
-              renderModelList();
-              return { status: 'success', detail };
-            }
-            await this.recordProviderValidation(cacheKey, config, {
-              generationTested: false,
-              lastError: String(result.error),
-            });
-            await this.recordModelCapability(
-              cacheKey,
-              config,
-              model,
-              'chatStatus',
-              'failed',
-              String(result.error),
-            );
-            const detail = t('settingsAuto265', { v0: String(result.error) });
-            statusContainer.setText(detail);
-            this.validationCache[cacheKey] = {
-              valid: false,
-              models: this.validationCache[cacheKey]?.models ?? [],
-              error: result.error,
-            };
-            return { status: 'error', detail: String(result.error), notice: detail };
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            const detail = `${t('error')}: ${msg}`;
-            statusContainer.setText(detail);
-            return { status: 'error', detail: msg, notice: detail };
-          } finally {
-            spinner.remove();
-          }
-        },
-      });
-    });
-    renderModelList();
-  }
-  private getInitialProviderModels(cacheKey: string, config: ProviderConfig): string[] {
-    const cached = this.validationCache[cacheKey];
-    const models = new Set<string>(config.models);
-    if (cached && cached.valid && cached.models.length > 0) {
-      cached.models.forEach((m) => models.add(m));
-    }
-    return Array.from(models).sort((a, b) => a.localeCompare(b, 'en'));
-  }
-  private mergeModels(selectedModels: string[], fetchedModels: string[]): string[] {
-    const models = new Set<string>(selectedModels);
-    fetchedModels.forEach((model) => models.add(model));
-    return Array.from(models).sort((a, b) => a.localeCompare(b, 'en'));
-  }
-  buildCustomOpenAIProvidersSection(containerEl: HTMLElement): void {
-    const section = containerEl.createDiv({
-      cls: 'superpower-inside-provider-custom-dock',
-    });
-    const header = section.createDiv({ cls: 'superpower-inside-provider-custom-header' });
-    const title = header.createDiv({ cls: 'superpower-inside-provider-custom-title' });
-    title.createDiv({
-      cls: 'superpower-inside-provider-custom-heading',
-      text: t('providerCustomDockTitle'),
-    });
-    title.createDiv({
-      cls: 'superpower-inside-provider-custom-desc',
-      text: t('providerCustomDockDesc'),
-    });
-    const addButton = header.createEl('button', {
-      cls: 'superpower-inside-provider-add-btn',
-      attr: { type: 'button' },
-    });
-    setIcon(addButton, 'plus');
-    addButton.createSpan({ text: t('settingsAuto268') });
-    const customGrid = section.createDiv({
-      cls: 'superpower-inside-provider-grid superpower-inside-provider-custom-grid',
-    });
-    for (const provider of this.plugin.settings.customOpenAIProviders) {
-      const slot = customGrid.createDiv({ cls: 'superpower-inside-custom-provider-slot' });
-      this.buildProviderSettings(slot, {
-        kind: 'custom',
-        key: `customOpenAI:${provider.id}`,
-        label: getCustomOpenAIProviderDisplayName(provider),
-        config: provider,
-      });
-      const removeButton = slot.createEl('button', {
-        cls: 'superpower-inside-provider-remove-btn',
-        attr: { type: 'button', 'aria-label': t('settingsAuto267') },
-      });
-      setIcon(removeButton, 'trash-2');
-      removeButton.createSpan({ text: t('settingsAuto267') });
-      removeButton.addEventListener('click', () => {
-        this.plugin.settings.customOpenAIProviders =
-          this.plugin.settings.customOpenAIProviders.filter((item) => item.id !== provider.id);
-        this.debouncedSave();
-        this.renderSettingsView();
-      });
-    }
-    addButton.addEventListener('click', () => {
-      const id = this.createCustomProviderId();
-      this.plugin.settings.customOpenAIProviders.push({
-        id,
-        name: '',
-        apiKey: '',
-        baseUrl: 'http://localhost:1234/v1',
-        models: [],
-        enabled: false,
-        useRequestUrl: true,
-      });
-      this.debouncedSave();
-      this.renderSettingsView();
-    });
-  }
-  private createCustomProviderId(): string {
-    const existing = new Set(
-      this.plugin.settings.customOpenAIProviders.map((provider) => provider.id),
-    );
-    let index = this.plugin.settings.customOpenAIProviders.length + 1;
-    let id = `custom-${index}`;
-    while (existing.has(id)) {
-      index += 1;
-      id = `custom-${index}`;
-    }
-    return id;
+  private getCapabilityLabel(status: ModelCapabilityStatus | undefined): string {
+    if (status === 'success') return t('providerModelChatVerified');
+    if (status === 'failed') return t('providerModelChatFailed');
+    return t('providerModelChatUnknown');
   }
   private renderMCPStatus(containerEl: HTMLElement): void {
     this.mcpStatusRefresh?.detach();
     this.mcpStatusRefresh = null;
+    const active = containerEl.ownerDocument.activeElement;
+    const shouldRestoreFocus =
+      active !== null &&
+      containerEl.contains(active) &&
+      active.getAttribute('aria-label') === t('mcpReconnect');
     containerEl.empty();
     const plugin = this.plugin as unknown as {
       mcpRegistry: import('./mcp/registry').MCPRegistry | null;
@@ -7547,39 +5293,41 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
               : connectedCount === totalCount
                 ? t('mcpStatusConnected')
                 : t('mcpStatusDisconnected');
-    this.createSettingsStatusRow(containerEl, {
-      label: t('mcpConnectionHealth'),
-      value: `${connectedCount}/${totalCount}`,
-      statusLabel: overallLabel,
-      detail:
-        totalCount === 0
-          ? t('mcpStatusNoServersDetail')
-          : t('mcpStatusSummaryDetail', { connected: connectedCount, total: totalCount }),
+    const band = this.createSettingsStatusBand(containerEl, {
       tone: overallTone,
+      headline: overallLabel,
+      meta: totalCount > 0 ? `${formatNumber(connectedCount)}/${formatNumber(totalCount)}` : '',
     });
-    const reconnectSetting = new Setting(containerEl)
-      .setName(t('mcpReconnect'))
-      .setDesc(t('mcpReconnectDesc'));
-    let refreshBtn: HTMLButtonElement | null = null;
-    reconnectSetting.addButton((button) => {
-      button.setButtonText(t('mcpReconnect'));
-      if (overallTone === 'danger' || state === 'partial-error') button.setCta();
-      button.setDisabled(totalCount === 0 || state === 'connecting');
-      refreshBtn = button.buttonEl;
+    const refreshBtn = createButton(band.actions, {
+      label: t('mcpReconnect'),
+      icon: 'refresh-cw',
+      variant: overallTone === 'danger' || state === 'partial-error' ? 'primary' : 'secondary',
+      ariaLabel: t('mcpReconnect'),
     });
-    if (!refreshBtn) return;
+    refreshBtn.title = t('mcpReconnect');
+    const disabled = totalCount === 0 || state === 'connecting';
+    refreshBtn.disabled = disabled;
+    const disabledReason =
+      totalCount === 0
+        ? t('mcpReconnectNoServers')
+        : state === 'connecting'
+          ? t('mcpStatusConnecting')
+          : '';
+    band.reasonEl.setText(disabledReason);
+    band.reasonEl.hidden = !disabledReason;
     this.mcpStatusRefresh = new RefreshAction({
       action: async (_signal) => {
         if (plugin.reconnectMCP) {
           const errors = await plugin.reconnectMCP();
           containerEl.empty();
           this.renderMCPStatus(containerEl);
+          this.mcpServerListRenderer?.();
           if (errors.length > 0) {
-            const errorDetails = errors.map((err) => `• ${err}`).join('\n');
-            new Notice(t('settingsAuto227', { v0: String(errorDetails) }), 10000);
+            const errorDetails = errors.map((err) => `• ${formatUserFacingDetail(err)}`).join('\n');
+            new Notice(t('settingsAuto227', { v0: errorDetails }), 10000);
             return {
               status: 'partial',
-              detail: t('settingsAuto270', { v0: String(errors.length) }),
+              detail: t('settingsAuto270', { v0: errors.length }),
             };
           }
           return { status: 'success' };
@@ -7594,37 +5342,8 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
       refreshDomains: ['mcp'],
     });
     this.mcpStatusRefresh.attach(refreshBtn);
-    if (totalCount > 0) {
-      const list = containerEl.createDiv({ cls: 'superpower-inside-settings-status-list' });
-      for (const server of servers) {
-        let status: MCPServerConnectionStatus = 'disconnected';
-        if (registry) {
-          status = registry.getConnectionStatus(server.name);
-        }
-        const labelText =
-          status === 'connected'
-            ? t('mcpStatusConnected')
-            : status === 'connecting'
-              ? t('mcpStatusConnecting')
-              : status === 'error'
-                ? t('mcpStatusError')
-                : t('mcpStatusDisconnected');
-        const error = registry?.getLastError(server.name);
-        this.createSettingsStatusRow(list, {
-          label: server.name,
-          value: server.url ?? server.command,
-          statusLabel: labelText,
-          detail: error ?? t('mcpStatusServerDetail'),
-          tone:
-            status === 'connected'
-              ? 'success'
-              : status === 'error'
-                ? 'danger'
-                : status === 'connecting'
-                  ? 'warning'
-                  : 'neutral',
-        });
-      }
+    if (shouldRestoreFocus && !refreshBtn.disabled) {
+      refreshBtn.focus({ preventScroll: true });
     }
   }
   private unregisterMcpStatusEvent(): void {
@@ -7633,52 +5352,54 @@ export class SuperpowerInsideSettingTab extends PluginSettingTab {
     this.mcpStatusEventRef = null;
   }
 }
+export function buildProviderPickerOptions(): ProviderPickerOption[] {
+  const icons: Partial<Record<ProviderStrategyKey, string>> = {
+    openAIChatGPT: 'sparkles',
+    opencode: 'terminal',
+    commandCode: 'zap',
+    gemini: 'sparkle',
+    claude: 'brain',
+    ollama: 'hard-drive',
+    openRouter: 'route',
+    openai: 'key-round',
+    openAICompatible: 'plug',
+  };
+  return getChatProviderStrategies().flatMap((strategy) => {
+    const shared = {
+      strategy,
+      icon: icons[strategy] ?? 'plug',
+      recommended: strategy === 'openAIChatGPT',
+    };
+    if (strategy !== 'opencode') {
+      return [
+        {
+          ...shared,
+          label: getProviderStrategyLabels()[strategy],
+          description: getProviderStrategyDescription(strategy),
+        },
+      ];
+    }
+    // Go/Go Plus 구독은 Console 크레딧과 다른 base URL을 사용합니다.
+    return [
+      {
+        ...shared,
+        label: getProviderStrategyLabels()[strategy],
+        description: getProviderStrategyDescription(strategy),
+      },
+      {
+        ...shared,
+        label: t('providerStrategyOpenCodeGoLabel'),
+        description: t('providerStrategyOpenCodeGoDesc'),
+        baseUrl: OPENCODE_GO_BASE_URL,
+        profileName: t('providerStrategyOpenCodeGoLabel'),
+      },
+    ];
+  });
+}
+
 export interface ChatModelOption {
   value: string;
   label: string;
-}
-
-function buildProfileModelOptions(
-  settings: SuperpowerInsideSettings,
-  kind: ProviderModelKind,
-  currentModel: string,
-): ChatModelOption[] {
-  const result: ChatModelOption[] = [];
-  for (const profile of settings.providerProfiles) {
-    const state = resolveProviderProfileState(profile);
-    const allowedValues = new Set(
-      kind === 'general' ? state.chatModelValues : state.embeddingModelValues,
-    );
-    for (const model of profile.models) {
-      const value = buildProviderModelRef(profile.id, model.id);
-      if (!allowedValues.has(value)) continue;
-      result.push({
-        value,
-        label: `${getProviderProfileDisplayName(profile)} / ${model.id}`,
-      });
-    }
-  }
-  result.sort((a, b) => a.label.localeCompare(b.label, 'en'));
-  const current = currentModel.trim();
-  if (current && !result.some((option) => option.value === current)) {
-    result.push({ value: current, label: t('settingsAuto274', { v0: String(current) }) });
-  }
-  return result;
-}
-
-export function buildEmbeddingProfileModelOptions(
-  settings: SuperpowerInsideSettings,
-  options: {
-    currentModel: string;
-    includeEmpty?: boolean;
-    emptyLabel?: string;
-  },
-): ChatModelOption[] {
-  const result: ChatModelOption[] = [];
-  if (options.includeEmpty) {
-    result.push({ value: '', label: options.emptyLabel ?? t('settingsAuto008') });
-  }
-  return [...result, ...buildProfileModelOptions(settings, 'embedding', options.currentModel)];
 }
 
 export function buildChatModelOptions(

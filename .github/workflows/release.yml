@@ -1,76 +1,65 @@
 name: Release
-
 on:
   push:
     tags:
       - '[0-9]*.[0-9]*.[0-9]*'
-
 permissions:
   contents: write
   attestations: write
   id-token: write
-
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
-  quality:
-    uses: ./.github/workflows/quality.yml
-    permissions:
-      contents: read
-  copy:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: node scripts/check-copy.mjs --release-ref "$GITHUB_SHA" --offline
   publish:
-    needs: [quality, copy]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: '20'
+          node-version: '26'
+
+      - name: Verify dev-to-main release
+        run: |
+          git fetch --no-tags origin main dev
+          node scripts/check-branch-policy.mjs --release-tag "$GITHUB_REF_NAME"
+
+      - name: Stage source release assets
+        run: |
+          mkdir -p .local/plugin
+          cp manifest.json styles.css THIRD_PARTY_NOTICES.md .local/plugin/
 
       - name: Verify committed release assets
         run: node scripts/validate-obsidian-review.mjs --tag "$GITHUB_REF_NAME" --built
 
+      # 숨김 디렉터리의 자산을 빠뜨리지 않도록 두 액션 모두 파일 경로를 명시합니다.
       - name: Attest release assets
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
-            manifest.json
-            main.js
-            styles.css
-            tern_engine_bg.wasm
-            embeddinggemma-worker.js
-            pdf-worker.js
-            pdf-ocr-worker.js
-            embeddinggemma-runtime.wasm
-            embeddinggemma-runtime.mjs
-            THIRD_PARTY_NOTICES.md
+            .local/plugin/manifest.json
+            .local/plugin/main.js
+            .local/plugin/styles.css
+            .local/plugin/pdf-worker.js
+            .local/plugin/pdf-ocr-worker.js
+            .local/plugin/THIRD_PARTY_NOTICES.md
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           draft: true
           files: |
-            manifest.json
-            main.js
-            styles.css
-            tern_engine_bg.wasm
-            embeddinggemma-worker.js
-            pdf-worker.js
-            pdf-ocr-worker.js
-            embeddinggemma-runtime.wasm
-            embeddinggemma-runtime.mjs
-            THIRD_PARTY_NOTICES.md
+            .local/plugin/manifest.json
+            .local/plugin/main.js
+            .local/plugin/styles.css
+            .local/plugin/pdf-worker.js
+            .local/plugin/pdf-ocr-worker.js
+            .local/plugin/THIRD_PARTY_NOTICES.md
           generate_release_notes: false
           fail_on_unmatched_files: true

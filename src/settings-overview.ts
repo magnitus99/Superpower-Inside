@@ -1,7 +1,13 @@
+import type { ChatRetrievalReadiness } from './chat/chat-readiness';
 import type { MCPConnectionState, MCPServerConnectionStatus } from './mcp/connection-state';
-import type { RagStatusSummary } from './rag/status';
+import {
+  getPendingSearchDocuments,
+  isSearchStatusUpToDate,
+  type SearchStatusSummary,
+} from './core/status-summary';
+import { formatSearchFailureSummary } from './core/indexing-progress-view';
 import { t } from './i18n';
-import { shouldRequireProviderApiKey } from './rag/settings-display';
+import { shouldRequireProviderApiKey } from './core/settings-display';
 import type {
   CustomOpenAIProviderConfig,
   MCPServerConfig,
@@ -19,15 +25,24 @@ import {
   PROVIDER_LABELS,
   resolveProviderProfileTone,
 } from './settings';
+import { formatUserFacingDetail } from './utils/user-facing-error';
 
 export type SettingsOverviewTone = 'neutral' | 'success' | 'warning' | 'danger';
 export type SettingsOverviewTarget = 'general' | 'providers' | 'rag' | 'chat' | 'mcp' | 'advanced';
 
 export interface SettingsOverviewRuntimeState {
-  ragStatus: RagStatusSummary | null;
+  searchStatus: SearchStatusSummary | null;
   mcpConnectionState: MCPConnectionState;
   mcpServers: readonly SettingsOverviewMcpServerState[];
-  isRagIndexing: boolean;
+  retrievalReadiness: ChatRetrievalReadiness;
+  searchIndexingPaused?: boolean;
+}
+
+export function resolveSettingsRetrievalReadiness(
+  retrievalReadiness: ChatRetrievalReadiness,
+): ChatRetrievalReadiness {
+  // 준비 중을 '준비됨'으로 낮추면 채팅 준비 표시와 어긋납니다. 그대로 전달합니다.
+  return retrievalReadiness;
 }
 
 export interface SettingsOverviewMcpServerState {
@@ -54,6 +69,8 @@ export interface SettingsOverviewMetric {
   detail: string;
   tone: SettingsOverviewTone;
   target: SettingsOverviewTarget;
+  /** 성공 톤에서도 근거 상세를 행 설명으로 보여 줄지 여부입니다. */
+  showDetail?: boolean;
 }
 
 export interface SettingsOverviewAttentionItem {
@@ -73,12 +90,13 @@ export interface SettingsOverviewSnapshot {
   mcpRows: SettingsOverviewStatusRow[];
   chat: SettingsOverviewMetric;
   attentionItems: SettingsOverviewAttentionItem[];
+  retrievalReadiness: ChatRetrievalReadiness;
 }
 
 interface ProviderSource {
   id: string;
   label: string;
-  key: ProviderKey | 'customOpenAI' | 'ternlight' | 'opencode' | 'gemini';
+  key: ProviderKey | 'customOpenAI' | 'opencode' | 'commandCode' | 'gemini';
   config: ProviderConfig | CustomOpenAIProviderConfig;
   profile?: ProviderProfileConfig;
 }
@@ -88,7 +106,7 @@ export function buildSettingsOverviewSnapshot(input: {
   runtime: SettingsOverviewRuntimeState;
 }): SettingsOverviewSnapshot {
   const providerRows = buildProviderRows(input.settings);
-  const rag = buildRagMetric(input.settings, input.runtime);
+  const rag = buildSearchMetric(input.runtime);
   const mcpRows = buildMcpRows(input.settings.mcpServers, input.runtime.mcpServers);
   const mcp = buildMcpMetric(input.settings.mcpServers, input.runtime, mcpRows);
   const chat = buildChatMetric(input.settings);
@@ -98,6 +116,7 @@ export function buildSettingsOverviewSnapshot(input: {
     rag,
     mcp,
     chat,
+    retrievalReadiness: input.runtime.retrievalReadiness,
   });
 
   return {
@@ -108,6 +127,7 @@ export function buildSettingsOverviewSnapshot(input: {
     mcpRows,
     chat,
     attentionItems,
+    retrievalReadiness: input.runtime.retrievalReadiness,
   };
 }
 
@@ -132,18 +152,18 @@ function buildProviderRows(settings: SuperpowerInsideSettings): SettingsOverview
           : modelCount === 0
             ? 'warning'
             : 'success';
+    const profileNeedsLogin =
+      source.profile?.strategy === 'openAIChatGPT' ||
+      (source.profile?.strategy === 'gemini' && source.profile.geminiAuthMode === 'oauth');
     const statusLabel = profileTone
       ? profileTone === 'ready'
         ? t('overviewReady')
         : profileTone === 'configured'
           ? t('providerStatusConfigured')
           : profileTone === 'needs-key'
-            ? source.profile?.strategy === 'openAIChatGPT'
-              ? t('chatGPTOAuthRequired')
-              : source.profile?.strategy === 'gemini' &&
-                  source.profile.geminiAuthMode === 'oauth'
-                ? t('geminiOAuthRequired')
-                : t('overviewProviderKeyNeeded')
+            ? profileNeedsLogin
+              ? t('providerStatusNeedsLogin')
+              : t('overviewProviderKeyNeeded')
             : profileTone === 'needs-url'
               ? t('providerStatusNeedsBaseUrl')
               : profileTone === 'needs-models'
@@ -162,17 +182,20 @@ function buildProviderRows(settings: SuperpowerInsideSettings): SettingsOverview
       ? t('overviewModelsCount', { count: modelCount })
       : t('overviewDisabled');
     const detail =
-      profileTone === 'needs-url'
-        ? t('providerSummaryNeedsBaseUrl')
-        : profileTone === 'failed'
-          ? t('providerSummaryValidationFailed')
-          : missingKey
-            ? t('overviewProviderMissingKeyDetail')
-            : modelCount === 0 && source.config.enabled
-              ? t('overviewProviderNoModelsDetail')
-              : source.config.enabled
-                ? source.config.models.slice(0, 2).join(', ') || t('overviewProviderModelsSelected')
-                : t('overviewProviderDisabledDetail');
+      profileTone === 'needs-key' && profileNeedsLogin
+        ? t('providerSummaryNeedsLogin')
+        : profileTone === 'needs-url'
+          ? t('providerSummaryNeedsBaseUrl')
+          : profileTone === 'failed'
+            ? t('providerSummaryValidationFailed')
+            : missingKey
+              ? t('overviewProviderMissingKeyDetail')
+              : modelCount === 0 && source.config.enabled
+                ? t('overviewProviderNoModelsDetail')
+                : source.config.enabled
+                  ? source.config.models.slice(0, 2).join(', ') ||
+                    t('overviewProviderModelsSelected')
+                  : t('overviewProviderDisabledDetail');
 
     return {
       id: `provider-${source.id}`,
@@ -188,21 +211,19 @@ function buildProviderRows(settings: SuperpowerInsideSettings): SettingsOverview
 
 function getProviderSources(settings: SuperpowerInsideSettings): ProviderSource[] {
   if (settings.providerProfiles.length > 0) {
-    return settings.providerProfiles
-      .filter((profile) => profile.strategy !== 'ternlight')
-      .map((profile) => ({
-        id: `profile-${profile.id}`,
-        label: getProviderProfileDisplayName(profile),
-        key:
-          profile.strategy === 'openAICompatible' || profile.strategy === 'openAIChatGPT'
-            ? ('customOpenAI' as const)
-            : profile.strategy,
-        config: {
-          ...profile,
-          models: profile.models.map((model) => model.id),
-        },
-        profile,
-      }));
+    return settings.providerProfiles.map((profile) => ({
+      id: `profile-${profile.id}`,
+      label: getProviderProfileDisplayName(profile),
+      key:
+        profile.strategy === 'openAICompatible' || profile.strategy === 'openAIChatGPT'
+          ? ('customOpenAI' as const)
+          : profile.strategy,
+      config: {
+        ...profile,
+        models: profile.models.map((model) => model.id),
+      },
+      profile,
+    }));
   }
   const fixed = PROVIDER_KEYS.map((key) => ({
     id: key,
@@ -264,65 +285,138 @@ function buildProviderMetric(rows: readonly SettingsOverviewStatusRow[]): Settin
   };
 }
 
-function buildRagMetric(
-  settings: SuperpowerInsideSettings,
-  runtime: SettingsOverviewRuntimeState,
-): SettingsOverviewMetric {
-  const status = runtime.ragStatus;
-  if (runtime.isRagIndexing) {
+function buildSearchMetric(runtime: SettingsOverviewRuntimeState): SettingsOverviewMetric {
+  const status = runtime.searchStatus;
+  if (runtime.searchIndexingPaused) {
+    const hasUsableIndex =
+      runtime.retrievalReadiness === 'ready' && (status?.indexedDocuments ?? 0) > 0;
     return {
       id: 'rag',
-      label: 'RAG',
-      value: t('overviewRunning'),
-      statusLabel: t('ragIndexingInProgress'),
-      detail: t('ragIndexingInProgress'),
-      tone: 'warning',
+      label: t('tabSearch'),
+      value: t('searchSharedPaused'),
+      statusLabel: t('searchSharedPaused'),
+      detail: hasUsableIndex
+        ? t('searchSharedPausedServingDetail')
+        : t('searchSharedPausedUnavailableDetail'),
+      tone: 'neutral',
+      target: 'rag',
+    };
+  }
+  if (runtime.retrievalReadiness === 'degraded') {
+    return {
+      id: 'rag',
+      label: t('tabSearch'),
+      value: t('chatReadinessSearchNotReady'),
+      statusLabel: t('chatReadinessSearchNotReady'),
+      detail: status
+        ? formatSearchFailureSummary(
+            status.lastErrorStage,
+            status.lastError?.trim()
+              ? formatUserFacingDetail(status.lastError)
+              : status.lastError,
+          )
+        : t('chatReadinessSearchNotReadyDetail'),
+      tone: 'danger',
+      target: 'rag',
+    };
+  }
+  if (runtime.retrievalReadiness === 'preparing') {
+    return {
+      id: 'rag',
+      label: t('tabSearch'),
+      value: t('chatReadinessSearchIndexing'),
+      statusLabel: t('chatReadinessSearchIndexing'),
+      detail: t('chatReadinessSearchIndexingDetail'),
+      tone: 'neutral',
       target: 'rag',
     };
   }
   if (!status) {
     return {
       id: 'rag',
-      label: 'RAG',
+      label: t('tabSearch'),
       value: t('overviewBeforeCalculation'),
       statusLabel: t('overviewBeforeCalculation'),
-      detail: t('overviewRagNotCalculatedDetail', { embedding: getEmbeddingLabel(settings) }),
+      detail: t('overviewSearchNotCalculatedDetail'),
       tone: 'warning',
       target: 'rag',
     };
   }
-
-  const updateRequiredCount = status.updateRequiredDocuments.length;
-  const tone: SettingsOverviewTone =
-    status.totalDocuments === 0 ? 'warning' : updateRequiredCount > 0 ? 'warning' : 'success';
-  const value =
-    status.totalDocuments === 0
-      ? t('overviewNoTargets')
-      : updateRequiredCount > 0
-        ? t('overviewNeedsCount', { count: updateRequiredCount })
-        : t('overviewLatest');
-  const detail =
-    status.totalDocuments === 0
-      ? t('overviewNoIndexingTargetFiles')
-      : updateRequiredCount > 0
-        ? t('overviewRagNeedsDetail', { count: updateRequiredCount })
-        : t('overviewRagHealthyDetail', {
-            healthy: status.healthyDocuments,
-            total: status.totalDocuments,
-          });
-
+  if (status.totalCandidates === 0) {
+    return {
+      id: 'rag',
+      label: t('tabSearch'),
+      value: t('overviewNoTargets'),
+      statusLabel: t('overviewNoTargets'),
+      detail: t('overviewNoIndexingTargetFiles'),
+      tone: 'warning',
+      target: 'rag',
+    };
+  }
+  if (status.failedDocuments > 0) {
+    return {
+      id: 'rag',
+      label: t('tabSearch'),
+      value: t('overviewFailedCount', { count: status.failedDocuments }),
+      statusLabel: t('overviewCheckRequired'),
+      detail: t('overviewSearchFailedDetail', { count: status.failedDocuments }),
+      tone: 'warning',
+      target: 'rag',
+    };
+  }
+  const unreadable = status.unreadableDocuments ?? 0;
+  const normalizedStatus =
+    unreadable === status.unreadableDocuments
+      ? status
+      : { ...status, unreadableDocuments: unreadable };
+  if (unreadable > 0 && isSearchStatusUpToDate(normalizedStatus)) {
+    return {
+      id: 'rag',
+      label: t('tabSearch'),
+      value: t('overviewLatest'),
+      statusLabel: t('overviewLatest'),
+      detail: t('searchSharedUnreadableDetail', { count: unreadable }),
+      tone: 'success',
+      target: 'rag',
+      showDetail: true,
+    };
+  }
+  const pendingDocuments = getPendingSearchDocuments(normalizedStatus);
+  if (pendingDocuments > 0) {
+    return {
+      id: 'rag',
+      label: t('tabSearch'),
+      value: t('overviewIndexingCount', { count: pendingDocuments }),
+      statusLabel: t('searchIndexingInProgress'),
+      detail: t('searchSharedServingDetail'),
+      tone: 'neutral',
+      target: 'rag',
+    };
+  }
+  if (!isSearchStatusUpToDate(normalizedStatus)) {
+    return {
+      id: 'rag',
+      label: t('tabSearch'),
+      value: t('overviewCheckRequired'),
+      statusLabel: t('overviewCheckRequired'),
+      detail: t('overviewSearchCheckDetail', {
+        indexed: status.indexedDocuments,
+        total: status.totalCandidates,
+      }),
+      tone: 'warning',
+      target: 'rag',
+    };
+  }
   return {
     id: 'rag',
-    label: 'RAG',
-    value,
-    statusLabel:
-      status.totalDocuments === 0
-        ? t('overviewNoTargets')
-        : updateRequiredCount > 0
-          ? t('overviewSyncRequired')
-          : t('overviewLatest'),
-    detail,
-    tone,
+    label: t('tabSearch'),
+    value: t('overviewLatest'),
+    statusLabel: t('overviewLatest'),
+    detail: t('overviewSearchHealthyDetail', {
+      healthy: status.indexedDocuments,
+      total: status.totalCandidates,
+    }),
+    tone: 'success',
     target: 'rag',
   };
 }
@@ -342,8 +436,11 @@ function buildMcpRows(
       value: server.url ?? server.command,
       statusLabel: mcpStatusLabel(status),
       detail:
-        runtime?.error ??
-        (status === 'connected' ? t('overviewToolCallReady') : t('overviewConnectionCheck')),
+        runtime?.error?.trim()
+          ? formatUserFacingDetail(runtime.error)
+          : status === 'connected'
+            ? t('overviewToolCallReady')
+            : t('overviewConnectionCheck'),
       tone,
       target: 'mcp',
     };
@@ -448,6 +545,7 @@ function buildAttentionItems(input: {
   rag: SettingsOverviewMetric;
   mcp: SettingsOverviewMetric;
   chat: SettingsOverviewMetric;
+  retrievalReadiness: ChatRetrievalReadiness;
 }): SettingsOverviewAttentionItem[] {
   const items: SettingsOverviewAttentionItem[] = [];
 
@@ -492,10 +590,24 @@ function buildAttentionItems(input: {
     });
   }
 
-  if (input.rag.tone === 'warning' && input.rag.statusLabel === t('overviewSyncRequired')) {
+  if (
+    input.retrievalReadiness === 'degraded' &&
+    input.rag.statusLabel !== t('searchSharedPaused')
+  ) {
+    items.push({
+      id: 'rag-retrieval-degraded',
+      label: t('chatReadinessSearchNotReady'),
+      detail: input.rag.detail,
+      tone: 'danger',
+      target: 'rag',
+      actionLabel: t('overviewOpenRag'),
+    });
+  }
+
+  if (input.rag.tone === 'warning' && input.rag.statusLabel === t('overviewCheckRequired')) {
     items.push({
       id: 'rag-update-required',
-      label: t('overviewRagSyncAttention'),
+      label: t('overviewSearchAttention'),
       detail: input.rag.detail,
       tone: 'warning',
       target: 'rag',
@@ -519,13 +631,6 @@ function buildAttentionItems(input: {
 
 function getAvailableChatModelValues(settings: SuperpowerInsideSettings): string[] {
   return buildChatModelOptions(settings, { currentModel: '' }).map((option) => option.value);
-}
-
-function getEmbeddingLabel(settings: SuperpowerInsideSettings): string {
-  return t('overviewEmbeddingLabel', {
-    provider: settings.rag.embeddingProvider,
-    model: settings.rag.embeddingModel || t('unsetLabel'),
-  });
 }
 
 function mcpStatusTone(status: MCPServerConnectionStatus): SettingsOverviewTone {

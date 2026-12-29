@@ -4,7 +4,7 @@ import {
   planNativeVaultSourceCitationIndicesRust,
   type RustNativeVaultToolRequest,
   type RustNativeVaultFilters,
-} from '../rag/rust-core';
+} from '../core/rust-core';
 import type { SourceCitation, SourceSelectionReason } from '../chat/types';
 import { t } from '../i18n';
 import { truncateUtf8Text } from '../utils/text-budget';
@@ -37,8 +37,8 @@ const NATIVE_VAULT_ACTION_BY_TOOL_NAME: Readonly<
 };
 
 export interface NativeVaultSearchHit {
-  passages?: import('../rag/rust-core').SourcePassage[];
-  metadata?: import('../rag/rust-core').SourceDocumentMetadata;
+  passages?: import('../core/rust-core').SourcePassage[];
+  metadata?: import('../core/rust-core').SourceDocumentMetadata;
   path: string;
   heading?: string;
   startLine: number;
@@ -79,12 +79,14 @@ export interface NativeVaultSearchResult extends NativeVaultResultBase {
   hits: NativeVaultSearchHit[];
   scannedFiles: number;
   unreadableFiles: number;
+  /** 색인 없이 볼트 전체를 훑는 폴백에서 추출 비용이 커 건너뛴 문서 수입니다. */
+  skippedFiles?: number;
   totalHits: number;
   truncated: boolean;
 }
 
 export interface NativeVaultReadResult extends NativeVaultResultBase {
-  metadata?: import('../rag/rust-core').SourceDocumentMetadata;
+  metadata?: import('../core/rust-core').SourceDocumentMetadata;
   action: 'read';
   path: string;
   startLine: number;
@@ -132,7 +134,6 @@ export interface NativeVaultStatsResult extends NativeVaultResultBase {
   action: 'stats';
   fileCount: number;
   totalBytes: number;
-  processing?: import('../rag/source-processing').SourceProcessingSummary;
 }
 
 export type NativeVaultToolResult =
@@ -475,7 +476,7 @@ export function createNativeVaultToolDefinition(): ToolDefinition {
     function: {
       name: NATIVE_VAULT_TOOL_NAME,
       description:
-        'Explore read-only files selected by the current RAG indexing policy. Search may combine embeddings, BM25, structural, and live lexical retrieval. A search hit with citationStatus="verified" contains current Vault text and can support an answer directly; only hits with requiresRead=true need a follow-up read. Search and list remain bounded and do not prove exhaustive coverage. Search defaults to matching all meaningful terms; use match="any" for alternatives instead of writing OR in the query. Follow list nextCursor pages and bounded reads before claiming complete coverage. Configured excluded paths and extensions, documents with a top-level superpower-inside-exclude YAML property except false with or without quotes, the chat save folder when enabled, and files rejected as sensitive, binary, empty, or unreadable are omitted.',
+        'Explore read-only files selected by the current search indexing policy. Search may combine indexed lexical, structural, and live lexical retrieval. A search hit with citationStatus="verified" contains current Vault text and can support an answer directly; only hits with requiresRead=true need a follow-up read. Search and list remain bounded and do not prove exhaustive coverage. Search defaults to matching all meaningful terms; use match="any" for alternatives instead of writing OR in the query. Follow list nextCursor pages and bounded reads before claiming complete coverage. Configured excluded paths and extensions, documents with a top-level superpower-inside-exclude YAML property except false with or without quotes, the chat save folder when enabled, and files rejected as sensitive, binary, empty, or unreadable are omitted.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -530,7 +531,7 @@ export function createNativeVaultToolDefinitions(): ToolDefinition[] {
   return [
     createActionToolDefinition(
       NATIVE_VAULT_NAMED_TOOL_NAMES.search,
-      'Find up to 20 ranked passages in files allowed by the current vault indexing policy, using embeddings, BM25, structural, and live lexical retrieval when available. The runtime re-reads indexed ranges from the current Vault: citationStatus="verified" is answer-ready current text, while requiresRead=true marks a locator that still needs superpower_inside_read. Results are bounded and never prove exhaustive coverage. Use focused terms; match defaults to all for the emergency lexical fallback, any accepts alternatives, and phrase requests an exact phrase.\n' +
+      'Find up to 20 ranked passages in files allowed by the current vault indexing policy, using indexed lexical, structural, and live lexical retrieval when available. The runtime re-reads indexed ranges from the current Vault: citationStatus="verified" is answer-ready current text, while requiresRead=true marks a locator that still needs superpower_inside_read. Results are bounded and never prove exhaustive coverage. Use focused terms; match defaults to all for the emergency lexical fallback, any accepts alternatives, and phrase requests an exact phrase.\n' +
         t('nativeVaultSearchOptionsDescription'),
       {
         required: ['query'],
@@ -568,7 +569,7 @@ export function createNativeVaultToolDefinitions(): ToolDefinition[] {
     ),
     createActionToolDefinition(
       NATIVE_VAULT_NAMED_TOOL_NAMES.related,
-      'Find semantically related file-backed passages using the current text of one allowed vault file as the retrieval seed. Results may combine embeddings, BM25, and structural evidence. citationStatus="verified" contains current answer-ready Vault text; only requiresRead=true locators need superpower_inside_read.',
+      'Find related file-backed passages using the current text of one allowed vault file as the retrieval seed. Results may combine lexical and structural evidence. citationStatus="verified" contains current answer-ready Vault text; only requiresRead=true locators need superpower_inside_read.',
       {
         required: ['path'],
         properties: {

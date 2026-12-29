@@ -80,20 +80,22 @@ export interface AssistantQuestion {
 }
 
 export type SourceSelectionReason =
-  | 'strong-structural-evidence'
-  | 'structural-evidence'
-  | 'keyword-vector'
-  | 'keyword'
-  | 'vector'
-  | 'hybrid';
+  'strong-structural-evidence' | 'structural-evidence' | 'keyword';
 
-export type AutoRagReason =
-  | 'no-mentions'
-  | 'server-only'
-  | 'server-and-vault'
-  | 'vault-mention'
-  | 'implicit'
-  | 'disabled';
+const AUTO_SEARCH_REASONS = [
+  'no-mentions',
+  'server-only',
+  'server-and-vault',
+  'vault-mention',
+  'implicit',
+  'disabled',
+] as const;
+
+export type AutoSearchReason = (typeof AUTO_SEARCH_REASONS)[number];
+
+export function isAutoSearchReason(value: unknown): value is AutoSearchReason {
+  return typeof value === 'string' && (AUTO_SEARCH_REASONS as readonly string[]).includes(value);
+}
 
 export type FolderLimitReason = 'max-files' | 'budget' | 'read-error';
 
@@ -104,8 +106,6 @@ export interface SourceCitation {
   line?: number;
   endLine?: number;
   score?: number;
-  vectorScore?: number;
-  bm25Score?: number;
   status?: 'candidate' | 'verified' | 'missing' | 'stale' | 'low-relevance';
   detail?: string;
   preview: string;
@@ -137,25 +137,15 @@ export interface ContextAttachment {
   fileCount?: number;
   scopeOnly?: boolean;
   filteredCount?: number;
-  autoRagReason?: AutoRagReason;
+  autoSearchReason?: AutoSearchReason;
   folderLimitReason?: FolderLimitReason;
 }
 
 export type ChatAction =
-  | 'retry'
-  | 'regenerate'
-  | 'edit'
-  | 'branch'
-  | 'insert'
-  | 'save-note'
-  | 'copy';
+  'retry' | 'regenerate' | 'edit' | 'branch' | 'insert' | 'save-note' | 'copy';
 
 export type ChatActionHistoryAction =
-  | ChatAction
-  | 'tool-approved'
-  | 'tool-rejected'
-  | 'resumed'
-  | 'cancelled';
+  ChatAction | 'tool-approved' | 'tool-rejected' | 'resumed' | 'cancelled';
 
 export interface ToolRoundLog {
   round: number;
@@ -167,7 +157,7 @@ export interface ToolRoundLog {
 }
 
 export interface ContextBudgetSnapshot {
-  modelContext?: import('../rag/rust-core').ModelContextBudget;
+  modelContext?: import('../core/rust-core').ModelContextBudget;
   maxChars: number;
   usedChars: number;
   remainingChars?: number;
@@ -211,6 +201,17 @@ export interface ToolExecutionPolicy {
   dangerousToolNamePatterns?: string[];
 }
 
+export interface TurnUsageSnapshot {
+  requests: number;
+  reportedRequests: number;
+  partial?: true;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  cacheReadTokens?: number;
+  reasoningTokens?: number;
+}
+
 /** 메시지 메타데이터를 포함한 채팅 메시지 */
 export interface ChatMessageWithMeta extends Omit<ChatMessage, 'toolCalls'> {
   id: string;
@@ -241,6 +242,11 @@ export interface ChatMessageWithMeta extends Omit<ChatMessage, 'toolCalls'> {
   toolRoundLogs?: ToolRoundLog[];
   contextBudgetSnapshot?: ContextBudgetSnapshot;
   dataBoundarySnapshot?: DataBoundarySnapshot;
+  usageSnapshot?: TurnUsageSnapshot;
+  indexedReviewDiagnostics?: import('../agent/indexed-vault-review').IndexedReviewDiagnostics;
+  indexedReviewNotice?: string;
+  /** 검색 당시의 색인 집계이며 현재 원문을 검증한 출처가 아닙니다. */
+  indexedMatchInventory?: readonly import('../agent/indexed-vault-review').IndexedMatchCount[];
   errorKind?: ChatErrorKind;
   errorRetryAt?: string;
   actionHistory?: ChatActionHistoryEntry[];
@@ -261,6 +267,8 @@ export interface SessionState {
   title: string;
   /** 마지막 저장 이후 변경 사항이 있으면 true */
   isDirty: boolean;
+  /** 프로바이더 대화 세션 헤더에 유지하는 런타임 ID */
+  providerSessionId: string;
 }
 
 /** 세션 목록용 경량 메타데이터 (전체 파일 파싱 없이 frontmatter만 읽음) */
@@ -276,10 +284,4 @@ export interface ChatSessionMeta {
   provider?: string;
   /** 마지막으로 사용된 모델명 */
   model?: string;
-}
-
-/** 자동 저장 설정 */
-export interface AutoSaveConfig {
-  enabled: boolean;
-  debounceMs: number;
 }

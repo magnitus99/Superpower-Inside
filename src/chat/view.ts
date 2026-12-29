@@ -1,7 +1,21 @@
 import { ItemView, Menu, WorkspaceLeaf, Notice, TFile, setIcon, type Events } from 'obsidian';
-import type { PluginLike } from '../settings';
+import { resolveProviderModelRef, type PluginLike } from '../settings';
+import { renderProviderQuota } from '../llm/provider-quota-display';
+
+async function withSourceRelease<T>(
+  source: { release?: () => void | Promise<void> } | null,
+  action: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await action();
+  } finally {
+    await source?.release?.();
+  }
+}
+
 import { resolveChatModelState } from './chat-model-state';
 import { buildStoredChatModelRef, prepareChatProviderForModel } from '../llm/provider-resolution';
+import { deriveProviderSessionId } from '../llm/provider-api-format';
 import type {
   ChatMessage,
   LLMProvider,
@@ -19,27 +33,30 @@ import type {
   ToolCallRecord,
 } from './types';
 import type { ContextAttachment, SourceCitation } from './types';
-import { loadChat, saveChat } from './persistence';
+import { formatAnswerNoteContent, loadChat, saveChat } from './persistence';
+import { CoalescingSaveQueue } from './session-save-queue';
+import { retryTransientFileOperation } from './session-save-retry';
+import { buildChatTraceConfigSnapshot } from '../debug/chat-trace-config';
+import { buildChatTraceRuntimeSnapshot } from '../debug/chat-trace-runtime';
+import { SaveAnswerModal } from './save-answer-modal';
 import { summarizeSessionTitle } from './session-title';
 import { captureWorkspaceMentionFiles, type WorkspaceMentionFiles } from './workspace-mentions';
 import { collectTagMentionFiles } from './tag-mentions';
-import { planTagMentionsRust, planPluginAwareIndicesRust } from '../rag/rust-core';
+import { planTagMentionsRust, planPluginAwareIndicesRust } from '../core/rust-core';
 import { renderComposerReferencePreview } from './composer-reference-preview';
 import { openSessionHistoryModal } from './session-modal';
 import {
   buildChatContext,
   createAppMentionResolver,
   parseMentions as parseContextMentions,
-  resolveChatRagEngine,
   type ContextBuildResult,
   type ParsedMention,
-  type RagQueryLike,
 } from './context';
 import {
   ExplicitMcpToolDiscoveryError,
   collectExternalMcpToolDefinitions,
+  scopeMcpServerNames,
 } from './mcp-tool-catalog';
-import { classifyMcpToolError, normalizeToolResult } from './mcp-tools';
 import {
   appendAssistantToolRound,
   collectCompletedMcpServerNames,
@@ -55,28 +72,30 @@ import {
   selectProviderReinjectableToolCalls,
   type ToolTranscriptProtocol,
 } from './tool-execution';
-import {
-  NativeVaultToolRuntime,
-  createNativeVaultToolDefinitions,
-  type NativeVaultToolRuntimeLike,
-} from '../agent/native-vault-tool';
-import { ObsidianNativeVaultToolPort } from '../agent/obsidian-native-vault-port';
-import { RagNativeVaultFileScope } from '../agent/rag-native-vault-file-scope';
+import { NATIVE_VAULT_TOOL_NAME, NATIVE_VAULT_NAMED_TOOL_NAMES } from '../agent/native-vault-tool';
+import { finalizeEvidenceAnswer } from './evidence-collection';
+import { summarizeIndexedConfidence } from '../search/confidence';
 import {
   selectDisplayedAnswerCitations,
   selectGroundedRepairCitations,
 } from '../agent/citation-selection';
 import {
-  VaultResearchAgent,
   getVaultResearchPhaseLabel,
   isWholeVaultResearchRequest,
   isScopedVaultResearchRequest,
 } from '../agent/research-agent';
+import { reviewIndexedVault, toModelIndexedEvidenceDossier } from '../agent/indexed-vault-review';
+import { captureReviewGuard, ReviewScopeChangedError } from '../agent/review-currentness';
+import { appLogger } from '../utils/logger';
+import { formatUserFacingError } from '../utils/user-facing-error';
+import { collectIndexedSearchSource } from '../search/indexed-search-deps';
+import { combineEvidenceQueryVariants } from '../search/lexical-search-source';
+import { expandVaultSearchQuery } from '../agent/query-expansion';
 import { openPromptLibraryModal } from './prompt-library-modal';
 import { getEffectiveSystemPrompt } from './prompt-library';
 import { getPluginAwareServerNames } from './plugin-aware-context7';
 import { buildPluginAwareDocumentation } from './plugin-aware-docs';
-import { getActivePluginInfo } from '../utils/obsidian-compat';
+import { getActivePluginInfo, openPluginSettings } from '../utils/obsidian-compat';
 import { confirmWithModal } from '../utils/modal-prompts';
 import { validateAnswerSources } from './source-validation';
 import {
@@ -102,12 +121,9 @@ import {
   type ComposerDraftSnapshot,
 } from './chat-composer';
 import { evaluateToolTrace } from './quality-evaluation';
-import {
-  createChatReadinessSnapshot,
-  resolveChatReadinessActionButtonState,
-  type ChatReadinessAction,
-  type ChatReadinessItem,
-} from './chat-readiness';
+import { renderSearchIndexingProgress } from '../core/indexing-progress-view';
+import { createChatReadinessSnapshot, type ChatReadinessItem } from './chat-readiness';
+import { waitForRetrievalReady } from './retrieval-wait';
 import {
   createChatMessageMetaItems,
   createChatMessageTechnicalSummary,
@@ -124,7 +140,8 @@ import {
   createRecoveryMessageActionId,
 } from './chat-message-actions';
 import { createStreamingRenderPlan, STREAMING_CURSOR_CLASS } from './chat-streaming-renderer';
-import { expandVaultSearchPlan } from './vault-query-expansion';
+import { expandVaultSearchPlan, expandVaultSearchQueryLocally } from './vault-query-expansion';
+import { planQueryVariants, splitLongQuestion } from './query-variants';
 import {
   createDataBoundarySnapshot,
   createResearchDataBoundarySnapshot,
@@ -141,11 +158,13 @@ import {
   selectPreviousUserQuestions,
   type RegenerationDraft,
 } from './conversation-variants';
-import { enhanceCodeBlocks, renderMarkdownToElement } from './markdown';
+import { enhanceMarkdownContent, renderMarkdownToElement } from './markdown';
 import { renderChatVariantNav } from './chat-variant-nav';
 import { createProviderWaitStatus } from './provider-wait';
 import { SourcePanel } from './source-panel';
 import { ToolCallPanel } from './tool-call-panel';
+import { renderAnswerDiagnostics, hasAnswerDiagnostics } from './answer-diagnostics';
+import { withTurnUsage } from './turn-usage';
 import {
   createCompatibilityToolPrompt,
   createToolEvidencePrompt,
@@ -164,14 +183,20 @@ import {
   type ChatTurnStage,
   type ChatTurnState,
 } from './turn-state';
+import {
+  createButton,
+  createDisclosure,
+  createIconButton,
+  createStatusBand,
+  createToneStatus,
+} from '../utils/ui-primitives';
+import { setIconButtonLabel } from '../utils/icon-button';
 import { t } from '../i18n';
-import { RefreshAction } from '../utils/refresh-action';
-import { runActionWithFeedback } from '../utils/action-feedback';
 import { isDomInstance } from '../utils/dom';
 import { promptWithModal } from '../utils/modal-prompts';
 import { EditMessageModal } from './edit-modal';
 import { MCP_STATUS_CHANGE_EVENT } from '../mcp/connection-state';
-import { planNativeToolCompatibilityFallbackRust } from '../rag/rust-core';
+import { planNativeToolCompatibilityFallbackRust } from '../core/rust-core';
 import { prepareLoadedSessionMessages } from './session-recovery';
 import { buildProviderConversation } from './provider-conversation';
 import { prepareProviderRequest } from '../llm/request-budget';
@@ -190,12 +215,15 @@ import {
 } from './run-ownership';
 
 export const CHAT_VIEW_TYPE = 'superpower-inside-chat';
+/** 준비 상태 표시를 다시 그리는 간격입니다(색인 진행률 갱신). */
+const READINESS_REFRESH_INTERVAL_MS = 1000;
 const HIDDEN_CLASS = 'superpower-inside-hidden';
 const MAX_TOOL_CALLS_PER_ROUND = 8;
 const MAX_TOOL_CALLS_PER_TURN = 64;
 const MENTION_TOP_VAR = '--superpower-inside-mention-top';
 const MENTION_BOTTOM_VAR = '--superpower-inside-mention-bottom';
 const CHAT_INPUT_HEIGHT_VAR = '--superpower-inside-chat-input-height';
+let questionCardSequence = 0;
 
 function getProviderReferenceIdentity(reference: string): string {
   const [kind = '', id = ''] = reference.split(':');
@@ -220,6 +248,12 @@ function renderPlainTextWithBreaks(container: HTMLElement, text: string): void {
 }
 
 interface MessageMetaInput {
+  usageSnapshot?: ChatMessageWithMeta['usageSnapshot'];
+  indexedReviewDiagnostics?: ChatMessageWithMeta['indexedReviewDiagnostics'];
+  indexedReviewNotice?: string;
+  indexedMatchInventory?: ChatMessageWithMeta['indexedMatchInventory'];
+  /** 작업 영역에만 표시하는 진행 문구입니다. 답변 본문에는 넣지 않습니다. */
+  progressText?: string;
   providerKey?: ChatMessageWithMeta['providerKey'];
   providerLabel?: string;
   model?: string;
@@ -252,23 +286,25 @@ export class ChatView extends ItemView {
   private autoScroll: boolean;
   private session: SessionState;
   private autoSaveTimer: number | null;
+  private sessionSaveQueue?: CoalescingSaveQueue;
+  private sessionDirtyVersion: number;
 
   private container: HTMLElement | null;
   private headerEl: HTMLElement | null;
   private sessionTitleEl: HTMLElement | null;
-  private sessionInfoEl: HTMLElement | null;
+  private preparationErrorTextEl: HTMLElement | null = null;
   private messagesArea: HTMLElement | null;
   private inputArea: HTMLTextAreaElement | null;
   private sendBtn: HTMLButtonElement | null;
-  private mcpBtn: HTMLButtonElement | null;
   private typingIndicator: HTMLElement | null;
   private emptyStateEl: HTMLElement | null;
   private scrollBtn: HTMLElement | null;
-  private mcpStatusBar: HTMLElement | null;
   private readinessEl: HTMLElement | null;
+  private readinessTicker: number | null = null;
+  private preparationErrorEl: HTMLElement | null = null;
   private runControlEl: HTMLElement | null;
   private modelSelectEl: HTMLSelectElement | null;
-  private pendingReadinessAction: ChatReadinessAction | null;
+  private modelQuotaEl: HTMLElement | null = null;
   private contextPreviewEl: HTMLElement | null;
   private mentionDropdown: HTMLElement | null;
   private mentionQuery: string;
@@ -285,7 +321,7 @@ export class ChatView extends ItemView {
   private activeRun: ChatRunHandle<AbortController> | null;
   private runTokenSequence: number;
   private lastUserPrompt: string | null;
-  private skipAutoRagOnce = false;
+  private skipAutoSearchOnce = false;
   private pendingSubmittedDraft: ComposerDraftSnapshot | null;
   private pendingRegeneration: RegenerationDraft | null;
   private readonly sourcePanel: SourcePanel;
@@ -294,13 +330,11 @@ export class ChatView extends ItemView {
     HTMLElement,
     AssistantResponseLayoutController
   >();
-  private readonly nativeVaultTool: NativeVaultToolRuntimeLike;
+  private readonly progressTextByMessage = new Map<string, string>();
   private readonly compatibilityToolModels: Set<string>;
   private lastStreamingMarkdownAt: number;
   private localToolCallSequence: number;
 
-  // RefreshAction 인스턴스
-  private mcpRefreshAction: RefreshAction | null = null;
   // RefreshBus 구독 해제 함수들
   private refreshBusUnsubscribers: (() => void)[] = [];
 
@@ -315,25 +349,28 @@ export class ChatView extends ItemView {
     this.sessionSystemPrompt = null;
     this.isStreaming = false;
     this.autoScroll = true;
-    this.session = { filePath: null, title: '', isDirty: false };
+    this.session = {
+      filePath: null,
+      title: '',
+      isDirty: false,
+      providerSessionId: deriveProviderSessionId(),
+    };
     this.autoSaveTimer = null;
+    this.sessionDirtyVersion = 0;
+    this.sessionSaveQueue = new CoalescingSaveQueue(() => this.persistCurrentSession());
     this.messageEls = new Map();
     this.container = null;
     this.headerEl = null;
     this.sessionTitleEl = null;
-    this.sessionInfoEl = null;
     this.messagesArea = null;
     this.inputArea = null;
     this.sendBtn = null;
-    this.mcpBtn = null;
     this.typingIndicator = null;
     this.emptyStateEl = null;
     this.scrollBtn = null;
-    this.mcpStatusBar = null;
     this.readinessEl = null;
     this.runControlEl = null;
     this.modelSelectEl = null;
-    this.pendingReadinessAction = null;
     this.contextPreviewEl = null;
     this.mentionDropdown = null;
     this.mentionQuery = '';
@@ -353,26 +390,13 @@ export class ChatView extends ItemView {
     this.lastStreamingMarkdownAt = 0;
     this.localToolCallSequence = 0;
     this.compatibilityToolModels = new Set();
-    this.nativeVaultTool = new NativeVaultToolRuntime(
-      new ObsidianNativeVaultToolPort(
-        this.app,
-        new RagNativeVaultFileScope(
-          this.app,
-          () => this.plugin.settings.rag,
-          () => this.plugin.settings.chat,
-        ),
-        () => this.plugin.ragEngine,
-        this.plugin.getSourceFileProcessingStatus
-          ? (files) => this.plugin.getSourceFileProcessingStatus?.(files) ?? Promise.resolve(null)
-          : undefined,
-      ),
-    );
     this.sourcePanel = new SourcePanel({
       setIcon: (element, icon) => setIcon(element, icon),
-      openCitation: (citation) => this.openCitation(citation),
+      openCitation: (citation) => this.openSourcePath(citation.filePath),
+      openDiscoveredPath: (path) => this.openSourcePath(path),
       copyCitationLink: (citation, button) => this.copyCitationLink(citation, button),
       insertCitation: (citation) => this.insertCitationIntoActiveNote(citation),
-      repairSourceWarning: (warning) => this.repairSourceWarning(warning),
+      repairSourceWarning: (warning, messageId) => this.repairSourceWarning(warning, messageId),
     });
     this.toolCallPanel = new ToolCallPanel({
       setIcon: (element, icon) => setIcon(element, icon),
@@ -397,7 +421,6 @@ export class ChatView extends ItemView {
     this.container = root;
 
     this.buildHeader(root);
-    this.buildMcpStatusBar(root);
 
     const messagesShell = root.createDiv({ cls: 'superpower-inside-chat-messages-shell' });
     this.messagesArea = messagesShell.createDiv({
@@ -407,14 +430,15 @@ export class ChatView extends ItemView {
     this.messagesArea.addEventListener('scroll', () => this.handleScroll());
     this.renderEmptyState();
 
-    this.scrollBtn = messagesShell.createEl('button', {
-      cls: 'superpower-inside-scroll-to-bottom',
-      attr: { type: 'button', 'aria-label': t('chatScrollToBottom') },
+    this.scrollBtn = createIconButton(messagesShell, {
+      icon: 'arrow-down',
+      ariaLabel: t('chatScrollToBottom'),
+      title: t('chatScrollToBottom'),
+      variant: 'secondary',
+      className: 'superpower-inside-scroll-to-bottom',
+      onClick: () => this.scrollToBottom(),
     });
     setHidden(this.scrollBtn, true);
-    setIcon(this.scrollBtn, 'arrow-down');
-    this.scrollBtn.createSpan({ text: t('chatScrollToBottom') });
-    this.scrollBtn.addEventListener('click', () => this.scrollToBottom());
 
     this.typingIndicator = this.messagesArea.createDiv({
       cls: 'superpower-inside-typing-indicator',
@@ -440,15 +464,17 @@ export class ChatView extends ItemView {
     this.registerSessionFileEvents();
     this.registerRefreshBusEvents();
     void this.plugin
-      .prepareRagForChat()
+      .prepareSearchForChat()
       .then(() => this.renderChatReadiness())
       .catch(() => this.renderChatReadiness());
   }
 
   private registerRefreshBusEvents(): void {
     this.refreshBusUnsubscribers.push(
+      this.plugin.refreshBus.on('quota', () => this.renderModelQuota()),
+    );
+    this.refreshBusUnsubscribers.push(
       this.plugin.refreshBus.on('mcp', () => {
-        this.renderMcpStatusBar();
         this.renderChatReadiness();
       }),
     );
@@ -468,18 +494,19 @@ export class ChatView extends ItemView {
   private registerMcpStatusEvents(): void {
     this.registerEvent(
       (this.app.workspace as unknown as Events).on(MCP_STATUS_CHANGE_EVENT, () => {
-        this.renderMcpStatusBar();
+        this.renderChatReadiness();
       }),
     );
   }
 
   async onClose(): Promise<void> {
+    if (this.readinessTicker !== null) {
+      window.clearTimeout(this.readinessTicker);
+      this.readinessTicker = null;
+    }
     this.clearAutoSaveTimer();
-    this.invalidateActiveChatRun(false);
+    this.invalidateActiveChatRun(false, 'view-close');
     this.cancelStreamingMarkdownRender();
-    // RefreshAction 정리
-    this.mcpRefreshAction?.detach();
-    this.mcpRefreshAction = null;
     // RefreshBus 구독 해제
     for (const unsub of this.refreshBusUnsubscribers) {
       unsub();
@@ -498,25 +525,23 @@ export class ChatView extends ItemView {
       attr: { role: 'note' },
     });
     this.emptyStateEl = emptyState;
-    const icon = emptyState.createDiv({ cls: 'superpower-inside-chat-empty-state-icon' });
-    setIcon(icon, 'book-open-text');
     emptyState.createDiv({
-      cls: 'superpower-inside-chat-empty-state-title',
-      text: t('chatEmptyStateTitle'),
+      cls: 'superpower-inside-chat-empty-state-hint',
+      text: t('chatEmptyStateHint'),
     });
-    emptyState.createDiv({
-      cls: 'superpower-inside-chat-empty-state-detail',
-      text: t('chatEmptyStateDetail'),
-    });
-    const prompts = emptyState.createDiv({ cls: 'superpower-inside-chat-empty-state-prompts' });
+    const chips = emptyState.createDiv({ cls: 'superpower-inside-chat-empty-state-chips' });
     for (const prompt of [t('chatEmptyStatePromptSummary'), t('chatEmptyStatePromptConnections')]) {
-      const button = prompts.createEl('button', { text: prompt, attr: { type: 'button' } });
-      button.addEventListener('click', () => {
-        if (!this.inputArea) return;
-        this.inputArea.value = prompt;
-        this.autoResizeInput();
-        this.renderContextPreview(prompt);
-        this.inputArea.focus();
+      createButton(chips, {
+        label: prompt,
+        variant: 'secondary',
+        className: 'superpower-inside-chat-empty-state-chip',
+        onClick: () => {
+          if (!this.inputArea) return;
+          this.inputArea.value = prompt;
+          this.autoResizeInput();
+          this.renderContextPreview(prompt);
+          this.inputArea.focus();
+        },
       });
     }
   }
@@ -557,35 +582,31 @@ export class ChatView extends ItemView {
     });
     this.sessionTitleEl.addEventListener('click', () => this.promptRenameSession());
 
-    this.sessionInfoEl = titleSection.createDiv({ cls: 'superpower-inside-chat-session-info' });
-    this.updateSessionInfo();
-
     const actions = this.headerEl.createDiv({ cls: 'superpower-inside-chat-header-actions' });
 
-    const newChatBtn = actions.createEl('button', {
-      cls: 'superpower-inside-chat-header-btn',
-      attr: { type: 'button', 'aria-label': t('chatNewSession'), title: t('chatNewSession') },
+    createIconButton(actions, {
+      icon: 'message-square-plus',
+      ariaLabel: t('chatNewSession'),
+      title: t('chatNewSession'),
+      variant: 'ghost',
+      onClick: () => void this.startNewSession(),
     });
-    setIcon(newChatBtn, 'square-pen');
-    newChatBtn.addEventListener('click', () => void this.startNewSession());
 
-    const historyBtn = actions.createEl('button', {
-      cls: 'superpower-inside-chat-header-btn',
-      attr: { type: 'button', 'aria-label': t('chatHistory'), title: t('chatHistory') },
+    createIconButton(actions, {
+      icon: 'history',
+      ariaLabel: t('chatHistory'),
+      title: t('chatHistory'),
+      variant: 'ghost',
+      onClick: () => void this.openSessionHistoryModal(),
     });
-    setIcon(historyBtn, 'history');
-    historyBtn.addEventListener('click', () => void this.openSessionHistoryModal());
 
-    const moreBtn = actions.createEl('button', {
-      cls: 'superpower-inside-chat-header-btn',
-      attr: {
-        type: 'button',
-        'aria-label': t('assistantResponseMoreActions'),
-        title: t('assistantResponseMoreActions'),
-        'aria-haspopup': 'menu',
-      },
+    const moreBtn = createIconButton(actions, {
+      icon: 'ellipsis',
+      ariaLabel: t('assistantResponseMoreActions'),
+      title: t('assistantResponseMoreActions'),
+      variant: 'ghost',
     });
-    setIcon(moreBtn, 'ellipsis');
+    moreBtn.setAttribute('aria-haspopup', 'menu');
     moreBtn.addEventListener('click', () => {
       const menu = new Menu();
       menu.setUseNativeMenu(false);
@@ -593,7 +614,10 @@ export class ChatView extends ItemView {
         item
           .setTitle(t('chatSearchButton'))
           .setIcon('search')
-          .onClick(() => void this.focusMessageSearch()),
+          .onClick(() => {
+            moreBtn.focus();
+            void this.focusMessageSearch();
+          }),
       );
       menu.addItem((item) =>
         item
@@ -618,95 +642,41 @@ export class ChatView extends ItemView {
     });
   }
 
-  private buildMcpStatusBar(container: HTMLElement): void {
-    this.mcpStatusBar = container.createDiv({ cls: 'superpower-inside-chat-mcp-status-bar' });
-    this.renderMcpStatusBar();
-  }
-
-  private renderMcpStatusBar(): void {
-    if (!this.mcpStatusBar) return;
-    this.mcpStatusBar.empty();
-    setHidden(this.mcpStatusBar, false);
-
-    const registry = this.plugin.mcpRegistry;
-    const state = this.plugin.mcpConnectionState ?? 'idle';
-    if (state === 'connecting') {
-      const connectingLabel = this.mcpStatusBar.createSpan({
-        cls: 'superpower-inside-chat-mcp-status-label',
-      });
-      connectingLabel.setText(t('mcpConnecting'));
-      this.attachMcpRefreshButton();
-      this.renderChatReadiness();
-      return;
-    }
-
-    if (!registry || registry.getConnectedCount() === 0) {
-      setHidden(this.mcpStatusBar, true);
-      this.renderChatReadiness();
-      return;
-    }
-
-    setHidden(this.mcpStatusBar, true);
-    this.renderChatReadiness();
-  }
-
-  private attachMcpRefreshButton(): void {
-    if (!this.mcpStatusBar) return;
-    // 이전 버튼 정리
-    const existing = this.mcpStatusBar.querySelector('.superpower-inside-chat-mcp-refresh-btn');
-    if (existing) existing.remove();
-
-    const refreshBtn = this.mcpStatusBar.createEl('button', {
-      cls: 'superpower-inside-chat-mcp-refresh-btn',
-      text: t('mcpReconnect'),
-    });
-
-    this.mcpRefreshAction?.detach();
-    this.mcpRefreshAction = new RefreshAction({
-      action: async (_signal) => {
-        const errors = await this.plugin.reconnectMCP();
-        if (errors.length > 0) {
-          new Notice(t('chatMcpReconnectFailedNotice', { count: errors.length }), 5000);
-          return {
-            status: 'partial',
-            detail: t('chatMcpReconnectFailedDetail', { count: errors.length }),
-          };
-        }
-        new Notice(t('chatMcpReconnectCompleteNotice'), 3000);
-        return { status: 'success' };
-      },
-      loadingText: t('mcpRefreshing'),
-      spinnerClass: 'spinning',
-      errorNotice: false,
-      successNotice: false,
-      refreshBus: this.plugin.refreshBus,
-      refreshDomains: ['mcp'],
-    });
-    this.mcpRefreshAction.attach(refreshBtn);
-  }
-
   private buildInputArea(container: HTMLElement): void {
     const wrapper = container.createDiv({ cls: 'superpower-inside-chat-input-wrapper' });
 
     this.readinessEl = wrapper.createDiv({
       cls: 'superpower-inside-chat-readiness',
-      attr: { role: 'status', 'aria-live': 'polite' },
     });
+
+    const preparation = createToneStatus(wrapper, {
+      tone: 'danger',
+      text: '',
+      className: 'superpower-inside-chat-preparation-error',
+    });
+    this.preparationErrorEl = preparation.root;
+    this.preparationErrorTextEl = preparation.textEl;
+    this.preparationErrorTextEl.setAttribute('role', 'status');
+    this.preparationErrorTextEl.setAttribute('aria-live', 'polite');
+    setHidden(this.preparationErrorEl, true);
 
     this.runControlEl = wrapper.createDiv({
       cls: 'superpower-inside-chat-run-control',
-      attr: { role: 'status', 'aria-live': 'polite' },
     });
     setHidden(this.runControlEl, true);
     const runStatus = this.runControlEl.createSpan({
       cls: 'superpower-inside-chat-run-control-status',
+      attr: { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' },
     });
     const runStatusIcon = runStatus.createSpan({
       cls: 'superpower-inside-chat-run-control-status-icon',
     });
     runStatusIcon.addClass('superpower-inside-composer-spinner');
     runStatusIcon.setAttribute('aria-hidden', 'true');
-    runStatus.createSpan({ text: t('chatRunActive') });
+    runStatus.createSpan({
+      cls: 'superpower-inside-chat-run-control-label',
+      text: t('chatRunActive'),
+    });
 
     this.contextPreviewEl = wrapper.createDiv({
       cls: 'superpower-inside-chat-context-preview',
@@ -715,7 +685,12 @@ export class ChatView extends ItemView {
     this.contextPreviewEl.addEventListener('focusin', () => this.hideMentionDropdown());
     this.renderContextPreview('');
 
-    const inputRow = wrapper.createDiv({ cls: 'superpower-inside-chat-input-area' });
+    const surface = wrapper.createDiv({ cls: 'superpower-inside-chat-composer-surface' });
+    const label = surface.createEl('label', {
+      cls: 'superpower-inside-chat-input-label',
+      text: t('chatQuestionLabel'),
+    });
+    const inputRow = surface.createDiv({ cls: 'superpower-inside-chat-input-area' });
     this.inputArea = inputRow.createEl('textarea', {
       cls: 'superpower-inside-chat-input',
       attr: {
@@ -727,6 +702,8 @@ export class ChatView extends ItemView {
         'aria-expanded': 'false',
       },
     });
+    label.htmlFor = `superpower-inside-chat-input-${this.mentionDropdownId}`;
+    this.inputArea.id = label.htmlFor;
     this.inputArea.addEventListener('keydown', (e) => this.handleInputKeydown(e));
     this.inputArea.addEventListener('input', () => {
       this.autoResizeInput();
@@ -737,33 +714,29 @@ export class ChatView extends ItemView {
       window.setTimeout(() => this.hideMentionDropdown(), 200);
     });
 
-    const toolbar = wrapper.createDiv({ cls: 'superpower-inside-chat-input-toolbar' });
+    const toolbar = surface.createDiv({ cls: 'superpower-inside-chat-input-toolbar' });
     this.modelSelectEl = toolbar.createEl('select', {
       cls: 'superpower-inside-chat-model-select',
       attr: { 'aria-label': t('modelSelector') },
     });
+    this.modelQuotaEl = toolbar.createSpan({
+      cls: 'superpower-inside-provider-quota superpower-inside-chat-quota',
+      attr: { 'aria-live': 'polite', 'aria-atomic': 'true' },
+    });
     this.modelSelectEl.addEventListener('change', () => this.renderChatReadiness());
     this.populateModelSelect();
 
-    this.mcpBtn = toolbar.createEl('button', {
-      cls: 'superpower-inside-chat-toolbar-btn',
-      attr: { type: 'button', 'aria-label': t('toolbarTools') },
-    });
-    setIcon(this.mcpBtn, 'wrench');
-    this.mcpBtn.createSpan({ text: t('toolbarTools') });
-    this.mcpBtn.addEventListener('click', () => void this.openMcpToolPicker());
-
-    this.sendBtn = toolbar.createEl('button', {
-      cls: 'superpower-inside-chat-send-btn',
-      text: t('sendButton'),
-      attr: { type: 'button' },
-    });
-    this.sendBtn.addEventListener('click', () => {
-      if (this.isStreaming) {
-        this.stopStreaming();
-        return;
-      }
-      void this.handleSend();
+    this.sendBtn = createButton(toolbar, {
+      label: t('sendButton'),
+      variant: 'primary',
+      className: 'superpower-inside-chat-send-btn',
+      onClick: () => {
+        if (this.isStreaming) {
+          this.stopStreaming();
+          return;
+        }
+        void this.handleSend();
+      },
     });
 
     this.renderChatReadiness();
@@ -796,10 +769,14 @@ export class ChatView extends ItemView {
     );
   }
 
-  private invalidateActiveChatRun(restoreDraft: boolean): void {
+  private invalidateActiveChatRun(
+    restoreDraft: boolean,
+    cause: 'view-close' | 'stop' | 'clear' | 'new-session' | 'load-session' | 'history',
+  ): void {
     const run = this.activeRun;
     if (run) {
       run.controller.abort();
+      appLogger.info('Active chat run invalidated.', { source: 'chat.run', data: { cause } });
       if (isChatRunOwner(this.activeRun, run)) {
         this.activeRun = null;
         if (this.abortController === run.controller) {
@@ -823,7 +800,7 @@ export class ChatView extends ItemView {
 
   private stopStreaming(): void {
     const current = [...this.messages].reverse().find((message) => message.status === 'streaming');
-    this.invalidateActiveChatRun(true);
+    this.invalidateActiveChatRun(true, 'stop');
     if (current) {
       this.updateMessage(
         current.id,
@@ -831,7 +808,7 @@ export class ChatView extends ItemView {
         true,
         current.reasoning,
         this.cancelRunningToolCalls(current.toolCalls),
-        { status: 'complete', stopReason: 'cancelled' },
+        { status: 'complete', turnStage: 'cancelled', stopReason: 'cancelled' },
       );
     }
     this.inputArea?.focus({ preventScroll: true });
@@ -862,6 +839,7 @@ export class ChatView extends ItemView {
       opt.value = '';
       opt.text = t('noModelsEnabled');
       this.modelSelectEl.disabled = true;
+      this.renderModelQuota();
       return;
     }
 
@@ -881,69 +859,143 @@ export class ChatView extends ItemView {
     this.renderChatReadiness();
   }
 
+  private renderModelQuota(): void {
+    if (!this.modelQuotaEl) return;
+    const selected = this.modelSelectEl?.value ?? this.plugin.settings.chat.defaultModel;
+    const resolved = resolveProviderModelRef(this.plugin.settings, selected);
+    this.modelQuotaEl.hidden = !resolved;
+    if (resolved)
+      renderProviderQuota(
+        this.modelQuotaEl,
+        resolved.profile,
+        this.plugin.providerQuota?.get(resolved.profile.id),
+      );
+    else this.modelQuotaEl.empty();
+  }
+
   private renderChatReadiness(): void {
+    this.renderModelQuota();
     if (!this.readinessEl) return;
+    // 준비가 끝날 때까지 진행률을 갱신합니다. 색인 이벤트가 없어도 화면이 멈춰 보이지 않게 합니다.
+    if (this.readinessTicker !== null) {
+      window.clearTimeout(this.readinessTicker);
+      this.readinessTicker = null;
+    }
+    const searchStatus = this.plugin.getSearchStatusSnapshot?.();
+    // null은 현재 snapshot의 확정된 idle이며 이전 별칭 요약으로 대체하지 않습니다.
+    const indexing = searchStatus
+      ? searchStatus.indexing
+      : (this.plugin.getSearchIndexingProgressSummary?.() ?? null);
     const snapshot = createChatReadinessSnapshot({
       enabledProviderCount: this.getEnabledProviderCount(),
       availableModelCount: this.getAvailableModelCount(),
       selectedModel: this.modelSelectEl?.value ?? this.plugin.settings.chat.defaultModel,
-      ragEnabled: Boolean(this.plugin.settings.rag.autoUpdateEnabled || this.plugin.vectorStore),
-      ragReady: Boolean(this.plugin.eventDrivenRagStats || this.plugin.vectorStore),
-      ragIndexing: this.plugin.isRagIndexing(),
-      configuredMcpServerCount: this.plugin.settings.mcpServers.length,
-      connectedMcpServerCount: this.plugin.mcpRegistry?.getConnectedCount() ?? 0,
-      saveFolderConfigured: Boolean(this.plugin.settings.chat.saveFolder.trim()),
+      retrieval: searchStatus ? searchStatus.readiness : this.plugin.getRetrievalReadiness(),
+      indexing,
     });
-    this.readinessEl.empty();
+    if (snapshot.items.length > 0) {
+      this.readinessTicker = window.setTimeout(() => {
+        this.readinessTicker = null;
+        this.renderChatReadiness();
+      }, READINESS_REFRESH_INTERVAL_MS);
+    }
     this.readinessEl.className = `superpower-inside-chat-readiness ${snapshot.status}`;
-    setHidden(this.readinessEl, snapshot.status === 'ready');
-    if (this.sendBtn && !this.isStreaming) {
-      this.sendBtn.disabled = snapshot.blocksSend;
+    setHidden(this.readinessEl, snapshot.items.length === 0);
+    if (this.sendBtn && !this.isStreaming) this.sendBtn.disabled = snapshot.blocksSend;
+    let list = this.readinessEl.querySelector<HTMLElement>(
+      '.superpower-inside-chat-readiness-items',
+    );
+    if (!list) list = this.readinessEl.createDiv({ cls: 'superpower-inside-chat-readiness-items' });
+    for (const row of Array.from(list.children)) {
+      const visible = snapshot.items.some((item) =>
+        row.classList.contains(`superpower-inside-chat-readiness-${item.kind}`),
+      );
+      setHidden(row as HTMLElement, !visible);
     }
-    if (snapshot.items.length !== 1) {
-      this.readinessEl.createSpan({
-        cls: 'superpower-inside-chat-readiness-primary',
-        text: snapshot.primaryText,
-      });
-    }
-    if (snapshot.items.length === 0) return;
-    const list = this.readinessEl.createDiv({ cls: 'superpower-inside-chat-readiness-items' });
     for (const item of snapshot.items.slice(0, 3)) {
-      const row = list.createDiv({
-        cls: `superpower-inside-chat-readiness-item ${item.kind} severity-${item.severity}`,
-      });
-      row.createSpan({ cls: 'superpower-inside-chat-readiness-label', text: item.label });
-      row.createSpan({ cls: 'superpower-inside-chat-readiness-detail', text: item.detail });
+      let row = list.querySelector<HTMLElement>(`.superpower-inside-chat-readiness-${item.kind}`);
+      if (!row) row = this.createReadinessRow(list, item);
+      row.className = `superpower-inside-chat-readiness-${item.kind} superpower-inside-chat-readiness-item ${item.kind} severity-${item.severity} tone-${item.tone}`;
+      if (item.kind === 'rag' && indexing) {
+        row.toggleClass('has-progress', true);
+        for (const child of Array.from(row.children)) {
+          if (!child.classList.contains('superpower-inside-indexing-progress'))
+            setHidden(child as HTMLElement, true);
+        }
+        renderSearchIndexingProgress(row, indexing);
+        const widget = row.querySelector<HTMLElement>('.superpower-inside-indexing-progress');
+        if (widget) setHidden(widget, false);
+        continue;
+      }
+      row.toggleClass('has-progress', false);
+      const widget = row.querySelector<HTMLElement>('.superpower-inside-indexing-progress');
+      if (widget) setHidden(widget, true);
+      const statusHost = row.querySelector<HTMLElement>('.superpower-inside-tone-status');
+      if (statusHost) {
+        for (const tone of ['neutral', 'warning', 'danger', 'success']) {
+          statusHost.toggleClass(`is-${tone}`, tone === item.tone);
+        }
+        statusHost.className = `superpower-inside-tone-status is-${item.tone} superpower-inside-chat-readiness-label`;
+      }
+      const labelText = row.querySelector<HTMLElement>('.superpower-inside-tone-status-text');
+      if (labelText) {
+        if (labelText.textContent !== item.label) labelText.setText(item.label);
+      }
+      const detail = row.querySelector<HTMLElement>('.superpower-inside-chat-readiness-detail');
+      if (detail) {
+        setHidden(detail, false);
+        if (detail.textContent !== item.detail) detail.setText(item.detail);
+      }
+      const action = row.querySelector<HTMLButtonElement>(
+        '.superpower-inside-chat-readiness-action',
+      );
       if (item.action) {
-        const state = resolveChatReadinessActionButtonState({
-          action: item.action,
-          pendingAction: this.pendingReadinessAction,
-          label: this.getReadinessActionText(item),
-          loadingLabel: this.getReadinessActionLoadingText(item),
-        });
-        const action = row.createEl('button', {
-          cls: 'superpower-inside-chat-readiness-action',
-          text: state.text,
-        });
-        action.disabled = state.disabled;
-        if (state.loading) action.addClass('spinning');
-        action.addEventListener('click', () => void this.handleReadinessAction(item, action));
+        if (!action) throw new Error('Readiness action control is missing.');
+        action.setAttribute('data-action', item.action);
+        setHidden(action, false);
+        const text = this.getReadinessActionText(item);
+        const label = action.querySelector<HTMLElement>('.superpower-inside-button-label');
+        if (label && label.textContent !== text) setIconButtonLabel(action, text);
+      } else if (action) {
+        setHidden(action, true);
       }
     }
   }
 
+  private createReadinessRow(list: HTMLElement, item: ChatReadinessItem): HTMLElement {
+    const row = list.createDiv({
+      cls: `superpower-inside-chat-readiness-${item.kind} superpower-inside-chat-readiness-item ${item.kind}`,
+    });
+    const status = createToneStatus(row, {
+      tone: 'neutral',
+      text: '',
+      className: 'superpower-inside-chat-readiness-label',
+    });
+    status.textEl.setAttribute('role', 'status');
+    status.textEl.setAttribute('aria-live', 'polite');
+    row.createSpan({ cls: 'superpower-inside-chat-readiness-detail' });
+    const action = createButton(row, {
+      label: '',
+      variant: 'primary',
+      className: 'superpower-inside-chat-readiness-action',
+    });
+    setHidden(action, true);
+    action.addEventListener('click', () => {
+      this.handleReadinessAction({
+        ...item,
+        action:
+          action.getAttribute('data-action') === 'select-model'
+            ? 'select-model'
+            : 'configure-provider',
+      });
+    });
+    return row;
+  }
+
   private getReadinessActionText(item: ChatReadinessItem): string {
-    if (item.action === 'index-rag') return t('chatReadinessPrepareDocuments');
-    if (item.action === 'reconnect-mcp') return t('mcpReconnect');
     if (item.action === 'select-model') return t('chatReadinessSelectModelAction');
     if (item.action === 'configure-provider') return t('chatReadinessConfigureProviderAction');
     return item.label;
-  }
-
-  private getReadinessActionLoadingText(item: ChatReadinessItem): string {
-    if (item.action === 'index-rag') return t('indexingStarted');
-    if (item.action === 'reconnect-mcp') return t('mcpRefreshing');
-    return this.getReadinessActionText(item);
   }
 
   private getEnabledProviderCount(): number {
@@ -954,57 +1006,12 @@ export class ChatView extends ItemView {
     return resolveChatModelState(this.plugin.settings).availableModelCount;
   }
 
-  private async handleReadinessAction(
-    item: ChatReadinessItem,
-    button: HTMLButtonElement,
-  ): Promise<void> {
-    if (item.action === 'reconnect-mcp') {
-      this.pendingReadinessAction = 'reconnect-mcp';
-      await runActionWithFeedback({
-        button,
-        loadingText: this.getReadinessActionLoadingText(item),
-        refreshBus: this.plugin.refreshBus,
-        refreshDomains: ['mcp'],
-        action: async () => {
-          const errors = await this.plugin.reconnectMCP();
-          if (errors.length > 0) {
-            return {
-              status: 'partial',
-              detail: t('chatMcpReconnectFailedDetail', { count: errors.length }),
-            };
-          }
-          return { status: 'success', notice: false };
-        },
-      });
-      this.pendingReadinessAction = null;
-      this.renderMcpStatusBar();
-      this.renderChatReadiness();
-      return;
-    }
-    if (item.action === 'index-rag') {
-      this.pendingReadinessAction = 'index-rag';
-      await runActionWithFeedback({
-        button,
-        loadingText: this.getReadinessActionLoadingText(item),
-        refreshBus: this.plugin.refreshBus,
-        refreshDomains: ['rag'],
-        action: async () => {
-          const initialized = await this.plugin.prepareRagForChat();
-          if (!initialized) {
-            return { status: 'error', detail: t('ragIndexerNotInitializedBase') };
-          }
-          return { status: 'success', notice: false };
-        },
-      });
-      this.pendingReadinessAction = null;
-      this.renderChatReadiness();
-      return;
-    }
+  private handleReadinessAction(item: ChatReadinessItem): void {
     if (item.action === 'select-model') {
       this.modelSelectEl?.focus();
       return;
     }
-    new Notice(item.detail, 5000);
+    openPluginSettings(this.app, this.plugin.manifest?.id ?? 'superpower-inside');
   }
 
   private handleInputKeydown(e: KeyboardEvent): void {
@@ -1330,6 +1337,10 @@ export class ChatView extends ItemView {
     const nowIso = now.toISOString();
     const id = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const msg: ChatMessageWithMeta = {
+      usageSnapshot: metaInput?.usageSnapshot,
+      indexedReviewDiagnostics: metaInput?.indexedReviewDiagnostics,
+      indexedReviewNotice: metaInput?.indexedReviewNotice,
+      indexedMatchInventory: metaInput?.indexedMatchInventory,
       id,
       role,
       content,
@@ -1370,6 +1381,9 @@ export class ChatView extends ItemView {
     this.emptyStateEl?.remove();
     this.emptyStateEl = null;
     this.markDirtyAndAutoSave();
+    if (metaInput?.progressText !== undefined) {
+      this.progressTextByMessage.set(id, metaInput.progressText);
+    }
 
     const wrapper = this.messagesArea!.createDiv({
       cls: `superpower-inside-chat-message-wrapper ${role}`,
@@ -1394,6 +1408,7 @@ export class ChatView extends ItemView {
         msg.citations,
         msg.sourceWarnings,
         msg.assistantQuestion,
+        this.progressTextByMessage?.get(id),
       );
     } else if (role === 'tool') {
       const bubble = bubbleContainer.createDiv({
@@ -1427,9 +1442,33 @@ export class ChatView extends ItemView {
     if (!wrapper) return;
 
     const message = this.messages.find((m) => m.id === id);
+    // 진행·완료 갱신이 추론·도구 기록을 인자로 넘기지 않아도 이미 확보한 값을 지우지 않습니다.
+    // 명시적인 빈 문자열·빈 배열은 기존 값을 지우는 요청으로 유지합니다.
+    const effectiveReasoning = reasoning ?? message?.reasoning;
+    const effectiveToolCalls = toolCalls ?? message?.toolCalls;
+    if (metaInput?.progressText !== undefined) {
+      this.progressTextByMessage?.set(id, metaInput.progressText);
+    } else if (isDone || content.trim().length > 0) {
+      this.progressTextByMessage?.delete(id);
+    }
+    const effectiveProgressText = this.progressTextByMessage?.get(id);
     if (message) {
+      message.indexedReviewDiagnostics =
+        metaInput?.indexedReviewDiagnostics ?? message.indexedReviewDiagnostics;
+      message.indexedReviewNotice = metaInput?.indexedReviewNotice ?? message.indexedReviewNotice;
+      message.indexedMatchInventory =
+        metaInput?.indexedMatchInventory ?? message.indexedMatchInventory;
+      if (
+        isDone &&
+        content &&
+        message.indexedReviewNotice &&
+        message.indexedReviewDiagnostics?.noticeLevel !== 'detail' &&
+        !content.includes(message.indexedReviewNotice)
+      ) {
+        content = `${content}\n\n${message.indexedReviewNotice}`;
+      }
       message.content = content;
-      message.reasoning = reasoning;
+      message.reasoning = effectiveReasoning;
       if (metaInput?.originalContent !== undefined) {
         message.originalContent = metaInput.originalContent;
       }
@@ -1437,6 +1476,7 @@ export class ChatView extends ItemView {
       message.providerKey = metaInput?.providerKey ?? message.providerKey;
       message.providerLabel = metaInput?.providerLabel ?? message.providerLabel;
       message.model = metaInput?.model ?? message.model;
+      message.usageSnapshot = metaInput?.usageSnapshot ?? message.usageSnapshot;
       message.providerCapability = metaInput?.providerCapability ?? message.providerCapability;
       message.turnStage = metaInput?.turnStage ?? message.turnStage;
       message.toolRound = metaInput?.toolRound ?? message.toolRound;
@@ -1472,11 +1512,12 @@ export class ChatView extends ItemView {
         wrapper,
         content,
         isDone,
-        reasoning,
-        toolCalls,
+        effectiveReasoning,
+        effectiveToolCalls,
         message?.citations,
         message?.sourceWarnings,
         message?.assistantQuestion,
+        effectiveProgressText,
       );
       if (message) {
         const bubbleContainer = wrapper.querySelector('.superpower-inside-chat-bubble-container');
@@ -1535,8 +1576,9 @@ export class ChatView extends ItemView {
   ): AssistantResponseLayoutState {
     return {
       hasAnswer: Boolean(msg.content.trim() || msg.assistantQuestion),
-      hasWork: Boolean(msg.reasoning?.trim() || msg.toolCalls?.length),
+      hasWork: Boolean(msg.reasoning?.trim() || msg.toolCalls?.length || hasAnswerDiagnostics(msg)),
       sourceCount: this.getAssistantResponseSourceCount(msg),
+      hasDiscovery: (msg.indexedMatchInventory?.length ?? 0) > 0,
       isComplete:
         msg.turnStage === 'complete' || (msg.turnStage === undefined && msg.status === 'complete'),
     };
@@ -1550,6 +1592,7 @@ export class ChatView extends ItemView {
     citations?: SourceCitation[],
     sourceWarnings?: SourceValidationWarning[],
     assistantQuestion?: AssistantQuestion,
+    progressText?: string,
   ): void {
     const shouldShowStreamingPlaceholders = this.isStreaming && !content;
     const calls = toolCalls ?? [];
@@ -1572,13 +1615,26 @@ export class ChatView extends ItemView {
       },
       state: {
         hasAnswer: Boolean(content.trim() || assistantQuestion),
-        hasWork: Boolean(reasoning?.trim() || calls.length || shouldShowStreamingPlaceholders),
+        hasWork: Boolean(
+          reasoning?.trim() ||
+          calls.length ||
+          shouldShowStreamingPlaceholders ||
+          progressText?.trim(),
+        ),
         sourceCount,
         isComplete: !this.isStreaming && Boolean(content.trim() || assistantQuestion),
       },
     });
     this.assistantResponseLayouts.set(bubbleContainer, layout);
     this.renderAssistantResponseCollapseControl(bubbleContainer, layout.root);
+
+    const workStatus = createToneStatus(layout.panels.work, {
+      tone: 'neutral',
+      text: progressText ?? '',
+      className: 'superpower-inside-chat-work-status',
+    });
+    workStatus.root.setAttribute('aria-live', 'polite');
+    setHidden(workStatus.root, !progressText?.trim());
 
     const thinking = layout.panels.work.createEl('details', {
       cls: 'superpower-inside-chat-thinking superpower-inside-chat-reasoning',
@@ -1587,17 +1643,27 @@ export class ChatView extends ItemView {
     if (shouldShowStreamingPlaceholders) {
       thinking.open = true;
     }
-    thinking.addEventListener('toggle', () => {
-      if (this.autoScroll) this.scrollToBottom();
-    });
+    const thinkingContentId = `superpower-inside-chat-thinking-${encodeURIComponent(messageId)}`;
     const thinkingSummary = thinking.createEl('summary');
     const thinkingIcon = thinkingSummary.createSpan({
       cls: 'superpower-inside-chat-layer-icon',
     });
     setIcon(thinkingIcon, 'brain');
     thinkingSummary.createSpan({ text: t('reasoningLabel') });
+    const thinkingChevron = thinkingSummary.createSpan({
+      cls: 'superpower-inside-disclosure-icon',
+      attr: { 'aria-hidden': 'true' },
+    });
+    setIcon(thinkingChevron, 'chevron-right');
+    thinkingSummary.setAttribute('aria-controls', thinkingContentId);
+    thinkingSummary.setAttribute('aria-expanded', String(thinking.open));
+    thinking.addEventListener('toggle', () => {
+      thinkingSummary.setAttribute('aria-expanded', String(thinking.open));
+      if (this.autoScroll) this.scrollToBottom();
+    });
     const thinkingContent = thinking.createDiv({
       cls: 'superpower-inside-chat-thinking-content superpower-inside-chat-reasoning-content',
+      attr: { id: thinkingContentId },
     });
     thinkingContent.setText(reasoning ?? t('thinkingPlaceholder'));
 
@@ -1611,12 +1677,6 @@ export class ChatView extends ItemView {
     const answerLayer = layout.panels.answer.createDiv({
       cls: 'superpower-inside-chat-answer',
     });
-    const answerLabel = answerLayer.createDiv({
-      cls: 'superpower-inside-chat-answer-label',
-    });
-    const answerIcon = answerLabel.createSpan({ cls: 'superpower-inside-chat-layer-icon' });
-    setIcon(answerIcon, 'message-square-text');
-    answerLabel.createSpan({ text: t('answerLabel') });
     const bubble = answerLayer.createDiv({
       cls: 'superpower-inside-chat-bubble assistant',
     });
@@ -1632,7 +1692,11 @@ export class ChatView extends ItemView {
     this.sourcePanel.renderCitationsSection(layout.panels.sources, citations ?? [], {
       mode: 'embedded',
     });
-    this.sourcePanel.renderSourceWarningsSection(layout.panels.sources, sourceWarnings ?? []);
+    this.sourcePanel.renderSourceWarningsSection(
+      layout.panels.sources,
+      sourceWarnings ?? [],
+      messageId,
+    );
   }
 
   private updateAssistantLayers(
@@ -1644,6 +1708,7 @@ export class ChatView extends ItemView {
     citations?: SourceCitation[],
     sourceWarnings?: SourceValidationWarning[],
     assistantQuestion?: AssistantQuestion,
+    progressText?: string,
   ): void {
     const bubbleContainer = wrapper.querySelector('.superpower-inside-chat-bubble-container');
     if (!isDomInstance(bubbleContainer, HTMLElement)) return;
@@ -1658,6 +1723,7 @@ export class ChatView extends ItemView {
         citations,
         sourceWarnings,
         assistantQuestion,
+        progressText,
       );
       layout = this.assistantResponseLayouts.get(bubbleContainer);
       if (!layout) return;
@@ -1673,6 +1739,7 @@ export class ChatView extends ItemView {
         citations,
         sourceWarnings,
         assistantQuestion,
+        progressText,
       );
       layout = this.assistantResponseLayouts.get(bubbleContainer);
       if (!layout) return;
@@ -1696,9 +1763,22 @@ export class ChatView extends ItemView {
           thinkingContent.setText('');
           thinking.open = false;
         }
+        const summary = thinking.querySelector('summary');
+        if (isDomInstance(summary, HTMLElement)) {
+          summary.setAttribute('aria-expanded', String(thinking.open));
+        }
       } else if (!hasReasoning && isDone) {
         thinking.open = false;
       }
+    }
+
+    const workStatus = bubbleContainer.querySelector('.superpower-inside-chat-work-status');
+    if (isDomInstance(workStatus, HTMLElement)) {
+      const workStatusText = workStatus.querySelector('.superpower-inside-tone-status-text');
+      if (isDomInstance(workStatusText, HTMLElement)) {
+        workStatusText.setText(progressText ?? '');
+      }
+      setHidden(workStatus, !progressText?.trim());
     }
 
     const toolCallsSection = bubbleContainer.querySelector('.superpower-inside-chat-tool-calls');
@@ -1710,24 +1790,7 @@ export class ChatView extends ItemView {
 
     const bubble = bubbleContainer.querySelector('.superpower-inside-chat-bubble.assistant');
     if (isDomInstance(bubble, HTMLElement)) {
-      const meta = bubbleContainer.querySelector('.superpower-inside-chat-meta');
-      const generatingLabel = meta?.querySelector('.superpower-inside-chat-generating-label');
       if (!isDone) {
-        if (
-          !content.trim() &&
-          !generatingLabel &&
-          !bubbleContainer
-            .querySelector('.superpower-inside-chat-thinking-content')
-            ?.textContent?.trim() &&
-          !(toolCalls && toolCalls.length > 0)
-        ) {
-          const label = bubbleContainer.ownerDocument.createElement('span');
-          label.className = 'superpower-inside-chat-generating-label';
-          label.textContent = t('chatGeneratingResponse');
-          if (isDomInstance(meta, HTMLElement)) {
-            meta.appendChild(label);
-          }
-        }
         this.scheduleStreamingMarkdownRender(bubble, content);
       } else {
         this.cancelStreamingMarkdownRender();
@@ -1738,19 +1801,25 @@ export class ChatView extends ItemView {
             this.sourcePanel.linkAnswerCitationMarkers(bubbleContainer, citations ?? []),
           );
         }
-        if (isDomInstance(generatingLabel, HTMLElement)) {
-          generatingLabel.remove();
-        }
         wrapper.classList.remove('generating');
       }
     }
     this.sourcePanel.renderCitationsSection(layout.panels.sources, citations ?? [], {
       mode: 'embedded',
     });
-    this.sourcePanel.renderSourceWarningsSection(layout.panels.sources, sourceWarnings ?? []);
+    this.sourcePanel.renderSourceWarningsSection(
+      layout.panels.sources,
+      sourceWarnings ?? [],
+      bubbleContainer.getAttribute('data-message-id') ?? '',
+    );
     layout.update({
       hasAnswer: Boolean(content.trim() || assistantQuestion),
-      hasWork: Boolean(reasoning?.trim() || toolCalls?.length),
+      hasWork: Boolean(
+        reasoning?.trim() ||
+        toolCalls?.length ||
+        progressText?.trim() ||
+        (!isDone && !content.trim()),
+      ),
       sourceCount: this.getAssistantResponseSourceCount({
         citations,
         sourceWarnings,
@@ -1762,6 +1831,7 @@ export class ChatView extends ItemView {
   private renderAssistantQuestionCard(container: HTMLElement, question: AssistantQuestion): void {
     container.empty();
     container.addClass('superpower-inside-chat-question-card');
+    const questionId = `superpower-inside-chat-question-${++questionCardSequence}`;
     const prompt = container.createDiv({
       cls: 'superpower-inside-chat-question-prompt',
       text: question.prompt,
@@ -1801,18 +1871,25 @@ export class ChatView extends ItemView {
 
     let freeTextInput: HTMLTextAreaElement | null = null;
     if (question.allowFreeText) {
+      const freeTextId = `${questionId}-free-text`;
+      container.createEl('label', {
+        cls: 'superpower-inside-chat-question-free-text-label',
+        text: t('assistantQuestionFreeTextPlaceholder'),
+        attr: { for: freeTextId },
+      });
       freeTextInput = container.createEl('textarea', {
         cls: 'superpower-inside-chat-question-free-text',
-        attr: { placeholder: t('assistantQuestionFreeTextPlaceholder') },
+        attr: { id: freeTextId, rows: '3' },
       });
     }
 
-    const submit = container.createEl('button', {
-      cls: 'superpower-inside-chat-question-submit',
-      text:
+    const submit = createButton(container, {
+      label:
         question.selectionMode === 'multiple'
           ? t('assistantQuestionCompleteSelection')
           : t('assistantQuestionSendAnswer'),
+      variant: 'primary',
+      className: 'superpower-inside-chat-question-submit',
     });
     submit.addEventListener('click', () => {
       const selectedLabels = question.choices
@@ -1887,17 +1964,17 @@ export class ChatView extends ItemView {
     this.lastStreamingMarkdownAt = 0;
   }
 
-  private async openCitation(citation: SourceCitation): Promise<void> {
-    const file = this.app.vault.getAbstractFileByPath(citation.filePath);
+  private async openSourcePath(path: string): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) {
-      new Notice(t('sourceFileNotFound', { path: citation.filePath }));
+      new Notice(t('sourceFileNotFound', { path }));
       return;
     }
     try {
       await this.app.workspace.getLeaf(false).openFile(file);
-      new Notice(t('sourceOpenedNotice', { path: citation.filePath }));
+      new Notice(t('sourceOpenedNotice', { path }));
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = formatUserFacingError(err);
       new Notice(t('sourceOpenFailedNotice', { message }), 5000);
     }
   }
@@ -1914,10 +1991,10 @@ export class ChatView extends ItemView {
     const heading = citation.heading ? `#${citation.heading}` : '';
     try {
       await navigator.clipboard.writeText(`[[${citation.filePath}${heading}]]`);
-      button.setText(t('copied'));
-      window.setTimeout(() => button.setText(t('sourceCopyLinkAction')), 1500);
+      setIconButtonLabel(button, t('copied'));
+      window.setTimeout(() => setIconButtonLabel(button, t('sourceCopyLinkAction')), 1500);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = formatUserFacingError(err);
       new Notice(t('sourceCopyLinkFailedNotice', { message }), 5000);
     }
   }
@@ -1944,14 +2021,14 @@ export class ChatView extends ItemView {
       );
       new Notice(t('sourceInsertedNotice'));
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = formatUserFacingError(err);
       new Notice(t('sourceInsertFailedNotice', { message }), 5000);
     }
   }
 
   private async renderMarkdownBubble(bubble: HTMLElement, content: string): Promise<void> {
     await renderMarkdownToElement(this.app, bubble, content, '', this);
-    enhanceCodeBlocks(bubble);
+    enhanceMarkdownContent(bubble);
     this.stylizeMentions(bubble);
   }
 
@@ -2017,34 +2094,29 @@ export class ChatView extends ItemView {
   }
 
   private renderMessageMeta(meta: HTMLElement, msg: ChatMessageWithMeta): void {
-    meta.empty();
     const technicalSummary = createChatMessageTechnicalSummary(msg);
     if (technicalSummary) {
       meta.setAttribute('title', technicalSummary);
     } else {
       meta.removeAttribute('title');
     }
+    let itemsHost = meta.querySelector<HTMLElement>('.superpower-inside-chat-meta-items');
+    if (!isDomInstance(itemsHost, HTMLElement)) {
+      itemsHost = meta.createDiv({ cls: 'superpower-inside-chat-meta-items' });
+    }
+    itemsHost.empty();
     for (const item of createChatMessageMetaItems(msg)) {
-      const el = meta.createSpan({ cls: item.className });
       if (item.kind === 'status') {
-        const icon = el.createSpan({
-          cls: 'superpower-inside-chat-message-status-icon',
-          attr: { 'aria-hidden': 'true' },
+        const tone =
+          msg.status === 'error' ? 'danger' : msg.status === 'complete' ? 'success' : 'neutral';
+        const status = createToneStatus(itemsHost, {
+          tone,
+          text: item.text,
+          className: item.className,
         });
-        setIcon(
-          icon,
-          msg.status === 'complete'
-            ? 'check'
-            : msg.status === 'error'
-              ? 'circle-alert'
-              : 'loader-circle',
-        );
-        el.createSpan({ text: item.text });
+        if (item.title) status.root.setAttribute('title', item.title);
       } else {
-        el.setText(item.text);
-      }
-      if (item.title) {
-        el.setAttribute('title', item.title);
+        itemsHost.createSpan({ cls: item.className, text: item.text });
       }
     }
   }
@@ -2055,29 +2127,34 @@ export class ChatView extends ItemView {
   ): void {
     const meta = bubbleContainer.querySelector('.superpower-inside-chat-meta');
     if (!isDomInstance(meta, HTMLElement)) return;
-    meta.querySelector('.superpower-inside-chat-response-collapse')?.remove();
-    const button = meta.createEl('button', {
-      cls: 'superpower-inside-chat-response-collapse',
-      attr: {
-        type: 'button',
-        'aria-controls': response.id,
-      },
-    });
+    let button = meta.querySelector<HTMLButtonElement>('.superpower-inside-chat-response-collapse');
+    if (!isDomInstance(button, HTMLButtonElement)) {
+      button = createIconButton(meta, {
+        icon: 'chevron-right',
+        ariaLabel: t('assistantResponseCollapse'),
+        title: t('assistantResponseCollapse'),
+        variant: 'ghost',
+        className: 'superpower-inside-chat-response-collapse',
+      });
+    }
+    const collapseButton = button;
     const setExpanded = (expanded: boolean): void => {
       const label = expanded ? t('assistantResponseCollapse') : t('assistantResponseExpand');
-      button.setAttribute('aria-expanded', String(expanded));
-      button.setAttribute('aria-label', label);
-      button.setAttribute('title', label);
+      collapseButton.setAttribute('aria-expanded', String(expanded));
+      collapseButton.setAttribute('aria-controls', response.id);
+      collapseButton.setAttribute('aria-label', label);
+      collapseButton.setAttribute('title', label);
       response.hidden = !expanded;
       const actions = bubbleContainer.querySelector('.superpower-inside-chat-message-actions');
       if (isDomInstance(actions, HTMLElement)) {
         actions.hidden = !expanded;
       }
-      setIcon(button, expanded ? 'chevron-down' : 'chevron-right');
     };
     setExpanded(!response.hidden);
-    button.addEventListener('click', () => {
-      setExpanded(button.getAttribute('aria-expanded') !== 'true');
+    if (collapseButton.dataset.bound === 'true') return;
+    collapseButton.dataset.bound = 'true';
+    collapseButton.addEventListener('click', () => {
+      setExpanded(collapseButton.getAttribute('aria-expanded') !== 'true');
     });
   }
 
@@ -2094,7 +2171,9 @@ export class ChatView extends ItemView {
   ): void {
     if (msg.role !== 'assistant') return;
     const layout = this.assistantResponseLayouts.get(bubbleContainer);
+    if (layout) renderAnswerDiagnostics(layout.panels.work, msg);
     const sourcesPanel = layout?.panels.sources ?? bubbleContainer;
+    this.sourcePanel.renderMatchInventorySection(sourcesPanel, msg.indexedMatchInventory);
     this.sourcePanel.renderContextAttachmentsSection(sourcesPanel, msg.contextAttachments ?? []);
     this.sourcePanel.renderContextBudgetSection(sourcesPanel, msg.contextBudgetSnapshot);
     this.sourcePanel.renderDataBoundarySection(sourcesPanel, msg.dataBoundarySnapshot);
@@ -2121,8 +2200,28 @@ export class ChatView extends ItemView {
     section.empty();
     if (isDomInstance(section, HTMLDetailsElement)) {
       section.open = rows.some((row) => row.active && row.id === msg.id);
+      if (!section.dataset.variantBound) {
+        section.dataset.variantBound = 'true';
+        section.addEventListener('toggle', () => {
+          const summaryEl = section.querySelector('summary');
+          if (isDomInstance(summaryEl, HTMLElement)) {
+            summaryEl.setAttribute('aria-expanded', String(section.open));
+          }
+        });
+      }
     }
-    section.createEl('summary', { text: t('variantCompareTitle') });
+    const summary = section.createEl('summary', {
+      cls: 'superpower-inside-chat-variant-compare-summary',
+      attr: {
+        'aria-expanded': String(isDomInstance(section, HTMLDetailsElement) ? section.open : false),
+      },
+    });
+    const summaryIcon = summary.createSpan({
+      cls: 'superpower-inside-disclosure-icon',
+      attr: { 'aria-hidden': 'true' },
+    });
+    setIcon(summaryIcon, 'chevron-right');
+    summary.createSpan({ text: t('variantCompareTitle') });
     for (const row of rows) {
       const item = section.createDiv({
         cls: `superpower-inside-chat-variant-row ${row.active ? 'active' : ''}`,
@@ -2197,7 +2296,8 @@ export class ChatView extends ItemView {
     existing?.remove();
     const isComplete =
       msg.turnStage === 'complete' || (msg.turnStage === undefined && msg.status === 'complete');
-    if (msg.role === 'assistant' && !msg.errorKind && !isComplete) return;
+    if (msg.role === 'assistant' && !msg.errorKind && !isComplete && msg.stopReason !== 'cancelled')
+      return;
     const actions = container.createDiv({ cls: 'superpower-inside-chat-message-actions' });
     const response = this.assistantResponseLayouts.get(container)?.root;
     actions.hidden = Boolean(response?.hidden);
@@ -2217,14 +2317,29 @@ export class ChatView extends ItemView {
 
     if (msg.role === 'assistant' && msg.errorKind) {
       actions.addClass('has-error');
-      for (const [index, recoveryAction] of createChatRecoveryActions(msg.errorKind).entries()) {
-        const button = registerActionButton(
-          actions.createEl('button', {
-            text: recoveryAction.label,
-            cls: index === 0 ? 'mod-cta' : undefined,
-          }),
-          createRecoveryMessageActionId(recoveryAction.id),
-        );
+      const recoveryActions = createChatRecoveryActions(msg.errorKind);
+      const presentation = createChatErrorPresentation(msg.errorKind).content.trim();
+      const headline = presentation.split('\n')[0] || t('chatErrorGeneric');
+      const rawContent = msg.content.trim();
+      const detail =
+        rawContent.startsWith(headline) && rawContent.length > headline.length
+          ? rawContent.slice(headline.length).trim()
+          : '';
+      const band = createStatusBand(actions, {
+        tone: 'danger',
+        headline,
+        detail: detail || undefined,
+      });
+      band.root.addClass('superpower-inside-chat-status-block');
+      const actionRow = band.root.createDiv({ cls: 'superpower-inside-status-band-action' });
+      for (const [index, recoveryAction] of recoveryActions.entries()) {
+        const variant =
+          index === 0 ? 'primary' : recoveryAction.id === 'copy-debug' ? 'ghost' : 'secondary';
+        const button = createButton(actionRow, {
+          label: recoveryAction.label,
+          variant,
+        });
+        registerActionButton(button, createRecoveryMessageActionId(recoveryAction.id));
         if (
           recoveryAction.id === 'retry-same-context' &&
           msg.errorRetryAt &&
@@ -2245,39 +2360,58 @@ export class ChatView extends ItemView {
       }
       this.renderVariantNavIfNeeded(actions, msg);
       if (msg.errorMessage) {
-        const diagnostics = actions.createDiv({
-          cls: 'superpower-inside-chat-error-diagnostics',
+        const diagnostics = createDisclosure(band.root, {
+          id: renderState.diagnosticsContentId,
+          title: t('chatErrorDiagnostics'),
+          defaultOpen: renderState.diagnosticsExpanded,
+          rootClassName: 'superpower-inside-chat-error-diagnostics',
+          buttonClassName: 'superpower-inside-chat-error-diagnostics-toggle',
         });
-        const diagnosticsToggle = registerActionButton(
-          diagnostics.createEl('button', {
-            cls: 'superpower-inside-chat-error-diagnostics-toggle',
-            attr: {
-              type: 'button',
-              'aria-controls': renderState.diagnosticsContentId,
-            },
-          }),
-          createChatMessageActionId('error-diagnostics'),
-        );
-        const diagnosticsIcon = diagnosticsToggle.createSpan({
-          cls: 'superpower-inside-chat-error-diagnostics-toggle-icon',
-        });
-        diagnosticsToggle.createSpan({ text: t('chatErrorDiagnostics') });
-        const diagnosticsContent = diagnostics.createEl('pre', {
-          text: msg.errorMessage,
-        });
-        diagnosticsContent.id = renderState.diagnosticsContentId;
-        const setDiagnosticsExpanded = (expanded: boolean): void => {
-          diagnosticsToggle.setAttribute('aria-expanded', String(expanded));
-          diagnosticsContent.hidden = !expanded;
-          setIcon(diagnosticsIcon, expanded ? 'chevron-down' : 'chevron-right');
-        };
-        setDiagnosticsExpanded(renderState.diagnosticsExpanded);
-        diagnosticsToggle.addEventListener('click', () => {
-          setDiagnosticsExpanded(diagnosticsToggle.getAttribute('aria-expanded') !== 'true');
+        registerActionButton(diagnostics.button, createChatMessageActionId('error-diagnostics'));
+        diagnostics.panel.createEl('pre', {
+          text: redactDebugDetail(msg.errorMessage),
         });
       }
       restoreActionFocus();
       return;
+    }
+
+    if (msg.stopReason === 'cancelled') {
+      const band = createStatusBand(actions, {
+        tone: 'neutral',
+        headline: t('chatGenerationStoppedHeadline'),
+        detail: t('chatGenerationStopped'),
+      });
+      band.root.addClass('superpower-inside-chat-status-block');
+      const actionRow = band.root.createDiv({ cls: 'superpower-inside-status-band-action' });
+      const retry = registerActionButton(
+        createButton(actionRow, {
+          label: t('messageRetryAction'),
+          variant: 'primary',
+        }),
+        createChatMessageActionId('regenerate'),
+      );
+      retry.addEventListener('click', () => void this.regenerateFromAssistant(msg.id));
+    } else if (msg.role === 'assistant' && (msg.sourceWarnings?.length ?? 0) > 0) {
+      const warnings = msg.sourceWarnings ?? [];
+      const firstWarning = warnings[0];
+      const band = createStatusBand(actions, {
+        tone: 'warning',
+        headline: t('sourceUnverifiedCount', { count: warnings.length }),
+        detail: firstWarning?.detail || firstWarning?.label,
+      });
+      band.root.addClass('superpower-inside-chat-status-block');
+      const actionRow = band.root.createDiv({ cls: 'superpower-inside-status-band-action' });
+      const repair = registerActionButton(
+        createButton(actionRow, {
+          label: t('sourceRepairAction'),
+          variant: 'primary',
+        }),
+        createRecoveryMessageActionId('source-repair'),
+      );
+      repair.addEventListener('click', () => {
+        if (firstWarning) this.repairSourceWarning(firstWarning, msg.id);
+      });
     }
 
     const actionButtons = actions.createDiv({
@@ -2288,19 +2422,15 @@ export class ChatView extends ItemView {
       icon: string,
       actionId: string,
     ): HTMLButtonElement => {
-      const button = registerActionButton(
-        actionButtons.createEl('button', {
-          attr: { type: 'button', 'aria-label': label, title: label },
+      return registerActionButton(
+        createButton(actionButtons, {
+          label,
+          icon,
+          variant: 'ghost',
+          className: 'superpower-inside-chat-message-action',
         }),
         actionId,
       );
-      const iconEl = button.createSpan({
-        cls: 'superpower-inside-chat-message-action-icon',
-        attr: { 'aria-hidden': 'true' },
-      });
-      setIcon(iconEl, icon);
-      button.createSpan({ text: label });
-      return button;
     };
     const copyBtn = createVisibleAction(
       t('messageCopyAction'),
@@ -2310,45 +2440,27 @@ export class ChatView extends ItemView {
     copyBtn.addEventListener('click', () => void this.copyMessage(msg, copyBtn));
 
     if (msg.role === 'assistant') {
-      const sourceCount = msg.citations?.length ?? 0;
-      if (sourceCount > 0) {
-        const evidence = actions.createDiv({
-          cls: 'superpower-inside-chat-message-evidence',
-          attr: { role: 'status' },
-        });
-        const evidenceIcon = evidence.createSpan({
-          cls: 'superpower-inside-chat-message-evidence-icon',
-          attr: { 'aria-hidden': 'true' },
-        });
-        setIcon(evidenceIcon, 'shield-check');
-        evidence.createSpan({
-          text: t('assistantResponseEvidenceSummary', { count: sourceCount }),
-        });
-      }
-
-      const retryBtn = createVisibleAction(
-        t('messageRetryAction'),
-        'refresh-cw',
-        createChatMessageActionId('regenerate'),
+      const saveBtn = createVisibleAction(
+        t('messageNewNoteAction'),
+        'file-plus-2',
+        createChatMessageActionId('save-as-note'),
       );
-      retryBtn.addEventListener('click', () => void this.regenerateFromAssistant(msg.id));
+      saveBtn.addEventListener('click', () => this.saveMessageAsNote(msg, saveBtn));
 
       this.renderVariantNavIfNeeded(actionButtons, msg);
 
       const moreLabel = t('assistantResponseMoreActions');
       const moreBtn = registerActionButton(
-        actionButtons.createEl('button', {
-          cls: 'superpower-inside-chat-message-more-actions',
-          attr: {
-            type: 'button',
-            'aria-label': moreLabel,
-            title: moreLabel,
-            'aria-haspopup': 'menu',
-          },
+        createIconButton(actionButtons, {
+          icon: 'ellipsis',
+          ariaLabel: moreLabel,
+          title: moreLabel,
+          variant: 'ghost',
+          className: 'superpower-inside-chat-message-more-actions',
         }),
         createChatMessageActionId('more'),
       );
-      setIcon(moreBtn, 'ellipsis');
+      moreBtn.setAttribute('aria-haspopup', 'menu');
       moreBtn.addEventListener('click', () => {
         const menu = new Menu();
         menu.setUseNativeMenu(false);
@@ -2360,9 +2472,9 @@ export class ChatView extends ItemView {
         );
         menu.addItem((item) =>
           item
-            .setTitle(t('messageNewNoteAction'))
-            .setIcon('file-plus-2')
-            .onClick(() => void this.saveMessageAsNote(msg)),
+            .setTitle(t('messageRetryAction'))
+            .setIcon('refresh-cw')
+            .onClick(() => void this.regenerateFromAssistant(msg.id)),
         );
         menu.addItem((item) =>
           item
@@ -2402,16 +2514,16 @@ export class ChatView extends ItemView {
         await this.regenerateFromAssistant(msg.id);
         return;
       case 'send-without-rag':
-        this.skipAutoRagOnce = true;
+        this.skipAutoSearchOnce = true;
         await this.regenerateFromAssistant(msg.id);
         return;
       case 'copy-debug':
         try {
-          await navigator.clipboard.writeText(msg.errorMessage ?? msg.content);
-          button.setText(t('copied'));
-          window.setTimeout(() => button.setText(action.label), 1500);
+          await navigator.clipboard.writeText(redactDebugDetail(msg.errorMessage ?? msg.content));
+          setIconButtonLabel(button, t('copied'));
+          window.setTimeout(() => setIconButtonLabel(button, action.label), 1500);
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
+          const message = formatUserFacingError(error);
           new Notice(t('messageCopyFailedNotice', { message }), 5000);
         }
         return;
@@ -2443,10 +2555,10 @@ export class ChatView extends ItemView {
     this.noticeSourceWarnings(msg);
     try {
       await navigator.clipboard.writeText(msg.content);
-      button.setText(t('copied'));
-      window.setTimeout(() => button.setText(t('messageCopyAction')), 1500);
+      setIconButtonLabel(button, t('copied'));
+      window.setTimeout(() => setIconButtonLabel(button, t('messageCopyAction')), 1500);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = formatUserFacingError(err);
       new Notice(t('messageCopyFailedNotice', { message }), 5000);
     }
   }
@@ -2459,10 +2571,10 @@ export class ChatView extends ItemView {
       return;
     }
     try {
-      await this.app.vault.append(active, `\n\n${msg.content}\n`);
+      await this.app.vault.append(active, `\n\n${formatAnswerNoteContent(msg)}\n`);
       new Notice(t('messageInsertedNotice'));
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = formatUserFacingError(err);
       new Notice(t('messageInsertFailedNotice', { message }), 5000);
     }
   }
@@ -2472,29 +2584,23 @@ export class ChatView extends ItemView {
     new Notice(t('sourceWarningIncluded', { count: msg.sourceWarnings.length }), 5000);
   }
 
-  private repairSourceWarning(warning: SourceValidationWarning): void {
-    if (!this.inputArea) return;
-    this.inputArea.value = t('sourceRepairPrompt', { label: warning.label });
-    this.inputArea.focus();
-    this.autoResizeInput();
-    this.renderContextPreview(this.inputArea.value);
+  private repairSourceWarning(warning: SourceValidationWarning, messageId: string): void {
+    const message = this.messages.find(
+      (item) => item.id === messageId && item.role === 'assistant',
+    );
+    if (!message) return;
+    void this.handleSend(t('sourceRepairPrompt', { label: warning.label }), message);
   }
 
-  private async saveMessageAsNote(msg: ChatMessageWithMeta): Promise<void> {
-    const folder = this.plugin.settings.chat.saveFolder || 'SuperpowerInsideChats';
-    const title = this.session.title || t('aiAnswerTitle');
-    const safeTitle = title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 80);
-    const path = `${folder}/${safeTitle}-answer-${Date.now()}.md`;
-    try {
-      if (!(await this.app.vault.adapter.exists(folder))) {
-        await this.app.vault.createFolder(folder);
-      }
-      await this.app.vault.create(path, `# ${title}\n\n${msg.content}\n`);
-      new Notice(t('savedAsNewNoteNotice', { path }));
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      new Notice(t('savedAsNewNoteFailedNotice', { message }), 5000);
-    }
+  private saveMessageAsNote(msg: ChatMessageWithMeta, button: HTMLButtonElement): void {
+    this.noticeSourceWarnings(msg);
+    new SaveAnswerModal(
+      this.app,
+      msg,
+      this.plugin.settings.chat.saveFolder,
+      this.session.title || t('aiAnswerTitle'),
+      button,
+    ).open();
   }
 
   private editAndResendUserMessage(msg: ChatMessageWithMeta): void {
@@ -2532,10 +2638,7 @@ export class ChatView extends ItemView {
     this.pendingRegeneration = draft;
     this.markDirtyAndAutoSave();
     this.rebuildMessagesDOM();
-    this.inputArea!.value = draft.text;
-    this.autoResizeInput();
-    this.renderContextPreview(draft.text);
-    await this.handleSend();
+    await this.handleSend(draft.text);
     // 완료된 변형을 턴 자리로 재배치하고 이전 변형을 숨긴다.
     this.rebuildMessagesDOM();
   }
@@ -2573,22 +2676,29 @@ export class ChatView extends ItemView {
         filePath: null,
         title: `${this.session.title || t('chatSessionTitle')} branch`,
         isDirty: true,
+        providerSessionId: deriveProviderSessionId(),
       };
       this.rebuildMessagesDOM();
       await this.saveCurrentSession();
       new Notice(t('branchSessionCreatedNotice'));
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = formatUserFacingError(err);
       new Notice(t('branchSessionFailedNotice', { message }), 5000);
     }
   }
 
   clearMessages(): void {
-    this.invalidateActiveChatRun(false);
+    this.invalidateActiveChatRun(false, 'clear');
     this.messages = [];
     this.activeVariantByRoot.clear();
     this.sessionSystemPrompt = null;
-    this.session = { filePath: null, title: '', isDirty: false };
+    this.session = {
+      filePath: null,
+      title: '',
+      isDirty: false,
+      providerSessionId: deriveProviderSessionId(),
+    };
+    this.progressTextByMessage?.clear();
     this.clearAutoSaveTimer();
     this.updateSessionTitle();
     this.messageEls.clear();
@@ -2625,14 +2735,19 @@ export class ChatView extends ItemView {
   }
 
   async startNewSession(): Promise<void> {
-    this.invalidateActiveChatRun(false);
+    this.invalidateActiveChatRun(false, 'new-session');
     this.clearAutoSaveTimer();
     await this.saveCurrentSession();
     this.messages = [];
     this.activeVariantByRoot.clear();
     this.sessionSystemPrompt = null;
     this.messageEls.clear();
-    this.session = { filePath: null, title: '', isDirty: false };
+    this.session = {
+      filePath: null,
+      title: '',
+      isDirty: false,
+      providerSessionId: deriveProviderSessionId(),
+    };
     if (this.messagesArea) {
       const children = Array.from(this.messagesArea.children);
       for (const child of children) {
@@ -2650,19 +2765,11 @@ export class ChatView extends ItemView {
       this.sessionTitleEl.textContent = this.session.title || t('chatTabTitle');
       this.sessionTitleEl.toggleClass('unsaved', this.session.isDirty);
     }
-    this.updateSessionInfo();
   }
 
-  private updateSessionInfo(): void {
-    if (!this.sessionInfoEl) return;
-    const parts: string[] = [];
-    if (this.messages.length > 0) {
-      parts.push(`${this.messages.length}${t('chatMessageUnit')}`);
-    }
-    if (this.session.isDirty) {
-      parts.push('●');
-    }
-    this.sessionInfoEl.setText(parts.join(' '));
+  private setPreparationError(text: string): void {
+    this.preparationErrorTextEl?.setText(text);
+    setHidden(this.preparationErrorEl, false);
   }
 
   private updateSessionTitle(): void {
@@ -2676,6 +2783,8 @@ export class ChatView extends ItemView {
 
   private markDirtyAndAutoSave(): void {
     this.session.isDirty = true;
+    this.sessionDirtyVersion = (this.sessionDirtyVersion ?? 0) + 1;
+    if (!this.isStreaming) this.sessionSaveQueue?.markPending();
     this.updateSessionTitle();
     this.updateHeaderTitle();
 
@@ -2730,19 +2839,48 @@ export class ChatView extends ItemView {
       this.resetMissingSession(this.session.filePath);
       return;
     }
+    await this.ensureSessionSaveQueue().run();
+  }
 
+  private ensureSessionSaveQueue(): CoalescingSaveQueue {
+    this.sessionSaveQueue ??= new CoalescingSaveQueue(() => this.persistCurrentSession());
+    return this.sessionSaveQueue;
+  }
+
+  private async persistCurrentSession(): Promise<void> {
+    const folder = this.plugin.settings.chat.saveFolder;
+    if (!folder || this.messages.length === 0 || !this.session.isDirty) return;
+    if (this.session.filePath && !this.getCurrentSessionFile()) {
+      this.resetMissingSession(this.session.filePath);
+      return;
+    }
+    const session = this.session;
+    const dirtyVersion = this.sessionDirtyVersion ?? 0;
+    const filePath = session.filePath;
+    const title = session.title;
+    const systemPrompt = this.sessionSystemPrompt;
+    const debugTrace = this.plugin.settings.chatDebugTrace.enabled
+      ? {
+          enabled: true,
+          config: buildChatTraceConfigSnapshot(this.plugin.settings),
+          runtime: buildChatTraceRuntimeSnapshot(this.plugin),
+        }
+      : undefined;
     try {
-      const file = await saveChat(
-        this.app.vault,
-        this.messages,
-        folder,
-        this.sessionSystemPrompt ?? undefined,
-        { filePath: this.session.filePath ?? undefined, title: this.session.title || undefined },
+      const file = await retryTransientFileOperation(() =>
+        saveChat(this.app.vault, this.messages, folder, systemPrompt ?? undefined, {
+          filePath: filePath ?? undefined,
+          title: title || undefined,
+          debugTrace,
+        }),
       );
-      this.session.filePath = file.path;
-      this.session.isDirty = false;
+      if (this.session !== session) return;
+      session.filePath = file.path;
+      if ((this.sessionDirtyVersion ?? 0) === dirtyVersion) {
+        session.isDirty = false;
+        this.clearAutoSaveTimer();
+      }
       this.plugin.refreshBus.emit('sessions', { status: 'success' });
-      this.clearAutoSaveTimer();
       this.updateHeaderTitle();
     } catch (err) {
       this.plugin.logger.error(t('chatAutoSaveFailedLog'), {
@@ -2753,7 +2891,7 @@ export class ChatView extends ItemView {
   }
 
   async loadSession(filePath: string): Promise<void> {
-    this.invalidateActiveChatRun(false);
+    this.invalidateActiveChatRun(false, 'load-session');
     try {
       this.clearAutoSaveTimer();
       await this.saveCurrentSession();
@@ -2770,13 +2908,12 @@ export class ChatView extends ItemView {
         filePath,
         title: session.title || '',
         isDirty: false,
+        providerSessionId: deriveProviderSessionId(filePath),
       };
       this.rebuildMessagesDOM();
       this.updateHeaderTitle();
     } catch (err) {
-      new Notice(
-        t('chatLoadFailedNotice', { message: err instanceof Error ? err.message : String(err) }),
-      );
+      new Notice(t('chatLoadFailedNotice', { message: formatUserFacingError(err) }));
     }
   }
 
@@ -2837,6 +2974,7 @@ export class ChatView extends ItemView {
         msg.citations,
         msg.sourceWarnings,
         msg.assistantQuestion,
+        this.progressTextByMessage?.get(msg.id),
       );
     } else if (msg.role === 'tool') {
       const bubble = bubbleContainer.createDiv({ cls: 'superpower-inside-chat-bubble tool' });
@@ -2899,7 +3037,7 @@ export class ChatView extends ItemView {
       new Notice(t('chatSaveFolder') + t('providerPathRequiredSuffix'));
       return;
     }
-    this.invalidateActiveChatRun(false);
+    this.invalidateActiveChatRun(false, 'history');
     this.clearAutoSaveTimer();
     await this.saveCurrentSession();
     openSessionHistoryModal(
@@ -2913,19 +3051,26 @@ export class ChatView extends ItemView {
     );
   }
 
-  private async handleSend(): Promise<void> {
-    const text = this.inputArea?.value.trim();
+  private async handleSend(
+    submittedText?: string,
+    sourceMessage?: ChatMessageWithMeta,
+  ): Promise<void> {
+    const text = (submittedText ?? this.inputArea?.value)?.trim();
     if (!text || this.isStreaming) return;
+    // "검색 없이 보내기"는 이번 실행 전체에 적용하고, 전체 볼트 연구 분기가
+    // buildPromptContext를 건너뛰어도 다음 요청으로 남지 않게 여기서 소비합니다.
+    const skipAutoRag = this.skipAutoSearchOnce;
+    this.skipAutoSearchOnce = false;
     const workspaceFiles = captureWorkspaceMentionFiles(this.app);
     const regeneration = this.pendingRegeneration;
     const previousUserQuestions = selectPreviousUserQuestions(
       this.messages,
       regeneration?.previousUserId,
     );
-    this.pendingSubmittedDraft = createComposerDraftSnapshot({
-      text,
-      attachmentIds: this.getDraftAttachmentIds(text),
-    });
+    this.pendingSubmittedDraft =
+      submittedText === undefined
+        ? createComposerDraftSnapshot({ text, attachmentIds: this.getDraftAttachmentIds(text) })
+        : null;
     this.lastUserPrompt = text;
 
     const abortController = new AbortController();
@@ -2941,9 +3086,12 @@ export class ChatView extends ItemView {
       this.activeRun = null;
       this.abortController = null;
       this.pendingSubmittedDraft = null;
+      this.pendingRegeneration = null;
       this.setLoading(false);
     };
 
+    const submittedSession = this.session;
+    const submittedSettings = JSON.stringify(this.plugin.settings);
     const selectedModel = this.modelSelectEl?.value ?? this.plugin.settings.chat.defaultModel;
     if (!selectedModel) {
       new Notice(t('defaultModelMissingNotice'));
@@ -2955,9 +3103,29 @@ export class ChatView extends ItemView {
     let modelName: string;
     let providerLabel: string;
     let provider: LLMProvider;
+    const diagnosticsTarget: { messageId?: string } = {};
+    let usageSnapshot: ChatMessageWithMeta['usageSnapshot'];
+    let indexedReviewDiagnostics: ChatMessageWithMeta['indexedReviewDiagnostics'];
+    const updateDiagnostics = (): void => {
+      if (!diagnosticsTarget.messageId || !isChatRunActive(this.activeRun, run)) return;
+      const message = this.messages.find((item) => item.id === diagnosticsTarget.messageId);
+      if (!message) return;
+      message.usageSnapshot = usageSnapshot;
+      message.indexedReviewDiagnostics = indexedReviewDiagnostics;
+      const wrapper = this.messageEls.get(diagnosticsTarget.messageId);
+      const container = wrapper?.querySelector('.superpower-inside-chat-bubble-container');
+      if (isDomInstance(container, HTMLElement))
+        this.renderMessageContextSections(container, message);
+      this.markDirtyAndAutoSave();
+    };
 
     try {
-      const resolved = await prepareChatProviderForModel(this.plugin.settings, selectedModel);
+      const resolved = await prepareChatProviderForModel(
+        this.plugin.settings,
+        selectedModel,
+        this.session?.providerSessionId,
+      );
+      if (!isChatRunActive(this.activeRun, run)) return;
       if (!resolved) {
         new Notice(t('noActiveProviderNotice'));
         releaseSetupRun();
@@ -2966,9 +3134,13 @@ export class ChatView extends ItemView {
       key = resolved.providerKey;
       modelName = resolved.model;
       providerLabel = resolved.providerLabel;
-      provider = resolved.provider;
+      provider = withTurnUsage(resolved.provider, (snapshot) => {
+        if (!isChatRunActive(this.activeRun, run)) return;
+        usageSnapshot = snapshot;
+        updateDiagnostics();
+      });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = formatUserFacingError(error);
       new Notice(t('chatProviderInitializationFailed', { message }), 7000);
       releaseSetupRun();
       return;
@@ -2992,13 +3164,21 @@ export class ChatView extends ItemView {
       return toTurnMeta();
     };
 
-    this.inputArea!.value = '';
-    this.autoResizeInput();
-    this.renderContextPreview('');
+    if (submittedText === undefined) {
+      this.inputArea!.value = '';
+      this.autoResizeInput();
+      this.renderContextPreview('');
+    }
     const contextMentions = this.parseMentions(text);
     const mentionedFolders = contextMentions.filter((mention) => mention.type === 'folder');
     const researchScopePath = mentionedFolders.length === 1 ? mentionedFolders[0].name : undefined;
+    const explicitlyMentionedServers = this.getMentionedServerNames(text);
+    const mentionedServers = this.getEffectiveMcpServerNames(text, explicitlyMentionedServers);
+    const mentionOnlyServers = this.getMentionOnlyServers(explicitlyMentionedServers);
+    // 검색 없이 보내기와 멘션 전용(server-only) 요청은 전체 볼트 연구보다 앞섭니다.
     const wholeVaultResearch =
+      !skipAutoRag &&
+      mentionOnlyServers.length === 0 &&
       !(
         this.plugin.settings.pluginAwareEnabled &&
         planPluginAwareIndicesRust(text, previousUserQuestions, getActivePluginInfo(this.app))
@@ -3007,10 +3187,6 @@ export class ChatView extends ItemView {
       !contextMentions.some((mention) => mention.type === 'tag') &&
       (isWholeVaultResearchRequest(text) ||
         Boolean(researchScopePath && isScopedVaultResearchRequest(text)));
-    const explicitlyMentionedServers = wholeVaultResearch ? [] : this.getMentionedServerNames(text);
-    const mentionedServers = wholeVaultResearch
-      ? []
-      : this.getEffectiveMcpServerNames(text, explicitlyMentionedServers);
     let promptContext: ContextBuildResult;
     try {
       promptContext = wholeVaultResearch
@@ -3040,15 +3216,18 @@ export class ChatView extends ItemView {
             workspaceFiles,
             provider,
             abortController.signal,
+            true,
+            skipAutoRag,
           );
     } catch (error) {
       if (isChatRunOwner(this.activeRun, run)) {
         this.activeRun = null;
         this.abortController = null;
         this.restoreSubmittedDraft();
+        this.pendingRegeneration = null;
         this.setLoading(false);
-        const detail = error instanceof Error ? error.message : String(error);
-        new Notice(t('contextRagLoadFailed', { error: redactDebugDetail(detail) }), 5000);
+        this.setPreparationError(t('answerNotePreparing'));
+        new Notice(t('contextSearchLoadFailed', { error: formatUserFacingError(error) }), 5000);
       }
       return;
     }
@@ -3065,6 +3244,15 @@ export class ChatView extends ItemView {
             modelContext: provider.contextBudget,
           }
         : undefined;
+    const compatibilityToolProtocol =
+      !providerCapability.toolCalling ||
+      this.compatibilityToolModels.has(`${key}\u0000${modelName}`);
+    const hasSystemPrompt =
+      Boolean(promptContext.systemPrompt) ||
+      promptContext.vaultSearchEnabled === true ||
+      wholeVaultResearch ||
+      (providerCapability.maxToolRounds > 0 &&
+        (compatibilityToolProtocol || mentionedServers.length > 0));
     const dataBoundarySnapshot = wholeVaultResearch
       ? createResearchDataBoundarySnapshot({
           providerLabel,
@@ -3076,7 +3264,7 @@ export class ChatView extends ItemView {
           model: modelName,
           hasUserQuestion: true,
           recentConversationMessageCount: this.messages.length,
-          hasSystemPrompt: true,
+          hasSystemPrompt,
           attachments: promptContext.attachments,
           citations: promptContext.citations,
           mcpServerNames: promptContext.preparedMcpServerNames ?? [],
@@ -3100,13 +3288,18 @@ export class ChatView extends ItemView {
         : {};
     const contextMeta: Pick<
       MessageMetaInput,
-      'contextAttachments' | 'contextBudgetSnapshot' | 'dataBoundarySnapshot'
+      | 'contextAttachments'
+      | 'contextBudgetSnapshot'
+      | 'dataBoundarySnapshot'
+      | 'citations'
+      | 'indexedReviewDiagnostics'
+      | 'indexedReviewNotice'
+      | 'indexedMatchInventory'
     > = {
       contextAttachments: promptContext.attachments,
       contextBudgetSnapshot,
       dataBoundarySnapshot,
     };
-    applyTurnEvent({ type: 'context-built' });
     const userMessageId = this.addMessage('user', text, undefined, undefined, {
       providerKey: key,
       providerLabel,
@@ -3118,6 +3311,12 @@ export class ChatView extends ItemView {
       dataBoundarySnapshot,
       ...userVariantMeta,
     });
+    const requiresVaultSearch = wholeVaultResearch || promptContext.vaultSearchEnabled === true;
+    const retrievalReadiness = this.plugin.getRetrievalReadiness?.() ?? 'ready';
+    if (!requiresVaultSearch || retrievalReadiness === 'ready') {
+      applyTurnEvent({ type: 'context-built' });
+    }
+
     const toolModelKey = `${key}\u0000${modelName}`;
     let toolProtocol: ToolTranscriptProtocol =
       providerCapability.toolCalling && !this.compatibilityToolModels.has(toolModelKey)
@@ -3134,27 +3333,37 @@ export class ChatView extends ItemView {
       providerConversationSource,
       toolProtocol,
     );
+    if (sourceMessage) {
+      // 검증 대상은 assistant 자료로 연결하며 멘션·검색 범위를 정하는 사용자 입력에 섞지 않습니다.
+      providerConversationMessages.splice(-1, 0, {
+        role: 'assistant',
+        content: sourceMessage.content,
+      });
+    }
     const waitStatus = createProviderWaitStatus({
       providerLabel,
       model: modelName,
       elapsedMs: 0,
       capability: providerCapability,
     });
-    const assistantId = this.addMessage(
-      'assistant',
-      providerCapability.streaming ? '' : waitStatus.headline,
-      undefined,
-      undefined,
-      {
-        providerKey: key,
-        providerLabel,
-        model: modelName,
-        providerCapability,
-        ...toTurnMeta(),
-        ...contextMeta,
-        ...assistantVariantMeta,
-      },
-    );
+    const initialRetrievalWait = requiresVaultSearch && retrievalReadiness !== 'ready';
+    const initialProgressText = initialRetrievalWait
+      ? t('chatRetrievalWaiting')
+      : providerCapability.streaming
+        ? undefined
+        : waitStatus.headline;
+    const assistantId = this.addMessage('assistant', '', undefined, undefined, {
+      providerKey: key,
+      usageSnapshot,
+      providerLabel,
+      model: modelName,
+      providerCapability,
+      progressText: initialProgressText,
+      ...toTurnMeta(),
+      ...contextMeta,
+      ...assistantVariantMeta,
+    });
+    diagnosticsTarget.messageId = assistantId;
     const assistantWrapper = this.messageEls.get(assistantId);
     if (assistantWrapper) {
       assistantWrapper.classList.add('generating');
@@ -3162,8 +3371,49 @@ export class ChatView extends ItemView {
     await this.saveCurrentSession();
     if (!isChatRunActive(this.activeRun, run)) return;
     let restoreDraft = false;
+    let skipTitleSummary = false;
 
     try {
+      if (requiresVaultSearch) {
+        const waitResult = await waitForRetrievalReady({
+          signal: abortController.signal,
+          getReadiness: () => this.plugin.getRetrievalReadiness?.() ?? 'ready',
+          isCurrent: () =>
+            isChatRunActive(this.activeRun, run) &&
+            this.session === submittedSession &&
+            JSON.stringify(this.plugin.settings) === submittedSettings &&
+            (this.modelSelectEl?.value ?? this.plugin.settings.chat.defaultModel) === selectedModel,
+        });
+        if (!isChatRunActive(this.activeRun, run)) return;
+        if (waitResult !== 'ready') {
+          const cancelled = waitResult === 'changed';
+          const content = t(
+            cancelled
+              ? 'chatRetrievalWaitChanged'
+              : waitResult === 'timeout'
+                ? 'chatRetrievalWaitTimedOut'
+                : 'chatRetrievalWaitFailed',
+          );
+          this.updateMessage(assistantId, content, true, undefined, undefined, {
+            ...contextMeta,
+            ...applyTurnEvent(
+              cancelled ? { type: 'cancel' } : { type: 'error', errorMessage: content },
+            ),
+          });
+          setHidden(this.typingIndicator, true);
+          // 질문은 이미 전사에 저장됐으므로 입력창에 다시 채우지 않습니다.
+          // 같은 실행은 늦게 재개되지 않고, 사용자는 오류 행동이나 직접 입력으로 재시도합니다.
+          skipTitleSummary = true;
+          return;
+        }
+        if (retrievalReadiness !== 'ready') {
+          this.updateMessage(assistantId, '', false, undefined, undefined, {
+            ...contextMeta,
+            progressText: '',
+            ...applyTurnEvent({ type: 'context-built' }),
+          });
+        }
+      }
       const maxToolRounds = Math.max(0, Math.trunc(providerCapability.maxToolRounds));
       if (promptContext.pluginDocumentationFailure) {
         this.updateMessage(
@@ -3183,19 +3433,237 @@ export class ChatView extends ItemView {
         return;
       }
       const toolsEnabled = maxToolRounds > 0;
+      const indexedVaultReview =
+        !skipAutoRag &&
+        mentionOnlyServers.length === 0 &&
+        (wholeVaultResearch || promptContext.vaultSearchEnabled === true);
+      if (indexedVaultReview) {
+        await this.plugin.prepareSearchForChat();
+        if (!isChatRunActive(this.activeRun, run)) return;
+        const deferAnswer = toolsEnabled && explicitlyMentionedServers.length > 0;
+        const localSearchQuestion =
+          promptContext.scoringQuestion ??
+          expandVaultSearchQueryLocally(text, previousUserQuestions);
+        const mentionedTags = contextMentions
+          .filter((mention) => mention.type === 'tag')
+          .map((mention) => mention.name);
+        const restrictedSearch = mentionedFolders.length > 0 || mentionedTags.length > 0;
+        // 검색 화면과 같은 corpus·hybrid 후보·리비전 reader를 공유합니다.
+        // 긴 질문은 제공자 호출 없이 로컬에서 나눈 조각을 변형 후보로 사용합니다.
+        const loadQueryVariants = () => Promise.resolve(planQueryVariants(text));
+        // 검색 계획 상한을 넘는 질문은 원문을 버리지 않고 첫 조각으로 시작하고 나머지는 변형으로 넘깁니다.
+        const searchQuestion = splitLongQuestion(localSearchQuestion)[0] ?? localSearchQuestion;
+        const scopeGuard = captureReviewGuard(
+          'send',
+          () => isChatRunActive(this.activeRun, run),
+          () => this.plugin.getRetrievalReadiness() === 'ready',
+          () => JSON.stringify([this.plugin.settings.rag, this.plugin.settings.chat]),
+        );
+        const searchSource = await collectIndexedSearchSource(
+          {
+            app: this.app,
+            settings: this.plugin.settings,
+            getCurrentSettings: () => this.plugin.settings,
+            lexicalIndexService: this.plugin.getLexicalIndexService?.() ?? null,
+            expandQuery: (facets, scope) =>
+              expandVaultSearchQuery({
+                provider,
+                question: text,
+                facets,
+                ...(scope ? { scope } : {}),
+                signal: abortController.signal,
+              }),
+          },
+          searchQuestion,
+          abortController.signal,
+          text,
+          true,
+          12_000,
+          loadQueryVariants,
+          restrictedSearch
+            ? {
+                scopes: mentionedFolders.map((folder) => folder.name),
+                filters: mentionedTags.length > 0 ? { tags: mentionedTags } : undefined,
+              }
+            : undefined,
+        );
+        const isReviewCurrent = () => scopeGuard.isCurrent(searchSource);
+        const researchResult = await withSourceRelease(searchSource, async () => {
+          scopeGuard.assertCurrent(searchSource, 'collected');
+          const indexedPaths = searchSource ? await searchSource.getIndexedPaths() : [];
+          const reviewPaths = searchSource?.reviewPaths ?? indexedPaths;
+          const searchInventory = searchSource?.inventory;
+          let researchReasoning = '';
+          return reviewIndexedVault({
+            question: text,
+            indexedPaths: reviewPaths,
+            scopes: mentionedFolders.map((folder) => folder.name),
+            corpus: searchSource?.corpus,
+            candidates: searchSource?.candidates,
+            rankFollowup: searchSource?.rankFollowup,
+            discoveryCandidates: searchSource?.discoveryCandidates,
+            discoveryPaths: indexedPaths,
+            getFollowupPaths: async () => {
+              const { getSearchCandidateFiles } = await import('../utils/vault');
+              const files = await getSearchCandidateFiles(
+                this.app.vault,
+                this.plugin.settings.rag,
+                this.plugin.settings.chat,
+              );
+              return isReviewCurrent() ? files.map((file) => file.path) : [];
+            },
+            candidatesState: searchSource?.candidatesState,
+            inventory: searchInventory,
+            matchInventory: searchSource?.matchInventory,
+            expansionScope: searchSource?.expansionScope,
+            literalQuery: searchSource?.literalQuery,
+            openLiteralInventory: searchSource?.openLiteralInventory,
+            filters: mentionedTags.length > 0 ? { tags: mentionedTags } : undefined,
+            revisionReader: searchSource?.revisionReader,
+            sourceReader: searchSource?.sourceReader
+              ? (path, signal) =>
+                  isReviewCurrent()
+                    ? searchSource.sourceReader!(path, signal)
+                    : Promise.resolve({ revision: null, text: null })
+              : undefined,
+            searchPlan: searchSource?.searchPlan,
+            queryVariants: combineEvidenceQueryVariants(
+              searchSource?.expandedQueryVariants,
+              searchSource?.queryVariants,
+            ),
+            provider,
+            systemPrompt: getEffectiveSystemPrompt(this.plugin.settings, this.sessionSystemPrompt),
+            previousUserQuestions,
+            scoringQuestion: localSearchQuestion,
+            deferAnswer,
+            documentScope: 'all',
+            exhaustiveReview: restrictedSearch ? false : searchSource?.exhaustiveReview === true,
+            isCurrent: isReviewCurrent,
+            onDiagnostics: (diagnostics) => {
+              if (!isChatRunActive(this.activeRun, run)) return;
+              indexedReviewDiagnostics = diagnostics;
+              contextMeta.indexedReviewDiagnostics = diagnostics;
+              updateDiagnostics();
+            },
+            signal: abortController.signal,
+            onProgress: (progress) => {
+              if (!isChatRunActive(this.activeRun, run)) return;
+              if (progress.phase === 'complete') return;
+              const progressText = t('vaultResearchProgress', {
+                phase: getVaultResearchPhaseLabel(progress.phase),
+                completed: progress.completedFiles,
+                total: progress.totalFiles,
+              });
+              this.updateMessage(assistantId, '', false, undefined, undefined, {
+                providerKey: key,
+                providerLabel,
+                model: modelName,
+                providerCapability,
+                progressText,
+                ...toTurnMeta(),
+                ...contextMeta,
+                ...assistantVariantMeta,
+              });
+            },
+            onReasoning: (delta) => {
+              if (!isChatRunActive(this.activeRun, run)) return;
+              researchReasoning += delta;
+              const message = this.messages.find((item) => item.id === assistantId);
+              this.updateMessage(assistantId, message?.content ?? '', false, researchReasoning);
+            },
+            onAnswer: (content) => {
+              if (!isChatRunActive(this.activeRun, run)) return;
+              this.updateMessage(
+                assistantId,
+                content,
+                false,
+                researchReasoning || undefined,
+                undefined,
+                {
+                  providerKey: key,
+                  providerLabel,
+                  model: modelName,
+                  providerCapability,
+                  ...applyTurnEvent({ type: 'answer-delta' }),
+                  ...contextMeta,
+                  ...assistantVariantMeta,
+                },
+              );
+            },
+          });
+        });
+        if (!isChatRunActive(this.activeRun, run)) return;
+        scopeGuard.assertCurrent(searchSource, 'released');
+        contextMeta.indexedReviewDiagnostics = researchResult.diagnostics;
+        contextMeta.indexedReviewNotice = researchResult.coverageNotice;
+        contextMeta.indexedMatchInventory = researchResult.dossier.matchInventory;
+        // 검수에 이관한 검색 대기는 결과가 나온 뒤 미발견 첨부로 남기지 않습니다.
+        promptContext.attachments = promptContext.attachments.filter(
+          (attachment) => attachment.id !== 'rag:auto',
+        );
+        contextMeta.contextAttachments = promptContext.attachments;
+        const researchDocumentCount =
+          deferAnswer && researchResult.providerTransfer.sentPaths
+            ? new Set([
+                ...researchResult.providerTransfer.sentPaths,
+                ...researchResult.citations.map((citation) => citation.filePath),
+              ]).size
+            : researchResult.providerTransfer.sentFiles;
+        contextMeta.dataBoundarySnapshot = withDataBoundaryProviderUsage(dataBoundarySnapshot, {
+          researchDocumentCount,
+        });
+        if (deferAnswer) {
+          // 명시한 외부 도구도 실행할 수 있도록 검토 결과와 원문 인용을 기존 흐름에 전달합니다.
+          promptContext.systemPrompt = [
+            promptContext.systemPrompt,
+            t('llmEvidenceDataBoundary'),
+            JSON.stringify({
+              indexedEvidenceDossier: toModelIndexedEvidenceDossier(researchResult.dossier),
+              verifiedSourcePassages: researchResult.citations,
+            }),
+          ]
+            .filter(Boolean)
+            .join('\n\n');
+          promptContext.citations = [...promptContext.citations, ...researchResult.citations];
+          contextMeta.citations = promptContext.citations;
+        } else {
+          const researchCitations = researchResult.citations;
+          const answerContent = appendOtherInterpretations(
+            researchResult.content,
+            researchResult.evidence,
+          );
+          const sourceWarnings = this.validateAssistantSources(answerContent, researchCitations);
+          this.updateMessage(assistantId, answerContent, true, undefined, undefined, {
+            providerKey: key,
+            providerLabel,
+            model: modelName,
+            providerCapability,
+            ...applyTurnEvent({ type: 'complete' }),
+            ...contextMeta,
+            ...assistantVariantMeta,
+            citations: researchCitations,
+            sourceWarnings,
+          });
+          setHidden(this.typingIndicator, true);
+          assistantWrapper?.classList.remove('generating');
+          return;
+        }
+      }
+
       const toolDefinitions = toolsEnabled
-        ? await this.collectToolDefinitions(mentionedServers, explicitlyMentionedServers, run)
+        ? await this.collectToolDefinitions(mentionedServers, mentionOnlyServers, run)
         : [];
       if (!isChatRunActive(this.activeRun, run)) return;
+      const evidenceToolCalls: ToolCallRecord[] = [];
       const initialAgentPlan = toolsEnabled
         ? planAgenticToolTurn({
             question: text,
             contextAttachments: promptContext.attachments,
-            explicitToolServerCount: explicitlyMentionedServers.length,
-            explicitToolServerNames: explicitlyMentionedServers,
+            explicitToolServerCount: mentionOnlyServers.length,
+            explicitToolServerNames: mentionOnlyServers,
             toolDefinitions,
-            toolCalls: [],
-            phase: 'initial',
+            toolCalls: evidenceToolCalls,
+            phase: evidenceToolCalls.length > 0 ? 'after-tools' : 'initial',
             round: 0,
             maxRounds: maxToolRounds,
           })
@@ -3224,81 +3692,6 @@ export class ChatView extends ItemView {
         ...(systemPrompt ? [{ role: 'system' as const, content: systemPrompt }] : []),
         ...providerConversationMessages,
       ];
-
-      if (wholeVaultResearch) {
-        const researchQueries = await expandVaultSearchPlan(
-          text,
-          provider,
-          previousUserQuestions,
-          abortController.signal,
-        );
-        const researchResult = await new VaultResearchAgent(provider, this.nativeVaultTool).run({
-          question: text,
-          scopePath: researchScopePath,
-          searchQuestion: researchQueries.variants.length
-            ? JSON.stringify([researchQueries.query, ...researchQueries.variants])
-            : researchQueries.query,
-          systemPrompt: getEffectiveSystemPrompt(this.plugin.settings, this.sessionSystemPrompt),
-          previousUserQuestions,
-          signal: abortController.signal,
-          onProgress: (progress) => {
-            if (!isChatRunActive(this.activeRun, run)) return;
-            if (progress.phase === 'complete') return;
-            const progressText = t('vaultResearchProgress', {
-              phase: getVaultResearchPhaseLabel(progress.phase),
-              completed: String(progress.completedFiles),
-              total: String(progress.totalFiles),
-            });
-            this.updateMessage(assistantId, progressText, false, undefined, undefined, {
-              providerKey: key,
-              providerLabel,
-              model: modelName,
-              providerCapability,
-              ...toTurnMeta(),
-              ...contextMeta,
-              ...assistantVariantMeta,
-            });
-          },
-          onAnswer: (content) => {
-            if (!isChatRunActive(this.activeRun, run)) return;
-            this.updateMessage(assistantId, content, false, undefined, undefined, {
-              providerKey: key,
-              providerLabel,
-              model: modelName,
-              providerCapability,
-              ...applyTurnEvent({ type: 'answer-delta' }),
-              ...contextMeta,
-              ...assistantVariantMeta,
-            });
-          },
-        });
-        if (!isChatRunActive(this.activeRun, run)) return;
-        const researchCitations = selectDisplayedAnswerCitations(
-          researchResult.content,
-          researchResult.citations,
-        );
-        const sourceWarnings = this.validateAssistantSources(
-          researchResult.content,
-          researchCitations,
-        );
-        this.updateMessage(assistantId, researchResult.content, true, undefined, undefined, {
-          providerKey: key,
-          providerLabel,
-          model: modelName,
-          providerCapability,
-          ...applyTurnEvent({ type: 'complete' }),
-          ...contextMeta,
-          dataBoundarySnapshot: withDataBoundaryProviderUsage(dataBoundarySnapshot, {
-            researchDocumentCount: researchResult.providerTransfer.sentFiles,
-          }),
-          ...assistantVariantMeta,
-          citations: researchCitations,
-          sourceWarnings,
-        });
-        setHidden(this.typingIndicator, true);
-        assistantWrapper?.classList.remove('generating');
-        return;
-      }
 
       let fullText = '';
       let fullReasoning = '';
@@ -3337,7 +3730,7 @@ export class ChatView extends ItemView {
           fullText,
           chunk.done,
           fullReasoning || undefined,
-          Array.from(toolCallMap.values()),
+          [...evidenceToolCalls, ...toolCallMap.values()],
           {
             providerKey: key,
             providerLabel,
@@ -3350,23 +3743,37 @@ export class ChatView extends ItemView {
         );
       };
       const streamInitialPass = (): Promise<void> => {
-        messages = prepareProviderRequest(
-          messages,
+        const preparedMessages = prepareProviderRequest(
+          appendAgenticCheckpoint(
+            appendAssistantToolRound(messages, '', evidenceToolCalls, toolProtocol),
+            evidenceToolCalls.length > 0 ? (initialAgentPlan?.checkpoint ?? '') : '',
+          ),
           providerToolDefinitions,
           provider.contextBudget?.inputBytes,
         ).messages;
-        contextMeta.dataBoundarySnapshot = withDataBoundaryProviderUsage(dataBoundarySnapshot, {
-          recentConversationMessages: Math.max(
-            0,
-            messages.filter((message) => message.role !== 'system').length - 1,
-          ),
-        });
+        contextMeta.dataBoundarySnapshot = withDataBoundaryProviderUsage(
+          contextMeta.dataBoundarySnapshot ?? dataBoundarySnapshot,
+          {
+            recentConversationMessages: Math.max(
+              0,
+              providerConversationMessages.filter((message) => message.role !== 'system').length -
+                1,
+            ),
+            toolResultCount: evidenceToolCalls.length,
+          },
+        );
         const userMessage = this.messages.find((message) => message.id === userMessageId);
         if (userMessage) userMessage.dataBoundarySnapshot = contextMeta.dataBoundarySnapshot;
-        return provider.streamChat(messages, consumeInitialChunk, 0.7, providerToolDefinitions, {
-          signal: abortController.signal,
-          toolChoice: providerToolDefinitions ? initialAgentPlan?.toolChoice : undefined,
-        });
+        return provider.streamChat(
+          preparedMessages,
+          consumeInitialChunk,
+          0.7,
+          providerToolDefinitions,
+          {
+            signal: abortController.signal,
+            toolChoice: providerToolDefinitions ? initialAgentPlan?.toolChoice : undefined,
+          },
+        );
       };
 
       try {
@@ -3452,12 +3859,15 @@ export class ChatView extends ItemView {
       });
       if (
         initialAgentPlan?.shouldRetryWithoutTools !== true &&
-        shouldRenderAssistantQuestion(firstClassification, toolCallMap.size)
+        shouldRenderAssistantQuestion(
+          firstClassification,
+          toolCallMap.size + evidenceToolCalls.length,
+        )
       ) {
-        const questionContract = enforceNativeToolAnswerContract(
-          firstClassification.content,
-          Array.from(toolCallMap.values()),
-        );
+        const questionContract = enforceNativeToolAnswerContract(firstClassification.content, [
+          ...evidenceToolCalls,
+          ...toolCallMap.values(),
+        ]);
         const questionBlocked = questionContract.content !== firstClassification.content;
         const questionCitations = selectDisplayedAnswerCitations(
           questionContract.content,
@@ -3468,7 +3878,7 @@ export class ChatView extends ItemView {
           questionContract.content,
           true,
           firstClassification.reasoning || undefined,
-          Array.from(toolCallMap.values()),
+          [...evidenceToolCalls, ...toolCallMap.values()],
           {
             providerKey: key,
             providerLabel,
@@ -3499,7 +3909,7 @@ export class ChatView extends ItemView {
         }
         const previousAttempt = fullText.trim();
         const retryMessages: ChatMessage[] = [
-          ...messages,
+          ...appendAssistantToolRound(messages, '', evidenceToolCalls, toolProtocol),
           ...(previousAttempt ? [{ role: 'assistant' as const, content: previousAttempt }] : []),
           {
             role: 'user',
@@ -3664,9 +4074,29 @@ export class ChatView extends ItemView {
         return;
       }
 
+      toolCalls = [...evidenceToolCalls, ...toolCalls];
+      const evidenceAnswer = toolCalls.some((call) => call.status === 'running')
+        ? { content: fullText, reasoning: fullReasoning, warnings: [] }
+        : await finalizeEvidenceAnswer({
+            question: text,
+            content: fullText,
+            reasoning: fullReasoning,
+            contextAttachments: promptContext.attachments,
+            toolDefinitions,
+            toolCalls,
+            messages: appendAssistantToolRound(messages, '', toolCalls, toolProtocol),
+            provider,
+            signal: abortController.signal,
+          });
+      if (!isChatRunActive(this.activeRun, run)) return;
+      fullText = evidenceAnswer.content;
+      fullReasoning = evidenceAnswer.reasoning;
       fullText = enforceNativeToolAnswerContract(fullText, toolCalls).content;
       const displayedCitations = selectDisplayedAnswerCitations(fullText, promptContext.citations);
-      const sourceWarnings = this.validateAssistantSources(fullText, displayedCitations);
+      const sourceWarnings = [
+        ...evidenceAnswer.warnings,
+        ...this.validateAssistantSources(fullText, displayedCitations),
+      ];
       const postProviderTurnMeta =
         toolCalls.length > 0
           ? applyTurnEvent({ type: 'tool-call-delta', activeToolCalls: toolCalls.length })
@@ -3687,7 +4117,6 @@ export class ChatView extends ItemView {
       if (runnableToolCalls.length > 0) {
         const preparedToolCalls = await prepareAssistantToolCalls({
           toolCalls,
-          nativeTool: this.nativeVaultTool,
           registry: this.plugin.mcpRegistry,
           preferredServerNames: mentionedServers,
           mcpMode: this.plugin.settings.chat.mcpToolExecutionPolicy,
@@ -3771,8 +4200,8 @@ export class ChatView extends ItemView {
               citations: promptContext.citations,
             },
             mentionedServers,
-            explicitToolServerCount: explicitlyMentionedServers.length,
-            explicitToolServerNames: explicitlyMentionedServers,
+            explicitToolServerCount: mentionOnlyServers.length,
+            explicitToolServerNames: mentionOnlyServers,
             initialText: fullText,
             initialReasoning: fullReasoning,
           });
@@ -3781,12 +4210,6 @@ export class ChatView extends ItemView {
       }
       if (assistantWrapper) {
         assistantWrapper.classList.remove('generating');
-        const generatingLabel = assistantWrapper.querySelector(
-          '.superpower-inside-chat-generating-label',
-        );
-        if (isDomInstance(generatingLabel, HTMLElement)) {
-          generatingLabel.remove();
-        }
       }
     } catch (err) {
       const ownsRun = isChatRunOwner(this.activeRun, run);
@@ -3794,6 +4217,11 @@ export class ChatView extends ItemView {
         setHidden(this.typingIndicator, true);
       }
       if (err instanceof DOMException && err.name === 'AbortError') {
+        if (!run.controller.signal.aborted)
+          appLogger.info('Upstream operation aborted with the chat signal still active.', {
+            source: 'chat.run',
+            data: { stage: 'send' },
+          });
         if (ownsRun && assistantId) {
           const assistantMsg = this.messages.find((message) => message.id === assistantId);
           this.updateMessage(
@@ -3829,7 +4257,9 @@ export class ChatView extends ItemView {
               content: t('mcpMentionedServerUnavailable', { server: err.serverName }),
               retryAvailableAt: undefined,
             }
-          : createChatErrorPresentation(errorKind, retryAfterMs);
+          : err instanceof ReviewScopeChangedError
+            ? { content: t('vaultReviewScopeChanged'), retryAvailableAt: undefined }
+            : createChatErrorPresentation(errorKind, retryAfterMs);
       const errDetail = this.formatErrorDetail(
         key,
         modelName,
@@ -3852,12 +4282,6 @@ export class ChatView extends ItemView {
         });
         if (assistantWrapper) {
           assistantWrapper.classList.remove('generating');
-          const generatingLabel = assistantWrapper.querySelector(
-            '.superpower-inside-chat-generating-label',
-          );
-          if (isDomInstance(generatingLabel, HTMLElement)) {
-            generatingLabel.remove();
-          }
         }
       } else {
         const errorTurnMeta = applyTurnEvent({ type: 'error', errorMessage: errDetail });
@@ -3874,18 +4298,23 @@ export class ChatView extends ItemView {
           ...assistantVariantMeta,
         });
       }
-      restoreDraft = true;
+      // 질문은 이미 전사에 저장됐으므로 실패 뒤 입력창을 되돌리지 않고,
+      // 오류 행동이나 직접 입력으로 재시도하게 합니다.
+      skipTitleSummary = true;
     } finally {
       const finalization = planChatRunFinalization(this.activeRun, run, restoreDraft);
       if (finalization.restoreSubmittedDraft) {
         this.restoreSubmittedDraft();
+        this.pendingRegeneration = null;
       } else if (finalization.clearPendingState) {
         this.pendingSubmittedDraft = null;
         this.pendingRegeneration = null;
       }
       if (finalization.saveSession) {
         await this.saveCurrentSession();
-        await this.summarizeCurrentSessionTitle(provider, run);
+        if (!restoreDraft && !skipTitleSummary)
+          await this.summarizeCurrentSessionTitle(provider, run);
+        await this.saveCurrentSession();
       }
       if (finalization.clearLoading && isChatRunOwner(this.activeRun, run)) {
         this.activeRun = null;
@@ -3899,12 +4328,12 @@ export class ChatView extends ItemView {
 
   private setLoading(loading: boolean): void {
     if (loading) this.hideMentionDropdown();
+    if (loading) setHidden(this.preparationErrorEl, true);
     const state = createComposerLoadingState(loading);
     this.isStreaming = state.isStreaming;
     if (this.sendBtn) {
       this.sendBtn.disabled = state.sendButton.disabled;
-      this.sendBtn.setText(state.sendButton.text);
-      this.sendBtn.toggleClass('superpower-inside-chat-stop-all', loading);
+      setIconButtonLabel(this.sendBtn, state.sendButton.text);
       this.sendBtn.setAttribute(
         'aria-label',
         loading ? state.runControl.stopText : state.sendButton.text,
@@ -3912,7 +4341,6 @@ export class ChatView extends ItemView {
     }
     if (this.inputArea) this.inputArea.disabled = state.inputDisabled;
     this.inputArea?.setAttribute('aria-busy', String(loading));
-    if (this.mcpBtn) this.mcpBtn.disabled = state.toolsDisabled;
     if (this.modelSelectEl) this.modelSelectEl.disabled = state.modelSelectDisabled;
     setHidden(this.runControlEl, state.runControl.hidden);
     if (!loading) this.renderChatReadiness();
@@ -4045,16 +4473,18 @@ export class ChatView extends ItemView {
     run: ChatRunHandle<AbortController>,
   ): Promise<ToolDefinition[]> {
     if (!isChatRunActive(this.activeRun, run)) return [];
-    const nativeDefinitions = createNativeVaultToolDefinitions();
     const externalDefinitions = await collectExternalMcpToolDefinitions({
       serverNames,
       explicitlyMentionedServerNames,
-      reservedToolNames: new Set(nativeDefinitions.map((definition) => definition.function.name)),
+      reservedToolNames: new Set([
+        NATIVE_VAULT_TOOL_NAME,
+        ...Object.values(NATIVE_VAULT_NAMED_TOOL_NAMES),
+      ]),
       signal: run.controller.signal,
       getClient: (serverName) => this.plugin.mcpRegistry?.getClient(serverName),
       isActive: () => isChatRunActive(this.activeRun, run),
     });
-    return selectBoundedToolDefinitions(nativeDefinitions, externalDefinitions);
+    return selectBoundedToolDefinitions([], externalDefinitions);
   }
 
   private async streamFinalAnswerAfterTools(args: {
@@ -4492,7 +4922,6 @@ export class ChatView extends ItemView {
       if (newToolCalls.length > 0) {
         const preparedCandidates = await prepareAssistantToolCalls({
           toolCalls: newToolCalls,
-          nativeTool: this.nativeVaultTool,
           registry: this.plugin.mcpRegistry,
           preferredServerNames: args.mentionedServers,
           mcpMode: this.plugin.settings.chat.mcpToolExecutionPolicy,
@@ -4615,6 +5044,23 @@ export class ChatView extends ItemView {
           }
         }
         accumulatedText = answerContract.content;
+        const evidenceAnswer = await finalizeEvidenceAnswer({
+          question: args.question,
+          content: accumulatedText,
+          reasoning: accumulatedReasoning,
+          contextAttachments: args.contextAttachments,
+          toolDefinitions: args.toolDefinitions,
+          toolCalls: allToolCalls,
+          messages: conversationMessages,
+          provider: args.provider,
+          signal: args.run.controller.signal,
+        });
+        if (!isChatRunActive(this.activeRun, args.run)) return;
+        accumulatedText = enforceNativeToolAnswerContract(
+          evidenceAnswer.content,
+          allToolCalls,
+        ).content;
+        accumulatedReasoning = evidenceAnswer.reasoning;
         if (answerContract.violationCodes.length > 0) {
           this.plugin.logger.warn('Unsupported answer claims removed.', {
             source: 'chat.answer-contract',
@@ -4651,7 +5097,10 @@ export class ChatView extends ItemView {
           groundedRepairCitations.length > 0
             ? groundedRepairCitations
             : selectDisplayedAnswerCitations(accumulatedText, turnCitations);
-        const sourceWarnings = this.validateAssistantSources(accumulatedText, answerCitations);
+        const sourceWarnings = [
+          ...evidenceAnswer.warnings,
+          ...this.validateAssistantSources(accumulatedText, answerCitations),
+        ];
         this.plugin.logger.debug('Chat tool trace quality measured.', {
           source: 'chat.quality',
           data: evaluateToolTrace({
@@ -4715,12 +5164,21 @@ export class ChatView extends ItemView {
     mentionedServerNames = this.getMentionedServerNames(text),
   ): string[] {
     return getPluginAwareServerNames({
-      mentionedServerNames,
+      mentionedServerNames: scopeMcpServerNames(
+        this.plugin.mcpRegistry?.getEnabledServers().map((server) => server.name) ?? [],
+        mentionedServerNames,
+        this.plugin.settings.chat.mcpMentionOnly,
+      ),
       pluginAwareEnabled: this.plugin.settings.pluginAwareEnabled,
       userText: text,
       plugins: this.plugin.settings.pluginAwareEnabled ? getActivePluginInfo(this.app) : [],
       registry: this.plugin.mcpRegistry,
     });
+  }
+
+  /** 멘션 전용 모드에서만 멘션 서버의 사용을 강제하고, 기본값은 사용 제안으로 둡니다. */
+  private getMentionOnlyServers(mentionedServerNames: readonly string[]): string[] {
+    return this.plugin.settings.chat.mcpMentionOnly ? [...mentionedServerNames] : [];
   }
 
   private validateAssistantSources(
@@ -4757,7 +5215,6 @@ export class ChatView extends ItemView {
       throw new Error(t('mcpResultMessageMissing', { messageId }));
     }
     return executeToolCalls({
-      nativeTool: this.nativeVaultTool,
       registry: this.plugin.mcpRegistry,
       toolCalls,
       preferredServerNames,
@@ -4803,6 +5260,7 @@ export class ChatView extends ItemView {
         currentQuestion,
         explicitlyMentionedServers,
       );
+      const mentionOnlyServers = this.getMentionOnlyServers(explicitlyMentionedServers);
       const toolCalls = message.toolCalls.map((toolCall) =>
         toolCall.id === toolCallId ? { ...toolCall, approved: true } : { ...toolCall },
       );
@@ -4846,9 +5304,18 @@ export class ChatView extends ItemView {
         const resumedProvider = await prepareChatProviderForModel(
           this.plugin.settings,
           buildStoredChatModelRef(message.providerKey, message.model),
+          this.session?.providerSessionId,
         );
         if (!resumedProvider) throw new Error(t('noActiveProviderNotice'));
-        const provider = resumedProvider.provider;
+        const provider = withTurnUsage(
+          resumedProvider.provider,
+          (snapshot) => {
+            if (!isChatRunActive(this.activeRun, run)) return;
+            message.usageSnapshot = snapshot;
+            this.markDirtyAndAutoSave();
+          },
+          message.usageSnapshot,
+        );
         titleProvider = provider;
         const promptContext = await this.buildPromptContext(
           currentQuestion,
@@ -4857,6 +5324,7 @@ export class ChatView extends ItemView {
           captureWorkspaceMentionFiles(this.app),
           provider,
           abortController.signal,
+          Boolean(message.indexedReviewDiagnostics),
         );
         if (!isChatRunActive(this.activeRun, run)) return;
         if (promptContext.pluginDocumentationFailure) {
@@ -4875,22 +5343,146 @@ export class ChatView extends ItemView {
           );
           return;
         }
+        let resumedResearchDocumentCount: number | undefined;
+        if (message.indexedReviewDiagnostics && explicitlyMentionedServers.length > 0) {
+          await this.plugin.prepareSearchForChat();
+          if (!isChatRunActive(this.activeRun, run)) return;
+          const resumeFolderScopes = this.parseMentions(currentQuestion)
+            .filter((mention) => mention.type === 'folder')
+            .map((mention) => mention.name);
+          const resumeTags = this.parseMentions(currentQuestion)
+            .filter((mention) => mention.type === 'tag')
+            .map((mention) => mention.name);
+          const resumeRestricted = resumeFolderScopes.length > 0 || resumeTags.length > 0;
+          const scopeGuard = captureReviewGuard(
+            'resume',
+            () => isChatRunActive(this.activeRun, run),
+            () => this.plugin.getRetrievalReadiness() === 'ready',
+            () => JSON.stringify([this.plugin.settings.rag, this.plugin.settings.chat]),
+          );
+          const resumeSource = await collectIndexedSearchSource(
+            {
+              app: this.app,
+              settings: this.plugin.settings,
+              getCurrentSettings: () => this.plugin.settings,
+              lexicalIndexService: this.plugin.getLexicalIndexService?.() ?? null,
+              expandQuery: (facets, scope) =>
+                expandVaultSearchQuery({
+                  provider,
+                  question: currentQuestion,
+                  facets,
+                  ...(scope ? { scope } : {}),
+                  signal: abortController.signal,
+                }),
+            },
+            promptContext.scoringQuestion ?? currentQuestion,
+            abortController.signal,
+            currentQuestion,
+            true,
+            12_000,
+            undefined,
+            resumeRestricted
+              ? {
+                  scopes: resumeFolderScopes,
+                  filters: resumeTags.length > 0 ? { tags: resumeTags } : undefined,
+                }
+              : undefined,
+          );
+          const isResumeReviewCurrent = () => scopeGuard.isCurrent(resumeSource);
+          const researchResult = await withSourceRelease(resumeSource, async () => {
+            scopeGuard.assertCurrent(resumeSource, 'collected');
+            const indexedPaths = resumeSource ? await resumeSource.getIndexedPaths() : [];
+            const reviewPaths = resumeSource?.reviewPaths ?? indexedPaths;
+            const resumeInventory = resumeSource?.inventory;
+            return reviewIndexedVault({
+              question: currentQuestion,
+              indexedPaths: reviewPaths,
+              scopes: resumeFolderScopes,
+              corpus: resumeSource?.corpus,
+              candidates: resumeSource?.candidates,
+              discoveryCandidates: resumeSource?.discoveryCandidates,
+              discoveryPaths: indexedPaths,
+              candidatesState: resumeSource?.candidatesState,
+              inventory: resumeInventory,
+              matchInventory: resumeSource?.matchInventory,
+              expansionScope: resumeSource?.expansionScope,
+              literalQuery: resumeSource?.literalQuery,
+              openLiteralInventory: resumeSource?.openLiteralInventory,
+              filters: resumeTags.length > 0 ? { tags: resumeTags } : undefined,
+              revisionReader: resumeSource?.revisionReader,
+              sourceReader: resumeSource?.sourceReader,
+              searchPlan: resumeSource?.searchPlan,
+              queryVariants: combineEvidenceQueryVariants(
+                resumeSource?.expandedQueryVariants,
+                resumeSource?.queryVariants,
+              ),
+              provider,
+              previousUserQuestions,
+              scoringQuestion:
+                promptContext.scoringQuestion ??
+                expandVaultSearchQueryLocally(currentQuestion, previousUserQuestions),
+              deferAnswer: true,
+              documentScope: 'all',
+              exhaustiveReview: resumeRestricted ? false : resumeSource?.exhaustiveReview === true,
+              isCurrent: isResumeReviewCurrent,
+              signal: abortController.signal,
+              onDiagnostics: (diagnostics) => {
+                if (!isChatRunActive(this.activeRun, run)) return;
+                message.indexedReviewDiagnostics = diagnostics;
+                this.markDirtyAndAutoSave();
+              },
+            });
+          });
+          if (!isChatRunActive(this.activeRun, run)) return;
+          scopeGuard.assertCurrent(resumeSource, 'released');
+          message.indexedReviewNotice = researchResult.coverageNotice;
+          message.indexedMatchInventory = researchResult.dossier.matchInventory;
+          message.indexedReviewDiagnostics = researchResult.diagnostics;
+          resumedResearchDocumentCount = researchResult.providerTransfer.sentPaths
+            ? new Set([
+                ...researchResult.providerTransfer.sentPaths,
+                ...researchResult.citations.map((citation) => citation.filePath),
+              ]).size
+            : researchResult.providerTransfer.sentFiles;
+          promptContext.systemPrompt = [
+            promptContext.systemPrompt,
+            t('llmEvidenceDataBoundary'),
+            JSON.stringify({
+              indexedEvidenceDossier: toModelIndexedEvidenceDossier(researchResult.dossier),
+              verifiedSourcePassages: researchResult.citations,
+            }),
+          ]
+            .filter(Boolean)
+            .join('\n\n');
+          promptContext.citations = [...promptContext.citations, ...researchResult.citations];
+          promptContext.attachments = promptContext.attachments.filter(
+            (attachment) => attachment.id !== 'rag:auto',
+          );
+        }
         const toolDefinitions = await this.collectToolDefinitions(
           mentionedServers,
-          explicitlyMentionedServers,
+          mentionOnlyServers,
           run,
         );
         if (!isChatRunActive(this.activeRun, run)) return;
-        const resumeDataBoundarySnapshot = createDataBoundarySnapshot({
+        const resumeBaseDataBoundarySnapshot = createDataBoundarySnapshot({
           providerLabel: message.providerLabel ?? message.providerKey,
           model: message.model,
           hasUserQuestion: true,
           recentConversationMessageCount: Math.max(0, messageIndex),
-          hasSystemPrompt: true,
+          hasSystemPrompt:
+            Boolean(promptContext.systemPrompt) ||
+            toolDefinitions.length > 0 ||
+            !provider.capability.toolCalling ||
+            message.providerCapability?.toolCalling === false,
           attachments: promptContext.attachments,
           citations: promptContext.citations,
           mcpServerNames: promptContext.preparedMcpServerNames ?? [],
         });
+        const resumeDataBoundarySnapshot = withDataBoundaryProviderUsage(
+          resumeBaseDataBoundarySnapshot,
+          { researchDocumentCount: resumedResearchDocumentCount },
+        );
         const resumeToolModelKey = `${message.providerKey}\u0000${message.model}`;
         const resumeToolProtocol: ToolTranscriptProtocol =
           provider.capability.toolCalling &&
@@ -4934,10 +5526,13 @@ export class ChatView extends ItemView {
             citations: promptContext.citations,
             contextAttachments: promptContext.attachments,
             dataBoundarySnapshot: resumePlan.dataBoundarySnapshot,
+            indexedReviewDiagnostics: message.indexedReviewDiagnostics,
+            indexedReviewNotice: message.indexedReviewNotice,
+            indexedMatchInventory: message.indexedMatchInventory,
           },
           mentionedServers,
-          explicitToolServerCount: explicitlyMentionedServers.length,
-          explicitToolServerNames: explicitlyMentionedServers,
+          explicitToolServerCount: mentionOnlyServers.length,
+          explicitToolServerNames: mentionOnlyServers,
         });
         if (!isChatRunActive(this.activeRun, run)) return;
       } else {
@@ -4955,6 +5550,11 @@ export class ChatView extends ItemView {
       setHidden(this.typingIndicator, true);
       const latestMessage = this.messages.find((item) => item.id === messageId);
       if (err instanceof DOMException && err.name === 'AbortError') {
+        if (!run.controller.signal.aborted)
+          appLogger.info('Upstream operation aborted with the chat signal still active.', {
+            source: 'chat.run',
+            data: { stage: 'resume' },
+          });
         this.updateMessage(
           messageId,
           latestMessage?.content || t('chatGenerationStopped'),
@@ -4974,7 +5574,9 @@ export class ChatView extends ItemView {
               content: t('mcpMentionedServerUnavailable', { server: err.serverName }),
               retryAvailableAt: undefined,
             }
-          : createChatErrorPresentation(errorKind, getChatRetryAfterMs(err));
+          : err instanceof ReviewScopeChangedError
+            ? { content: t('vaultReviewScopeChanged'), retryAvailableAt: undefined }
+            : createChatErrorPresentation(errorKind, getChatRetryAfterMs(err));
       const errorDetail = this.formatErrorDetail(
         message.providerKey ?? 'unknown',
         message.model ?? 'unknown',
@@ -5004,6 +5606,7 @@ export class ChatView extends ItemView {
       if (finalization.saveSession) {
         await this.saveCurrentSession();
         if (titleProvider) await this.summarizeCurrentSessionTitle(titleProvider, run);
+        await this.saveCurrentSession();
       }
       if (finalization.clearLoading && isChatRunOwner(this.activeRun, run)) {
         setHidden(this.typingIndicator, true);
@@ -5023,6 +5626,8 @@ export class ChatView extends ItemView {
     workspaceFiles: WorkspaceMentionFiles = captureWorkspaceMentionFiles(this.app),
     provider?: LLMProvider,
     signal?: AbortSignal,
+    deferAutoSearchToReview = false,
+    skipAutoRag = false,
   ): Promise<ContextBuildResult> {
     const parts: string[] = [];
     const systemPrompt = getEffectiveSystemPrompt(this.plugin.settings, this.sessionSystemPrompt);
@@ -5050,17 +5655,15 @@ export class ChatView extends ItemView {
       };
     }
 
-    const skipAutoRag = this.skipAutoRagOnce;
-    this.skipAutoRagOnce = false;
-    const ragEngine: RagQueryLike | null = await resolveChatRagEngine(
-      skipAutoRag ||
-        pluginDocumentation !== null ||
-        this.parseMentions(lastUserText).some((mention) => mention.type === 'tag'),
-      () => this.plugin.prepareRagForChat(),
-      () => this.plugin.ragEngine,
-    );
-    const { getRagCandidateFiles, isExplicitRagReadAllowed } = await import('../utils/vault');
-    const candidateFiles = await getRagCandidateFiles(
+    if (
+      !skipAutoRag &&
+      pluginDocumentation === null &&
+      !this.parseMentions(lastUserText).some((mention) => mention.type === 'tag')
+    ) {
+      await this.plugin.prepareSearchForChat();
+    }
+    const { getSearchCandidateFiles, isExplicitSearchReadAllowed } = await import('../utils/vault');
+    const candidateFiles = await getSearchCandidateFiles(
       this.app.vault,
       this.plugin.settings.rag,
       this.plugin.settings.chat,
@@ -5070,20 +5673,20 @@ export class ChatView extends ItemView {
       workspaceFiles,
       candidatePaths: new Set(candidateFiles.map((file) => file.path)),
       isExplicitReadAllowed: (file) =>
-        isExplicitRagReadAllowed(
+        isExplicitSearchReadAllowed(
           this.app.vault,
           file,
           this.plugin.settings.rag,
           this.plugin.settings.chat,
         ),
-      ragEngine,
       mcpRegistry: this.plugin.mcpRegistry,
-      ragMinScore: this.plugin.settings.rag.minScore,
       maxContextChars: provider?.contextBudget?.evidenceChars,
       deferImplicitFolderEvidenceToTools,
       explicitContextOnly: pluginDocumentation !== null,
-      queryExpander: (question) =>
-        expandVaultSearchPlan(question, provider, previousUserQuestions, signal),
+      enableVaultSearch: !skipAutoRag && pluginDocumentation === null,
+      deferAutoSearchToReview,
+      signal,
+      queryExpander: (question) => expandVaultSearchPlan(question, previousUserQuestions),
     });
     if (context.systemPrompt) parts.push(context.systemPrompt);
 
@@ -5099,357 +5702,6 @@ export class ChatView extends ItemView {
   private parseMentions(text: string): ParsedMention[] {
     return parseContextMentions(text, createAppMentionResolver(this.app, this.plugin.mcpRegistry));
   }
-  private async openMcpToolPicker(): Promise<void> {
-    const registry = this.plugin.mcpRegistry;
-    if (!registry || registry.getConnectedCount() === 0) {
-      new Notice(t('noToolsAvailable'));
-      return;
-    }
-
-    const overlay = this.container!.createDiv({
-      cls: 'superpower-inside-mcp-tool-picker-overlay',
-    });
-    const panel = overlay.createDiv({ cls: 'superpower-inside-mcp-tool-picker' });
-
-    const title = panel.createDiv({
-      cls: 'superpower-inside-mcp-tool-picker-title',
-      text: t('selectTool'),
-    });
-    const closeBtn = title.createEl('button', {
-      cls: 'superpower-inside-mcp-tool-picker-close',
-      text: '×',
-      attr: { type: 'button', 'aria-label': t('closeLabel') },
-    });
-    const close = () => overlay.remove();
-    closeBtn.addEventListener('click', close);
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) close();
-    });
-
-    const list = panel.createDiv({ cls: 'superpower-inside-mcp-tool-list' });
-
-    for (const server of registry.getEnabledServers()) {
-      const client = registry.getClient(server.name);
-      if (!client) continue;
-      try {
-        const tools = await client.listTools();
-        if (tools.length === 0) continue;
-        list.createDiv({
-          cls: 'superpower-inside-mcp-tool-server',
-          text: server.name,
-        });
-        for (const tool of tools) {
-          const item = list.createEl('button', {
-            cls: 'superpower-inside-mcp-tool-item',
-            attr: { type: 'button' },
-          });
-          item.createDiv({ cls: 'superpower-inside-mcp-tool-name', text: tool.name });
-          if (tool.description) {
-            item.createDiv({
-              cls: 'superpower-inside-mcp-tool-desc',
-              text: tool.description,
-            });
-          }
-          item.addEventListener('click', () => {
-            close();
-            void this.openMcpToolForm(server.name, tool.name, tool.inputSchema ?? {});
-          });
-        }
-      } catch {
-        // 서버 스킵
-      }
-    }
-
-    if (list.children.length === 0) {
-      list.createDiv({
-        cls: 'superpower-inside-mcp-empty-state-desc',
-        text: t('noToolsAvailable'),
-      });
-    }
-  }
-
-  private openMcpToolForm(
-    serverName: string,
-    toolName: string,
-    inputSchema: Record<string, unknown>,
-  ): void {
-    const overlay = this.container!.createDiv({
-      cls: 'superpower-inside-mcp-tool-picker-overlay',
-    });
-    const panel = overlay.createDiv({ cls: 'superpower-inside-mcp-tool-picker' });
-
-    const title = panel.createDiv({
-      cls: 'superpower-inside-mcp-tool-picker-title',
-      text: toolName,
-    });
-    const closeBtn = title.createEl('button', {
-      cls: 'superpower-inside-mcp-tool-picker-close',
-      text: '×',
-      attr: { type: 'button', 'aria-label': t('closeLabel') },
-    });
-    const close = () => overlay.remove();
-    closeBtn.addEventListener('click', close);
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) close();
-    });
-
-    const form = panel.createDiv({ cls: 'superpower-inside-mcp-tool-form' });
-    const inputs: {
-      key: string;
-      el: HTMLInputElement | HTMLTextAreaElement;
-      def: {
-        type?: string;
-        description?: string;
-        pattern?: string;
-        minimum?: number;
-        maximum?: number;
-      };
-      required: boolean;
-    }[] = [];
-
-    const schema = inputSchema as {
-      properties?: Record<
-        string,
-        {
-          type?: string;
-          description?: string;
-          pattern?: string;
-          minimum?: number;
-          maximum?: number;
-        }
-      >;
-      required?: string[];
-    };
-    const properties = schema.properties ?? {};
-    const requiredSet = new Set(schema.required ?? []);
-
-    for (const [propName, propDef] of Object.entries(properties)) {
-      const row = form.createDiv({ cls: 'superpower-inside-mcp-tool-form-row' });
-      row.createEl('label', {
-        cls: 'superpower-inside-mcp-tool-form-label',
-        text: propName,
-      });
-      if (propDef.description) {
-        row.createDiv({
-          cls: 'superpower-inside-mcp-tool-form-desc',
-          text: propDef.description,
-        });
-      }
-
-      let inputEl: HTMLInputElement | HTMLTextAreaElement;
-      const type = propDef.type ?? 'string';
-      if (type === 'boolean') {
-        inputEl = row.createEl('input', {
-          type: 'checkbox',
-          cls: 'superpower-inside-mcp-tool-form-input',
-        });
-      } else if (type === 'number' || type === 'integer') {
-        inputEl = row.createEl('input', {
-          type: 'number',
-          cls: 'superpower-inside-mcp-tool-form-input',
-        });
-      } else if (type === 'string') {
-        inputEl = row.createEl('input', {
-          type: 'text',
-          cls: 'superpower-inside-mcp-tool-form-input',
-        });
-      } else {
-        inputEl = row.createEl('textarea', {
-          cls: 'superpower-inside-mcp-tool-form-input',
-          attr: { rows: '3' },
-        });
-      }
-      if (requiredSet.has(propName)) {
-        inputEl.required = true;
-      }
-      inputs.push({
-        key: propName,
-        el: inputEl,
-        def: propDef,
-        required: requiredSet.has(propName),
-      });
-    }
-
-    const actions = panel.createDiv({
-      cls: 'superpower-inside-mcp-tool-form-actions',
-    });
-    const execBtn = actions.createEl('button', {
-      cls: 'superpower-inside-chat-send-btn',
-      text: t('executeTool'),
-    });
-    execBtn.addEventListener('click', () => {
-      const values: Record<string, unknown> = {};
-      const validationErrors: string[] = [];
-
-      for (const { key, el, def, required } of inputs) {
-        if (el.type === 'checkbox') {
-          values[key] = (el as HTMLInputElement).checked;
-        } else if (el.type === 'number') {
-          const numVal = parseFloat(el.value);
-          if (Number.isNaN(numVal)) {
-            if (required) {
-              validationErrors.push(
-                t('mcpToolInvalidField', { field: key, detail: t('validationNeedsNumber') }),
-              );
-              continue;
-            }
-            continue;
-          }
-          if (def.minimum !== undefined && numVal < def.minimum) {
-            validationErrors.push(
-              t('mcpToolInvalidField', {
-                field: key,
-                detail: t('validationMinValue', { minimum: def.minimum }),
-              }),
-            );
-            continue;
-          }
-          if (def.maximum !== undefined && numVal > def.maximum) {
-            validationErrors.push(
-              t('mcpToolInvalidField', {
-                field: key,
-                detail: t('validationMaxValue', { maximum: def.maximum }),
-              }),
-            );
-            continue;
-          }
-          values[key] = numVal;
-        } else {
-          const trimmed = el.value.trim();
-          if (required && trimmed === '') {
-            validationErrors.push(
-              t('mcpToolInvalidField', { field: key, detail: t('validationRequiredValue') }),
-            );
-            continue;
-          }
-          if (trimmed === '' && !required) {
-            continue;
-          }
-          if (def.pattern && trimmed !== '') {
-            try {
-              const regex = new RegExp(def.pattern);
-              if (!regex.test(trimmed)) {
-                validationErrors.push(
-                  t('mcpToolInvalidField', {
-                    field: key,
-                    detail: t('validationPatternDetail', { pattern: def.pattern }),
-                  }),
-                );
-                continue;
-              }
-            } catch {
-              // 잘못된 regex 패턴은 무시
-            }
-          }
-          try {
-            if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
-              values[key] = JSON.parse(trimmed);
-            } else {
-              values[key] = trimmed;
-            }
-          } catch {
-            values[key] = trimmed;
-          }
-        }
-      }
-
-      if (validationErrors.length > 0) {
-        new Notice(t('mcpToolValidationError') + '\n' + validationErrors.join('\n'), 8000);
-        return;
-      }
-
-      close();
-      void this.executeMcpTool(serverName, toolName, values);
-    });
-  }
-
-  private async executeMcpTool(
-    serverName: string,
-    toolName: string,
-    args: Record<string, unknown>,
-    messageId?: string,
-  ): Promise<void> {
-    const registry = this.plugin.mcpRegistry;
-    if (!registry) {
-      new Notice(t('mcpRegistryUnavailableNotice'), 5000);
-      return;
-    }
-    const client = registry.getClient(serverName);
-    if (!client) {
-      new Notice(t('mcpClientUnavailableNotice', { server: serverName }), 5000);
-      return;
-    }
-
-    let runId: string | null = null;
-    if (messageId) {
-      this.updateToolCallInMessage(messageId, toolName, {
-        arguments: JSON.stringify(args),
-        status: 'running',
-      });
-    } else {
-      runId = this.addMessage('tool', `${t('mcpToolRunning')} ${toolName}...`);
-    }
-
-    try {
-      const result = await client.callTool(toolName, args);
-      const normalized = normalizeToolResult(result);
-      const formatted = normalized.displayText;
-      if (messageId) {
-        this.updateToolCallInMessage(messageId, toolName, {
-          result: formatted,
-          resultSummary: formatted,
-          normalizedResult: normalized.modelText,
-          status: 'success',
-        });
-      } else if (runId) {
-        this.updateMessage(runId, `**${t('mcpToolSuccess')} — ${toolName}**\n\n${formatted}`, true);
-      }
-    } catch (err) {
-      const rawMsg = err instanceof Error ? err.message : String(err);
-      const friendlyMsg = classifyMcpToolError(rawMsg, 'view');
-      if (messageId) {
-        this.updateToolCallInMessage(messageId, toolName, {
-          result: friendlyMsg,
-          status: 'error',
-        });
-      } else if (runId) {
-        this.updateMessage(runId, `**${t('mcpToolError')} — ${toolName}**\n\n${friendlyMsg}`, true);
-      }
-    }
-  }
-
-  private updateToolCallInMessage(
-    messageId: string,
-    toolName: string,
-    patch: Partial<ToolCallRecord>,
-  ): void {
-    const message = this.messages.find((m) => m.id === messageId);
-    if (!message) return;
-    const toolCalls = message.toolCalls ?? [];
-    const existing = toolCalls.find((toolCall) => toolCall.name === toolName);
-    if (existing) {
-      Object.assign(existing, patch);
-    } else {
-      toolCalls.push({
-        id: patch.id ?? '',
-        name: patch.name ?? toolName,
-        arguments: patch.arguments ?? '',
-        result: patch.result,
-        resultSummary: patch.resultSummary,
-        normalizedResult: patch.normalizedResult,
-        status: patch.status ?? 'running',
-      });
-    }
-    message.toolCalls = toolCalls;
-    this.updateMessage(
-      messageId,
-      message.content,
-      true,
-      message.reasoning,
-      toolCalls.map((toolCall) => ({ ...toolCall })),
-    );
-  }
-
   /** LLM API 에러 발생 시 진단 정보를 포함한 상세 메시지 생성 */
   private formatErrorDetail(
     providerKey: string,
@@ -5500,7 +5752,7 @@ export class ChatView extends ItemView {
     //   Success: "**툴 실행 성공 — toolName**\n\n{formatted}" / "**Tool executed successfully — toolName**\n\n{formatted}"
     //   Error:    "**툴 실행 실패 — toolName**\n\n{friendlyMsg}" / "**Tool execution failed — toolName**\n\n{friendlyMsg}"
 
-    let toolName = '';
+    let toolName: string;
     let resultText = '';
 
     const runningMatch = content.match(/(?:툴 실행 중|Running tool)\s*\.{0,3}\s*(.+)/);
@@ -5536,63 +5788,44 @@ export class ChatView extends ItemView {
       cls: 'superpower-inside-tool-call-name',
       text: toolName || t('messageTool'),
     });
-    const statusBadge = callRow.createSpan({
-      cls: `superpower-inside-tool-call-status ${status}`,
-    });
-    const statusIcon = statusBadge.createSpan({
-      cls: 'superpower-inside-tool-call-status-icon',
-      attr: { 'aria-hidden': 'true' },
-    });
-    setIcon(
-      statusIcon,
-      status === 'running' ? 'loader-circle' : status === 'success' ? 'check' : 'circle-alert',
-    );
-    statusBadge.createSpan({
+    const statusBadge = createToneStatus(callRow, {
+      tone: status === 'error' ? 'danger' : status === 'success' ? 'success' : 'neutral',
       text:
         status === 'running'
           ? t('chatStatusRunning')
           : status === 'success'
             ? t('chatStatusDone')
             : t('chatStatusError'),
+      className: `superpower-inside-tool-call-status ${status}`,
     });
-
-    const resultArea = bubble.createDiv({ cls: 'superpower-inside-tool-result' });
-    if (resultText && status !== 'running') {
-      void this.renderMarkdownBubble(resultArea, resultText);
-    }
+    statusBadge.root.setAttribute('role', 'status');
+    statusBadge.root.setAttribute('aria-live', 'polite');
 
     if (resultText && status !== 'running') {
-      const resultId = `superpower-inside-tool-result-${this.localToolCallSequence++}`;
-      resultArea.id = resultId;
-      const toggle = bubble.createEl('button', {
-        cls: 'superpower-inside-tool-result-toggle collapsed',
-        attr: {
-          type: 'button',
-          'aria-expanded': 'false',
-          'aria-controls': resultId,
-        },
+      const disclosure = createDisclosure(bubble, {
+        id: `superpower-inside-tool-result-${this.localToolCallSequence++}`,
+        title: t('toolResult'),
+        defaultOpen: false,
+        rootClassName: 'superpower-inside-tool-result-disclosure',
+        buttonClassName: 'superpower-inside-tool-result-toggle',
       });
-      const toggleIcon = toggle.createSpan({
-        cls: 'superpower-inside-tool-result-toggle-chevron',
-        attr: { 'aria-hidden': 'true' },
-      });
-      setIcon(toggleIcon, 'chevron-right');
-      toggle.createSpan({ text: t('toolResult') });
-      toggle.addEventListener('click', () => {
-        const isCollapsed = resultArea.classList.contains('collapsed');
-        if (isCollapsed) {
-          resultArea.classList.remove('collapsed');
-          toggle.classList.remove('collapsed');
-          toggle.setAttribute('aria-expanded', 'true');
-          setIcon(toggleIcon, 'chevron-down');
-        } else {
-          resultArea.classList.add('collapsed');
-          toggle.classList.add('collapsed');
-          toggle.setAttribute('aria-expanded', 'false');
-          setIcon(toggleIcon, 'chevron-right');
-        }
-      });
-      resultArea.classList.add('collapsed');
+      disclosure.panel.addClass('superpower-inside-tool-result');
+      void this.renderMarkdownBubble(disclosure.panel, resultText);
     }
   }
+}
+
+/**
+ * 확신도가 높지 않을 때 답변 뒤에 다른 해석 후보를 덧붙입니다.
+ *
+ * Google이 결과가 갈릴 때 "Showing results for …"를 붙이듯, 답변을 막고 되묻지 않고
+ * 이미 준 답변을 유지한 채 한 줄만 덧붙입니다.
+ */
+function appendOtherInterpretations(
+  content: string,
+  evidence: readonly { path: string; score: number }[],
+): string {
+  const { confidence, alternatives } = summarizeIndexedConfidence(evidence);
+  if (confidence === 'high' || alternatives.length === 0) return content;
+  return `${content}\n\n${t('searchStatusOtherInterpretations', { paths: alternatives.join(', ') })}`;
 }

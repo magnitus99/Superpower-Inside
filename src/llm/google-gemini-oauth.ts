@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { requestUrl, type App, type SecretStorage } from 'obsidian';
 import { t } from '../i18n';
-import { planGeminiRust } from '../rag/rust-core';
+import { planGeminiRust } from '../core/rust-core';
 import { readSecretStorage, secretIdSegment } from '../secrets/provider-secrets';
 import type { AppLogger } from '../utils/logger';
 
@@ -71,6 +71,11 @@ export class GoogleGeminiOAuth {
 
   isConnected(profileId: string): boolean {
     return !this.disposed && this.load(profileId) !== null;
+  }
+
+  /** 연결 해제·재로그인 전의 늦은 조회 결과를 구분하는 메모리 세대입니다. */
+  getRevision(profileId: string): number {
+    return this.revisions.get(profileId) ?? 0;
   }
 
   disconnect(profileId: string): void {

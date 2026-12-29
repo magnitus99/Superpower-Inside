@@ -84,7 +84,7 @@ describe('chat run ownership', () => {
     const executeStart = viewSource.indexOf('private async executeAssistantToolCalls(');
     const executeEnd = viewSource.indexOf('private async approveToolCall(', executeStart);
     const executeSource = viewSource.slice(executeStart, executeEnd);
-    const handleStart = viewSource.indexOf('private async handleSend(): Promise<void>');
+    const handleStart = viewSource.indexOf('private async handleSend(');
     const handleEnd = viewSource.indexOf('private setLoading(', handleStart);
     const handleSource = viewSource.slice(handleStart, handleEnd);
     const streamStart = viewSource.indexOf('private async streamFinalAnswerAfterTools(');
@@ -115,7 +115,7 @@ describe('chat run ownership', () => {
 
   it('도구 호환 폴백과 비활성 설정도 active run 및 명시적 예산을 지킨다', () => {
     const viewSource = readFileSync(resolve(__dirname, 'view.ts'), 'utf8');
-    const handleStart = viewSource.indexOf('private async handleSend(): Promise<void>');
+    const handleStart = viewSource.indexOf('private async handleSend(');
     const handleEnd = viewSource.indexOf('private setLoading(', handleStart);
     const handleSource = viewSource.slice(handleStart, handleEnd);
     const loopStart = viewSource.indexOf('private async runToolResponseLoop(');
@@ -139,11 +139,11 @@ describe('chat run ownership', () => {
 
   it('제출 user 다음 assistant placeholder는 첫 비동기 저장·도구 정의 gap보다 먼저 생긴다', () => {
     const viewSource = readFileSync(resolve(__dirname, 'view.ts'), 'utf8');
-    const handleStart = viewSource.indexOf('private async handleSend(): Promise<void>');
+    const handleStart = viewSource.indexOf('private async handleSend(');
     const handleEnd = viewSource.indexOf('private setLoading(', handleStart);
     const handleSource = viewSource.slice(handleStart, handleEnd);
     const userMessageIndex = handleSource.indexOf("this.addMessage('user'");
-    const assistantMessageIndex = handleSource.indexOf("this.addMessage(\n      'assistant'");
+    const assistantMessageIndex = handleSource.indexOf("this.addMessage('assistant'");
     const saveIndex = handleSource.indexOf('await this.saveCurrentSession()', userMessageIndex);
     const collectToolsIndex = handleSource.indexOf(
       'await this.collectToolDefinitions(',
@@ -158,7 +158,7 @@ describe('chat run ownership', () => {
 
   it('프로바이더 생성 실패는 제출 run과 로딩 상태를 즉시 해제한다', () => {
     const viewSource = readFileSync(resolve(__dirname, 'view.ts'), 'utf8');
-    const handleStart = viewSource.indexOf('private async handleSend(): Promise<void>');
+    const handleStart = viewSource.indexOf('private async handleSend(');
     const handleEnd = viewSource.indexOf('private setLoading(', handleStart);
     const handleSource = viewSource.slice(handleStart, handleEnd);
     const failureNoticeIndex = handleSource.indexOf('chatProviderInitializationFailed');
@@ -172,17 +172,17 @@ describe('chat run ownership', () => {
 
   it('세션 전환 진입점은 기존 run을 먼저 취소·무효화한다', () => {
     const viewSource = readFileSync(resolve(__dirname, 'view.ts'), 'utf8');
-    for (const signature of [
-      'async onClose(): Promise<void>',
-      'clearMessages(): void',
-      'async startNewSession(): Promise<void>',
-      'async loadSession(filePath: string): Promise<void>',
-      'private async openSessionHistoryModal(): Promise<void>',
+    for (const [signature, cause] of [
+      ['async onClose(): Promise<void>', 'view-close'],
+      ['clearMessages(): void', 'clear'],
+      ['async startNewSession(): Promise<void>', 'new-session'],
+      ['async loadSession(filePath: string): Promise<void>', 'load-session'],
+      ['private async openSessionHistoryModal(): Promise<void>', 'history'],
     ]) {
       const start = viewSource.indexOf(signature);
       const bodyEnd = viewSource.indexOf('\n  }', start);
       const source = viewSource.slice(start, bodyEnd);
-      expect(source).toContain('this.invalidateActiveChatRun(false);');
+      expect(source).toContain(`this.invalidateActiveChatRun(false, '${cause}');`);
     }
   });
 });

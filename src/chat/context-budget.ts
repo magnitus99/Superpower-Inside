@@ -1,4 +1,4 @@
-import { planContextBudgetAppendRust } from '../rag/rust-core';
+import { planContextBudgetAppendRust } from '../core/rust-core';
 import type { SourceCitation } from './types';
 
 export interface ContextBlock {

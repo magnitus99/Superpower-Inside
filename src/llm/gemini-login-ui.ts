@@ -1,6 +1,7 @@
 import { Setting, type ButtonComponent } from 'obsidian';
 import { t } from '../i18n';
 import { googleGeminiOAuth } from './google-gemini-oauth';
+import { formatUserFacingDetail } from '../utils/user-facing-error';
 
 /** Gemini 설정에서 Google 계정 로그인과 연결 상태를 표시한다. */
 export function buildGeminiLoginSettings(
@@ -14,11 +15,13 @@ export function buildGeminiLoginSettings(
     cls: 'setting-item-description',
     attr: { role: 'status', 'aria-live': 'polite' },
   });
+  status.classList.add('superpower-inside-provider-login-status');
   const link = containerEl.createEl('a', {
     cls: 'superpower-inside-gemini-auth-link is-hidden',
     text: t('geminiOAuthOpenBrowser'),
     attr: { target: '_blank', rel: 'noopener noreferrer' },
   });
+  link.classList.add('superpower-inside-provider-login-link');
   let cancelLogin: (() => void) | undefined;
   let actionButton: ButtonComponent;
   let cancelButton: ButtonComponent;
@@ -54,7 +57,13 @@ export function buildGeminiLoginSettings(
       status.setText(t('geminiOAuthConnected'));
       await onChanged();
     } catch (error) {
-      status.setText(error instanceof Error ? error.message : t('geminiOAuthFailed'));
+      const detail =
+        error instanceof Error
+          ? error.message
+          : typeof error === 'string'
+            ? error
+            : t('geminiOAuthFailed');
+      status.setText(formatUserFacingDetail(detail));
     } finally {
       cancelLogin = undefined;
       update();

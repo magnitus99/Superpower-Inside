@@ -1,4 +1,4 @@
-import { getMcpConnectionStateRust } from '../rag/rust-core';
+import { getMcpConnectionStateRust } from '../core/rust-core';
 
 export const MCP_STATUS_CHANGE_EVENT = 'superpower-inside:mcp-status-change';
 

@@ -3,7 +3,6 @@
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile, mkdtemp, mkdir, rm, access } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -12,15 +11,18 @@ import {
   syntheticVault,
   evaluateToolLoop,
   evaluateRetrieval,
+  evaluateEvidenceCollection,
   isEvaluationHostAlive,
 } from './chat-tool-evaluation.mjs';
 import { createPublicToolCases } from './chat-tool-scenarios.mjs';
+import { createEvidenceCollectionCases } from './evidence-collection-scenarios.mjs';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = JSON.parse(
   await readFile(path.join(repository, 'tests/fixtures/chat-quality.json'), 'utf8'),
 );
 fixture.cases.push(...createPublicToolCases());
+fixture.cases.push(...createEvidenceCollectionCases());
 
 // 볼트 I/O만 합성 데이터로 치환하며 컨텍스트·도구·provider 구현은 그대로 번들합니다.
 const obsidianAdapter = `
@@ -69,16 +71,16 @@ async function compileRuntime(root, directory) {
   const source = `
     export { TFile, TFolder } from 'obsidian';
     export { buildChatContext } from './src/chat/context';
-    export { VaultResearchAgent } from './src/agent/research-agent';
     export { ObsidianNativeVaultToolPort } from './src/agent/obsidian-native-vault-port';
     export { NativeVaultToolRuntime, createNativeVaultToolDefinitions } from './src/agent/native-vault-tool';
     export { planAgenticToolTurn } from './src/chat/tool-orchestration';
+    export { collectVaultEvidence, finalizeEvidenceAnswer } from './src/chat/evidence-collection';
     export { createProviderForStrategy } from './src/llm/providers';
     export { getEffectiveSystemPrompt } from './src/chat/prompt-library';
     export { setLanguage } from './src/i18n';
     export { appLogger } from './src/utils/logger';
     export { initializeChatGPTOAuth } from './src/llm/chatgpt-oauth';
-    export { getRagCandidateFiles } from './src/utils/vault';
+    export { getSearchCandidateFiles } from './src/utils/vault';
     export { createToolEvidencePrompt, createCompatibilityToolPrompt, parseCompatibilityToolTurn } from './src/chat/tool-protocol';
     export { prepareAssistantToolCalls, executeAssistantToolCalls, appendAssistantToolRound,
       markRepeatedToolCalls, collectToolCitations, enforceNativeToolAnswerContract } from './src/chat/tool-execution';
@@ -135,6 +137,10 @@ async function evaluate(runtime, settings) {
   for (const test of fixture.cases) {
     const start = performance.now();
     const { files, app } = syntheticVault(runtime, test);
+    if (test.workflow === 'evidence-collection') {
+      results.push(await evaluateEvidenceCollection(runtime, test, { files, app }));
+      continue;
+    }
     if (test.workflow === 'tool-loop') {
       const vault = { files, app };
       const retrieval = await evaluateRetrieval(runtime, test, vault);
@@ -155,46 +161,7 @@ async function evaluate(runtime, settings) {
       modelRequests = 0,
       toolCalls = 0,
       contractPassed;
-    if (test.workflow === 'research') {
-      const requests = [];
-      const model = {
-        chat: async (...arguments_) => {
-          requests.push(arguments_[0]);
-          modelRequests += 1;
-          if (provider) providerCalls += 1;
-          return provider
-            ? provider.chat(...arguments_)
-            : 'Alpha 담당자 Mina, Beta 보안 검토 미완료 [vault:Alpha.md:1-1] [vault:Beta.md:1-1]';
-        },
-      };
-      const port = new runtime.ObsidianNativeVaultToolPort(
-        app,
-        {
-          listCandidateFiles: async () => files,
-          isCandidateFile: async (file) => files.includes(file),
-          isExplicitReadAllowed: async (file) => files.includes(file),
-          isPathVisible: () => true,
-        },
-        () => null,
-      );
-      const native = new runtime.NativeVaultToolRuntime(port);
-      const result = await new runtime.VaultResearchAgent(model, {
-        execute: (...args) => {
-          toolCalls += 1;
-          return native.execute(...args);
-        },
-      }).run({ question: test.question, systemPrompt: test.systemPrompt });
-      const finalRequest =
-        requests
-          .at(-1)
-          ?.map((message) => message.content)
-          .join('\n') ?? '';
-      contractPassed =
-        finalRequest.includes(test.systemPrompt) &&
-        !requests[0]?.some((message) => message.content.includes(test.systemPrompt));
-      citations = result.citations;
-      answer = provider ? result.content : null;
-    } else if (test.workflow === 'policy') {
+    if (test.workflow === 'policy') {
       const result = runtime.planAgenticToolTurn({
         question: test.question,
         contextAttachments: [],
@@ -283,7 +250,9 @@ async function evaluate(runtime, settings) {
 
 const args = process.argv.slice(2);
 const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-const directory = await mkdtemp(path.join(tmpdir(), 'chat-quality-'));
+const cache = path.join(repository, '.local/cache/chat-quality');
+await mkdir(cache, { recursive: true });
+const directory = await mkdtemp(path.join(cache, 'run-'));
 try {
   const settingsPath = option('--settings');
   const settings = settingsPath

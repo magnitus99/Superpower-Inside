@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import ts from 'typescript';
 
+import { ARTIFACT_PATHS } from './artifact-paths.mjs';
 import { MAIN_JS_SIZE_LIMIT_BYTES } from './bundle-size-policy.mjs';
 import { isReleaseVersion } from './release-version.mjs';
 
@@ -26,6 +28,7 @@ validateReadmeEnglishIntro();
 validateCss();
 validateGeneratedWasmDeclarations();
 validateBuiltAssets();
+validateStaticSourceGuards();
 
 if (errors.length > 0) {
   console.error('Obsidian review gate failed:');
@@ -126,19 +129,21 @@ function validateBuiltAssets() {
     'manifest.json',
     'main.js',
     'styles.css',
-    'tern_engine_bg.wasm',
-    'embeddinggemma-worker.js',
     'pdf-worker.js',
     'pdf-ocr-worker.js',
-    'embeddinggemma-runtime.wasm',
-    'embeddinggemma-runtime.mjs',
     'THIRD_PARTY_NOTICES.md',
   ]) {
-    if (!existsSync(path.join(root, asset))) {
-      errors.push(`release asset is missing: ${asset}`);
+    if (!existsSync(path.join(root, ARTIFACT_PATHS.plugin, asset))) {
+      errors.push(`release asset is missing: ${ARTIFACT_PATHS.plugin}/${asset}`);
     }
   }
-  const mainJsPath = path.join(root, 'main.js');
+  for (const asset of ['manifest.json', 'styles.css', 'THIRD_PARTY_NOTICES.md']) {
+    const staged = path.join(root, ARTIFACT_PATHS.plugin, asset);
+    if (existsSync(staged) && !readFileSync(staged).equals(readFileSync(path.join(root, asset)))) {
+      errors.push(`staged release asset differs from source: ${ARTIFACT_PATHS.plugin}/${asset}`);
+    }
+  }
+  const mainJsPath = path.join(root, ARTIFACT_PATHS.plugin, 'main.js');
   if (existsSync(mainJsPath)) {
     const mainJsBytes = statSync(mainJsPath).size;
     if (mainJsBytes > MAIN_JS_SIZE_LIMIT_BYTES) {
@@ -147,33 +152,143 @@ function validateBuiltAssets() {
       );
     }
   }
-  const ternlightPath = path.join(root, 'tern_engine_bg.wasm');
-  const gemmaManifest = readText('generated/embeddinggemma-assets.ts').match(/= ([\s\S]+) as const;/u)?.[1];
-  if (!gemmaManifest) errors.push('EmbeddingGemma asset manifest is missing');
-  else for (const asset of JSON.parse(gemmaManifest).filter((asset) => !asset.url)) {
-    const file = path.join(root, asset.file);
-    if (!existsSync(file)) continue;
-    const bytes = readFileSync(file);
-    if (bytes.length !== asset.size || createHash('sha256').update(bytes).digest('hex') !== asset.sha256) errors.push(`EmbeddingGemma release asset mismatch: ${asset.file}`);
-  }
-  if (existsSync(ternlightPath)) {
-    const bytes = readFileSync(ternlightPath);
-    const checksum = createHash('sha256').update(bytes).digest('hex');
-    const expectedChecksum = '27819b70b83fb24a493792db7bdf6b9cae4a1531df408809d1e57d580a3e9087';
-    if (checksum !== expectedChecksum) {
-      errors.push(`tern_engine_bg.wasm checksum mismatch: ${checksum}`);
-    }
-  }
+
 }
 
 function validateGeneratedWasmDeclarations() {
-  const declarationPath = 'generated/rag-wasm/rag_wasm.d.ts';
+  const declarationPath = `${ARTIFACT_PATHS.generated}/core-wasm/core_wasm.d.ts`;
   if (!existsSync(path.join(root, declarationPath))) return;
   const declaration = readText(declarationPath);
   const eslintDisableLine = findLine(declaration, 'eslint-disable');
   if (eslintDisableLine !== -1) {
     errors.push(`${declarationPath} must not include eslint-disable at line ${eslintDisableLine}`);
   }
+}
+
+function validateStaticSourceGuards() {
+  const files = ['main.ts', ...collectSourceFiles('src')];
+  const rows = files.flatMap((file) => {
+    const source = readFileSync(path.join(root, file), 'utf8');
+    return source
+      .split('\n')
+      .map((line, index) => ({
+        file: file.replaceAll('\\', '/'),
+        line,
+        lineNumber: index + 1,
+      }));
+  });
+  const check = (label, pattern) => {
+    for (const row of rows) {
+      if (pattern.test(row.line)) {
+        errors.push(`${row.file}:${row.lineNumber}: ${label}: ${row.line.trim()}`);
+      }
+    }
+  };
+  check('direct style assignment', /\b[A-Za-z0-9_$)\]]+\.style\./);
+  check('raw HTML assignment', /\b(innerHTML|outerHTML)\s*=/);
+  check('direct heading createEl', /createEl\(\s*['"]h[1-6]['"]/);
+  check('hard-coded config folder', /['"]\.obsidian['"]/);
+  check('TFile type assertion', /\bas\s+TFile\b/);
+  check('permanent vault deletion', /\bvault\.delete\(/);
+  check('clickable MCP tool div', /createDiv\(\{\s*cls:\s*['"]superpower-inside-mcp-tool-item/);
+  for (const row of rows) {
+    if (/\bstyle\s*:/.test(row.line) && !row.line.trim().startsWith('//')) {
+      errors.push(`${row.file}:${row.lineNumber}: inline style property: ${row.line.trim()}`);
+    }
+    if (
+      /(?:^|[^\w.])(setTimeout|setInterval|clearTimeout|clearInterval)\s*\(/.test(row.line) ||
+      /typeof\s+(setTimeout|setInterval|clearTimeout|clearInterval)\b/.test(row.line)
+    ) {
+      errors.push(`${row.file}:${row.lineNumber}: global timer API: ${row.line.trim()}`);
+    }
+  }
+  const forbidden = [
+    [/\bdocument\.(createElement|createTextNode|createTreeWalker)\b/, 'global document DOM creation'],
+    [/\binstanceof\s+HTML(?:Button|Details)?Element\b/, 'cross-window unsafe HTMLElement instanceof'],
+    [/\b(?:window\.)?confirm\s*\(/, 'blocking browser confirm'],
+    [/\b(?:window\.)?prompt\s*\(/, 'blocking browser prompt'],
+    [/\bfetch\s*\(/, 'browser fetch network request'],
+    [/MarkdownRenderer\.renderMarkdown\s*\(/, 'deprecated MarkdownRenderer.renderMarkdown'],
+    [/\bthis\.display\s*\(/, 'deprecated PluginSettingTab.display refresh call'],
+  ];
+  for (const row of rows) {
+    for (const [pattern, label] of forbidden) {
+      if (row.file === 'src/core/pdf-render.ts' && /^\s*fetch\([^)]*\)\s*:/.test(row.line)) continue;
+      if (pattern.test(row.line)) {
+        errors.push(`${row.file}:${row.lineNumber}: ${label}: ${row.line.trim()}`);
+      }
+    }
+  }
+  let tracked = [];
+  try {
+    tracked = execFileSync(
+      'git',
+      ['ls-files', '--cached', '--others', '--exclude-standard', 'src/', 'main.ts'],
+      { cwd: root, encoding: 'utf8' },
+    )
+      .trim()
+      .split(/\r?\n/)
+      .filter(Boolean);
+  } catch {
+    return;
+  }
+  for (const file of tracked) {
+    const absolute = path.join(root, file);
+    if (
+      !existsSync(absolute) ||
+      !file.endsWith('.ts') ||
+      file.endsWith('.test.ts') ||
+      file.endsWith('.d.ts') ||
+      file === 'src/storage/generated-artifacts.ts'
+    )
+      continue;
+    const source = ts.createSourceFile(file, readFileSync(absolute, 'utf8'), ts.ScriptTarget.Latest, true);
+    const aliases = new Set();
+    for (const statement of source.statements) {
+      if (
+        !ts.isImportDeclaration(statement) ||
+        !ts.isStringLiteral(statement.moduleSpecifier) ||
+        statement.moduleSpecifier.text !== 'dexie'
+      )
+        continue;
+      const clause = statement.importClause;
+      if (clause?.name) aliases.add(clause.name.text);
+      const bindings = clause?.namedBindings;
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const binding of bindings.elements) {
+          if ((binding.propertyName ?? binding.name).text === 'Dexie') aliases.add(binding.name.text);
+        }
+      }
+    }
+    const visit = (node) => {
+      if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && aliases.has(node.expression.text)) {
+        errors.push(`${file}: Dexie creation bypasses generated-artifacts registry`);
+      }
+      if (ts.isClassDeclaration(node) || ts.isClassExpression(node)) {
+        for (const clause of node.heritageClauses ?? []) {
+          if (clause.token !== ts.SyntaxKind.ExtendsKeyword) continue;
+          for (const type of clause.types) {
+            if (ts.isIdentifier(type.expression) && aliases.has(type.expression.text)) {
+              errors.push(`${file}: Dexie subclass bypasses generated-artifacts registry`);
+            }
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+}
+
+function collectSourceFiles(relativePath) {
+  const absolute = path.join(root, relativePath);
+  const stats = statSync(absolute);
+  if (stats.isFile()) {
+    return absolute.endsWith('.ts') && !absolute.endsWith('.test.ts') && !absolute.endsWith('.d.ts')
+      ? [relativePath.replaceAll('\\', '/')]
+      : [];
+  }
+  return readdirSync(absolute).flatMap((entry) => collectSourceFiles(path.join(relativePath, entry)));
 }
 
 function findLine(content, needle) {

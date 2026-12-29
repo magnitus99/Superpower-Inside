@@ -250,7 +250,7 @@ describe('범용 도구 평가와 비공개 결과 경계', () => {
         appLogger: { configure: vi.fn(), clear: vi.fn() },
         initializeChatGPTOAuth: vi.fn(),
         createProviderForStrategy: () => provider,
-        getRagCandidateFiles: async () => files,
+        getSearchCandidateFiles: async () => files,
         NativeVaultToolRuntime: class {},
         ObsidianNativeVaultToolPort: class {},
         createNativeVaultToolDefinitions: () => [],

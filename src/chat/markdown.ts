@@ -1,5 +1,7 @@
 import { App, MarkdownRenderer, Component } from 'obsidian';
 import { t } from '../i18n';
+import { createButton } from '../utils/ui-primitives';
+import { setIconButtonLabel } from '../utils/icon-button';
 
 /**
  * Markdown 콘텐츠를 지정한 HTMLElement에 렌더링합니다.
@@ -15,6 +17,12 @@ export async function renderMarkdownToElement(
   el.empty();
   el.addClass('markdown-rendered');
   await MarkdownRenderer.render(app, content, el, sourcePath, component);
+}
+
+/** 렌더된 마크다운의 코드 블록과 넓은 표를 블록 안에서만 조작할 수 있게 감쌉니다. */
+export function enhanceMarkdownContent(container: HTMLElement): void {
+  enhanceCodeBlocks(container);
+  enhanceTableBlocks(container);
 }
 
 /**
@@ -35,17 +43,31 @@ export function enhanceCodeBlocks(container: HTMLElement): void {
     preEl.parentNode?.insertBefore(wrapper, preEl);
     wrapper.appendChild(preEl);
 
-    const copyBtn = wrapper.createEl('button', {
-      cls: 'superpower-inside-code-copy-btn',
-      text: t('copyCode'),
+    const copyBtn = createButton(wrapper, {
+      label: t('copyCode'),
+      variant: 'ghost',
+      className: 'superpower-inside-code-copy-btn',
     });
     copyBtn.addEventListener('click', () => {
       const code = codeEl.textContent ?? '';
       void navigator.clipboard.writeText(code).then(() => {
-        copyBtn.setText(t('copied'));
-        window.setTimeout(() => copyBtn.setText(t('copyCode')), 1500);
+        setIconButtonLabel(copyBtn, t('copied'));
+        window.setTimeout(() => setIconButtonLabel(copyBtn, t('copyCode')), 1500);
       });
     });
-    wrapper.appendChild(copyBtn);
+  }
+}
+
+/** 넓은 표가 답변 폭을 늘리지 않도록 표만 가로 스크롤 블록 안에 둡니다. */
+export function enhanceTableBlocks(container: HTMLElement): void {
+  for (const table of Array.from(container.querySelectorAll('table'))) {
+    if (table.parentElement?.classList.contains('superpower-inside-table-scroll')) continue;
+    const wrapper = container.ownerDocument.createElement('div');
+    wrapper.className = 'superpower-inside-table-scroll';
+    wrapper.setAttribute('tabindex', '0');
+    wrapper.setAttribute('role', 'region');
+    wrapper.setAttribute('aria-label', t('markdownTableRegion'));
+    table.parentNode?.insertBefore(wrapper, table);
+    wrapper.appendChild(table);
   }
 }

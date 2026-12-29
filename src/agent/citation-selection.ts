@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { planResearchCitationIndicesRust } from '../rag/rust-core';
+import { planResearchCitationIndicesRust } from '../core/rust-core';
 import type { SourceCitation } from '../chat/types';
 
 const DEFAULT_FALLBACK_LIMIT = 4;

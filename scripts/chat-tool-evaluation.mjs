@@ -67,6 +67,10 @@ export function syntheticVault(runtime, test) {
         getMarkdownFiles: () => files,
         getAbstractFileByPath: (value) =>
           find(value) ?? folders.find((folder) => folder.path === value) ?? null,
+        readBinary: async (file) => {
+          if (file.unreadable) throw new Error('평가용 읽기 실패');
+          return new TextEncoder().encode(file.content).buffer;
+        },
         cachedRead: async (file) => {
           if (file.unreadable) throw new Error('평가용 읽기 실패');
           return file.content;
@@ -95,9 +99,37 @@ function createNative(runtime, vault) {
         isExplicitReadAllowed: async (file) => vault.files.includes(file),
         isPathVisible: () => true,
       },
-      vault.getQueryEngine ?? (() => null),
     ),
   );
+}
+
+// 원문 수집은 결정적 plan만 수행합니다. 모델 판정·provider 호출 계약은 제거되었습니다.
+export async function evaluateEvidenceCollection(runtime, test, vault) {
+  let sequence = 0;
+  const result = await runtime.collectVaultEvidence({
+    question: test.question,
+    scopes: test.scopes ?? [],
+    nativeTool: createNative(runtime, vault),
+    createId: () => `evidence-${++sequence}`,
+  });
+  const reads = result.toolCalls.filter(
+    (call) => call.name === 'superpower_inside_read' && call.status === 'success',
+  );
+  const paths = new Set(reads.map((call) => JSON.parse(call.arguments).path));
+  return {
+    id: test.id,
+    workflow: 'evidence-collection',
+    contractPassed:
+      test.requiredSources.every((source) => paths.has(source)) &&
+      result.toolCalls.length <= result.plan.maxCalls,
+    toolCalls: result.toolCalls.length,
+    coverage: result.plan.coverage,
+    verifiedSources: result.plan.verifiedSources,
+    stopReason: result.plan.reason,
+    // 필수 출처 중 남은 개수만 집계한다(합성 fixture 경로도 내용은 보고하지 않는다).
+    missingRequiredSources: test.requiredSources.filter((source) => !paths.has(source)).length,
+    semanticQualityAssessed: false,
+  };
 }
 
 // 정답 문서 집합은 모델 출력과 독립된 fixture에서 지정합니다.
@@ -362,9 +394,8 @@ export async function evaluateObsidianVault(runtime, app, settings, options = {}
   runtime.appLogger.configure({ mirrorToConsole: false, minLevel: 'fatal', maxEntries: 1 });
   if (!options.localOnly) runtime.initializeChatGPTOAuth(app);
   const provider = options.localOnly ? undefined : createEvaluationProvider(runtime, settings);
-  const files = await runtime.getRagCandidateFiles(app.vault, settings.rag, settings.chat);
+  const files = await runtime.getSearchCandidateFiles(app.vault, settings.rag, settings.chat);
   const allowed = new Set(files.map((file) => file.path));
-  const plugin = app.plugins.plugins['superpower-inside'];
   const vault = {
     app,
     files,
@@ -376,7 +407,6 @@ export async function evaluateObsidianVault(runtime, app, settings, options = {}
         value === '' ||
         files.some((file) => file.path === value || file.path.startsWith(`${value}/`)),
     },
-    getQueryEngine: () => plugin?.ragEngine ?? null,
   };
   const tests = await createPrivateVaultCases(vault, options.count ?? 80);
   const jobs = tests.flatMap((test) =>
@@ -486,7 +516,6 @@ export async function evaluateObsidianVault(runtime, app, settings, options = {}
     ),
     {
       candidateFiles: files.length,
-      queryEngineReady: !!plugin?.ragEngine,
     },
   );
 }

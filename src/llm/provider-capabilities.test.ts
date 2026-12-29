@@ -10,6 +10,7 @@ describe('provider 도구 라운드 안전 한도', () => {
     'openai',
     'openAIChatGPT',
     'opencode',
+    'commandCode',
     'gemini',
     'claude',
     'ollama',

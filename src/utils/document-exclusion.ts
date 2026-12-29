@@ -1,5 +1,5 @@
 import type { App, TFile } from 'obsidian';
-import { isRagFrontmatterExcludedRust } from '../rag/rust-core';
+import { isSearchFrontmatterExcludedRust } from '../core/rust-core';
 
 export const TOGGLE_DOCUMENT_EXCLUSION_COMMAND_ID = 'toggle-document-exclusion';
 
@@ -8,7 +8,7 @@ export async function toggleDocumentExclusion(app: App, file: TFile): Promise<bo
   if (file.extension !== 'md') throw new Error('Frontmatter editing requires a Markdown file.');
   let excluded = false;
   await app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
-    const current = isRagFrontmatterExcludedRust(frontmatter);
+    const current = isSearchFrontmatterExcludedRust(frontmatter);
     if (current === null) throw new Error('Frontmatter exclusion policy is unavailable.');
     excluded = !current;
     if (excluded) {

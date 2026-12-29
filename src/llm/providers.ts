@@ -7,16 +7,22 @@ import {
   createGeminiOAuthProvider,
 } from './gemini-provider';
 import { prepareProviderRequest } from './request-budget';
+import { normalizeProviderUsageRust, planChatGPTRust } from '../core/rust-core';
 import type {
   CustomOpenAIProviderConfig,
   ProviderApiFormat,
   ProviderConfig,
   ProviderStrategyKey,
 } from '../settings';
-import { planChatGPTRust } from '../rag/rust-core';
 import {
+  COMMAND_CODE_DEFAULT_BASE_URL,
+  buildCommandCodeEndpoint,
+  buildCommandCodeSessionHeaders,
   buildOpenCodeEndpoint,
+  buildOpenCodeSessionHeaders,
   buildProviderApiEndpoint,
+  inferCommandCodeApiFormat,
+  inferProviderApiFormatFromBaseUrl,
   isLocalOllamaBaseUrl,
   normalizeProviderApiFormat,
 } from './provider-api-format';
@@ -27,6 +33,7 @@ import {
 } from './reasoning';
 import {
   resolveProviderCapability,
+  type ProviderCapabilityOverrides,
   type ProviderCapabilitySnapshot,
 } from './provider-capabilities';
 
@@ -70,11 +77,20 @@ export interface ToolCallDelta {
   };
 }
 
+export interface TokenUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  cacheReadTokens?: number;
+  reasoningTokens?: number;
+}
+
 export interface StreamChunk {
   content: string;
   done: boolean;
   reasoning?: string;
   toolCalls?: ToolCallDelta[];
+  usage?: TokenUsage;
 }
 
 export interface ToolDefinition {
@@ -89,6 +105,7 @@ export interface ToolDefinition {
 export type ToolChoice = 'auto' | 'required' | 'none';
 
 export interface ChatOptions {
+  onUsage?: (usage: TokenUsage) => void;
   inputBudgetBytes?: number;
   maxOutputTokens?: number;
   contextTokens?: number;
@@ -97,6 +114,42 @@ export interface ChatOptions {
 }
 
 export type StreamChatOptions = ChatOptions;
+
+export type ResponsesStreamErrorKind = 'incomplete' | 'failed' | 'invalid-event' | 'reconcile';
+
+/** Responses 스트림 실패 원인을 검증 단계가 구분할 수 있도록 보존합니다. */
+export class ResponsesStreamError extends Error {
+  constructor(
+    message: string,
+    readonly kind: ResponsesStreamErrorKind,
+    readonly providerMessage?: string,
+  ) {
+    super(message);
+    this.name = 'ResponsesStreamError';
+  }
+}
+
+export interface ResponsesStreamEvent extends StreamChunk {
+  error?: boolean;
+  errorKind?: string;
+  errorMessage?: string;
+  incomplete?: boolean;
+}
+
+/** Rust `stream-event`의 오류 필드를 제공자 메시지가 보존된 오류로 바꿉니다. */
+export function responsesStreamErrorFromEvent(event: ResponsesStreamEvent): ResponsesStreamError {
+  const kind: ResponsesStreamErrorKind =
+    event.incomplete === true || event.errorKind === 'incomplete' ? 'incomplete' : 'failed';
+  const detail =
+    typeof event.errorMessage === 'string' && event.errorMessage.trim().length > 0
+      ? event.errorMessage.trim()
+      : undefined;
+  return new ResponsesStreamError(
+    detail ?? (kind === 'incomplete' ? 'Responses stream incomplete' : 'Responses stream failed'),
+    kind,
+    detail,
+  );
+}
 
 export class LLMProviderHttpError extends Error {
   constructor(
@@ -123,6 +176,12 @@ function createProviderHttpError(
     response.status,
     retryAfterMs,
   );
+}
+
+/** 새 OpenAI 모델은 max_tokens 대신 max_completion_tokens를 요구합니다. */
+function usesMaxCompletionTokens(providerKey: string, model: string): boolean {
+  if (providerKey === 'openai') return true;
+  return providerKey === 'commandCode' && /^(?:gpt-|o\d)/i.test(model.trim());
 }
 
 async function requestProviderStream(
@@ -256,7 +315,7 @@ export function normalizeForOllama(messages: ChatMessage[]): Record<string, unkn
 }
 
 export interface LLMProvider {
-  readonly contextBudget?: import('../rag/rust-core').ModelContextBudget;
+  readonly contextBudget?: import('../core/rust-core').ModelContextBudget;
   readonly capability: ProviderCapabilitySnapshot;
   getObservedModel?(): string | undefined;
   chat(
@@ -340,6 +399,8 @@ class OpenAICompatibleProvider implements LLMProvider {
     };
     this.observedModel = data.model?.trim() || this.observedModel;
     throwIfChatAborted(options?.signal);
+    const usage = normalizeProviderUsageRust('openai', data);
+    if (usage) options?.onUsage?.(usage);
     return data.choices?.[0]?.message?.content ?? '';
   }
 
@@ -360,8 +421,14 @@ class OpenAICompatibleProvider implements LLMProvider {
       messages: this.normalizeMessages(messages),
       temperature,
       stream,
+      ...(stream && ['openai', 'openRouter', 'commandCode'].includes(this.capability.providerKey)
+        ? { stream_options: { include_usage: true } }
+        : {}),
       ...(options?.maxOutputTokens
-        ? this.capability.providerKey === 'openai'
+        ? usesMaxCompletionTokens(
+            this.capability.providerKey,
+            this.modelOverride ?? this.config.models[0] ?? '',
+          )
           ? { max_completion_tokens: options.maxOutputTokens }
           : { max_tokens: options.maxOutputTokens }
         : {}),
@@ -392,7 +459,7 @@ class OpenAICompatibleProvider implements LLMProvider {
     await consumeDesktopStream(
       res,
       'sse',
-      (data) => this.processSSELine(`data: ${data}`, onChunk),
+      (data) => this.processSSELine(`data: ${data}`, onChunk, options),
       options?.signal,
     );
   }
@@ -408,7 +475,11 @@ class OpenAICompatibleProvider implements LLMProvider {
     return h;
   }
 
-  private processSSELine(line: string, onChunk: (chunk: StreamChunk) => void): boolean {
+  private processSSELine(
+    line: string,
+    onChunk: (chunk: StreamChunk) => void,
+    options?: ChatOptions,
+  ): boolean {
     if (!line.startsWith('data: ')) return false;
     const data = line.slice(6).trim();
     if (data === '[DONE]') {
@@ -438,6 +509,8 @@ class OpenAICompatibleProvider implements LLMProvider {
         chunk.error.status ?? chunk.error.code ?? 502,
       );
     }
+    const usage = normalizeProviderUsageRust('openai', chunk);
+    if (usage) options?.onUsage?.(usage);
     const delta = chunk.choices?.[0]?.delta;
     const normalized = {
       content: delta?.content ?? '',
@@ -445,20 +518,19 @@ class OpenAICompatibleProvider implements LLMProvider {
     };
     const content = normalized.content;
     const reasoning = normalized.reasoning;
-    const toolCalls = delta?.tool_calls?.map(
-      (tc): ToolCallDelta => ({
-        index: tc.index,
-        id: tc.id,
-        type: tc.type as 'function' | undefined,
-        function: tc.function
-          ? { name: tc.function.name, arguments: tc.function.arguments }
-          : undefined,
-      }),
-    );
-    if (content || reasoning || (toolCalls && toolCalls.length > 0)) {
+    const toolCalls = delta?.tool_calls?.map((tc): ToolCallDelta => ({
+      index: tc.index,
+      id: tc.id,
+      type: tc.type as 'function' | undefined,
+      function: tc.function
+        ? { name: tc.function.name, arguments: tc.function.arguments }
+        : undefined,
+    }));
+    if (content || reasoning || usage || (toolCalls && toolCalls.length > 0)) {
       onChunk({
         content,
         done: false,
+        ...(usage ? { usage } : {}),
         ...(reasoning ? { reasoning } : {}),
         ...(toolCalls && toolCalls.length > 0 ? { toolCalls } : {}),
       });
@@ -493,12 +565,13 @@ class OpenAIResponsesProvider implements LLMProvider {
       });
   }
 
-  private buildHeaders(): Record<string, string> {
+  private buildHeaders(streaming = false): Record<string, string> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       ...this.extraHeaders,
     };
     if (this.config.apiKey) headers.Authorization = `Bearer ${this.config.apiKey}`;
+    if (streaming) headers.Accept = 'text/event-stream';
     return headers;
   }
 
@@ -540,12 +613,13 @@ class OpenAIResponsesProvider implements LLMProvider {
       throw: false,
     });
     if (res.status >= 400) throw createProviderHttpError('Responses chat failed', res);
-    const result = planChatGPTRust<StreamChunk & { model?: string }>({
+    const result = planChatGPTRust<StreamChunk & { model?: string; usage?: TokenUsage }>({
       operation: 'response',
       text: res.text,
     });
     if (!result?.content) throw new Error('Responses chat returned no text');
     this.observedModel = result.model ?? this.observedModel;
+    if (result.usage) options?.onUsage?.(result.usage);
     throwIfChatAborted(options?.signal);
     return result.content;
   }
@@ -560,7 +634,7 @@ class OpenAIResponsesProvider implements LLMProvider {
     throwIfChatAborted(options?.signal);
     const res = await requestProviderStream(
       this.endpoint,
-      this.buildHeaders(),
+      this.buildHeaders(true),
       this.buildBody(messages, tools, options),
       options?.signal,
     );
@@ -572,11 +646,17 @@ class OpenAIResponsesProvider implements LLMProvider {
       'sse',
       (data) => {
         raw += `data: ${data}\n\n`;
-        const chunk = planChatGPTRust<StreamChunk & { error?: boolean }>({
+        const chunk = planChatGPTRust<ResponsesStreamEvent>({
           operation: 'stream-event',
           data,
         });
-        if (!chunk || chunk.error) throw new Error('Responses stream failed');
+        if (!chunk) {
+          throw new ResponsesStreamError(
+            'Responses stream returned an invalid event',
+            'invalid-event',
+          );
+        }
+        if (chunk.error) throw responsesStreamErrorFromEvent(chunk);
         if (chunk.content || chunk.reasoning) {
           content += chunk.content;
           reasoning += chunk.reasoning ?? '';
@@ -592,9 +672,21 @@ class OpenAIResponsesProvider implements LLMProvider {
       content,
       reasoning,
     });
-    if (!result) throw new Error('Responses stream could not be reconciled');
+    if (!result) {
+      throw new ResponsesStreamError('Responses stream could not be reconciled', 'reconcile');
+    }
+    const hasEmitted = content.length > 0 || reasoning.length > 0;
+    const hasResult =
+      (result.content?.length ?? 0) > 0 ||
+      (result.reasoning?.length ?? 0) > 0 ||
+      (result.toolCalls?.length ?? 0) > 0 ||
+      result.usage !== undefined;
+    if (!hasEmitted && !hasResult) {
+      throw new ResponsesStreamError('Responses stream returned no output', 'reconcile');
+    }
     this.observedModel = result.model ?? this.observedModel;
-    if (result.content || result.reasoning || (result.toolCalls?.length ?? 0) > 0) {
+    if (result.usage) options?.onUsage?.(result.usage);
+    if (result.content || result.reasoning || (result.toolCalls?.length ?? 0) > 0 || result.usage) {
       onChunk({ ...result, done: false });
     }
     onChunk({ content: '', done: true });
@@ -688,6 +780,8 @@ class AnthropicMessagesProvider implements LLMProvider {
     };
     this.observedModel = data.model?.trim() || this.observedModel;
     throwIfChatAborted(options?.signal);
+    const usage = normalizeProviderUsageRust('claude', data);
+    if (usage) options?.onUsage?.(usage);
     return data.content?.find((part) => part.type === 'text')?.text ?? '';
   }
 
@@ -728,6 +822,11 @@ class AnthropicMessagesProvider implements LLMProvider {
             event.error?.message ?? 'Messages stream failed',
             event.error?.type === 'overloaded_error' ? 529 : 502,
           );
+        }
+        const usage = normalizeProviderUsageRust('claude', event);
+        if (usage) {
+          options?.onUsage?.(usage);
+          onChunk({ content: '', done: false, usage });
         }
         if (event.type === 'content_block_start' && event.content_block?.type === 'tool_use') {
           const toolCall: ToolCallDelta = {
@@ -838,7 +937,7 @@ class OllamaProvider implements LLMProvider {
       },
       stream: false,
     };
-    if (this.capability.toolCalling && tools && tools.length > 0) {
+    if (this.capability.toolCalling && tools && tools.length > 0 && options?.toolChoice !== 'none') {
       body.tools = tools;
     }
     const res = await requestUrl({
@@ -854,6 +953,8 @@ class OllamaProvider implements LLMProvider {
     const data = res.json as { model?: string; message?: { content?: string } };
     this.observedModel = data.model?.trim() || this.observedModel;
     throwIfChatAborted(options?.signal);
+    const usage = normalizeProviderUsageRust('ollama', data);
+    if (usage) options?.onUsage?.(usage);
     return data.message?.content ?? '';
   }
 
@@ -884,7 +985,7 @@ class OllamaProvider implements LLMProvider {
       think: true,
     };
     onChunk = createStreamingReasoningSink(onChunk);
-    if (this.capability.toolCalling && tools && tools.length > 0) {
+    if (this.capability.toolCalling && tools && tools.length > 0 && options?.toolChoice !== 'none') {
       body.tools = tools;
     }
     const res = await requestProviderStream(targetUrl, this.buildHeaders(), body, options?.signal);
@@ -898,6 +999,11 @@ class OllamaProvider implements LLMProvider {
         const data = JSON.parse(trimmed) as OllamaChatResponse;
         if (data.error) {
           throw new Error(`Ollama chat failed: ${data.error}`);
+        }
+        const usage = normalizeProviderUsageRust('ollama', data);
+        if (usage) {
+          options?.onUsage?.(usage);
+          onChunk({ content: '', done: false, usage });
         }
         const chunk = toOllamaStreamChunk(data);
         if (chunk) {
@@ -935,16 +1041,14 @@ function toOllamaStreamChunk(data: OllamaChatResponse): StreamChunk | null {
   };
   const content = normalized.content;
   const thinking = normalized.reasoning;
-  const toolCalls = data.message?.tool_calls?.map(
-    (tc, index): ToolCallDelta => ({
-      index: tc.index ?? index,
-      type: 'function' as const,
-      function: {
-        name: tc.function?.name,
-        arguments: stringifyToolArguments(tc.function?.arguments),
-      },
-    }),
-  );
+  const toolCalls = data.message?.tool_calls?.map((tc, index): ToolCallDelta => ({
+    index: tc.index ?? index,
+    type: 'function' as const,
+    function: {
+      name: tc.function?.name,
+      arguments: stringifyToolArguments(tc.function?.arguments),
+    },
+  }));
   if (!content && !thinking && (!toolCalls || toolCalls.length === 0)) {
     return null;
   }
@@ -993,20 +1097,20 @@ function buildCompatAnthropicHeaders(config: ProviderConfig): Record<string, str
   };
 }
 
-function buildOpenCodeSessionHeader(profileId: string): Record<string, string> {
-  const session = profileId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 96) || 'profile';
-  return { 'x-opencode-session': `ses_${session}` };
-}
-
 function createOpenCodeProvider(
-  config: ProviderConfig,
+  config: ProviderConfig & { capabilityOverrides?: ProviderCapabilityOverrides },
   modelOverride: string | undefined,
   profileId: string,
+  sessionId?: string,
 ): LLMProvider {
   const format = normalizeProviderApiFormat(config.apiFormat) ?? 'responses';
   const model = modelOverride ?? config.models[0] ?? '';
-  const capability = resolveProviderCapability({ providerKey: 'opencode', model });
-  const sessionHeaders = buildOpenCodeSessionHeader(profileId);
+  const capability = resolveProviderCapability({
+    providerKey: 'opencode',
+    model,
+    overrides: config.capabilityOverrides,
+  });
+  const sessionHeaders = buildOpenCodeSessionHeaders(sessionId ?? profileId);
   if (format === 'messages') {
     return new AnthropicMessagesProvider(
       config,
@@ -1029,8 +1133,7 @@ function createOpenCodeProvider(
     return createGeminiCompatibleProvider({
       model,
       apiKey: config.apiKey,
-      endpointBuilder: (stream) =>
-        buildOpenCodeEndpoint(config.baseUrl, 'gemini', model, stream),
+      endpointBuilder: (stream) => buildOpenCodeEndpoint(config.baseUrl, 'gemini', model, stream),
       extraHeaders: sessionHeaders,
       capability,
     });
@@ -1051,12 +1154,16 @@ function createCustomProviderWithFormat(
   format: ProviderApiFormat,
   modelOverride?: string,
 ): LLMProvider {
-  const endpoint = buildProviderApiEndpoint(config.baseUrl ?? '', format);
-  if (!endpoint) {
+  if (!config.baseUrl?.trim()) {
+    throw new Error('Custom endpoint provider requires a base URL.');
+  }
+  const model = modelOverride ?? config.models[0] ?? '';
+  const endpoint =
+    format === 'gemini' ? '' : buildProviderApiEndpoint(config.baseUrl, format, model);
+  if (format !== 'gemini' && !endpoint) {
     throw new Error('Custom endpoint provider requires a base URL.');
   }
   const useRequestUrl = config.useRequestUrl ?? true;
-  const model = modelOverride ?? config.models[0] ?? '';
   const capability = resolveProviderCapability({
     providerKey: `customOpenAI:${config.id}`,
     model,
@@ -1096,11 +1203,15 @@ function createCustomProviderWithFormat(
 
 export function createProvider(
   key: ProviderKey,
-  config: ProviderConfig,
+  config: ProviderConfig & { capabilityOverrides?: ProviderCapabilityOverrides },
   modelOverride?: string,
 ): LLMProvider {
   const model = modelOverride ?? config.models[0] ?? '';
-  const capability = resolveProviderCapability({ providerKey: key, model });
+  const capability = resolveProviderCapability({
+    providerKey: key,
+    model,
+    overrides: config.capabilityOverrides,
+  });
   switch (key) {
     case 'openai':
       return new OpenAICompatibleProvider(
@@ -1151,11 +1262,62 @@ export function createProvider(
   }
 }
 
+/** Command Code Provider API는 모델별 지원 형식에 따라 세 프로토콜을 모두 사용합니다. */
+function createCommandCodeProvider(
+  config: ProviderConfig & { capabilityOverrides?: ProviderCapabilityOverrides },
+  modelOverride: string | undefined,
+  profileId: string,
+  sessionId?: string,
+): LLMProvider {
+  const model = modelOverride ?? config.models[0] ?? '';
+  const format =
+    normalizeProviderApiFormat(config.apiFormat) ??
+    inferProviderApiFormatFromBaseUrl(config.baseUrl) ??
+    inferCommandCodeApiFormat(model);
+  const baseUrl = config.baseUrl?.trim() || COMMAND_CODE_DEFAULT_BASE_URL;
+  const capability = resolveProviderCapability({
+    providerKey: 'commandCode',
+    model,
+    overrides: config.capabilityOverrides,
+  });
+  const sessionHeaders = buildCommandCodeSessionHeaders(sessionId ?? profileId);
+  if (format === 'messages') {
+    return new AnthropicMessagesProvider(
+      config,
+      buildCommandCodeEndpoint(baseUrl, 'messages', model),
+      { ...buildCompatAnthropicHeaders(config), ...sessionHeaders },
+      modelOverride,
+      capability,
+    );
+  }
+  if (format === 'responses') {
+    return new OpenAIResponsesProvider(
+      config,
+      buildCommandCodeEndpoint(baseUrl, 'responses', model),
+      modelOverride,
+      capability,
+      sessionHeaders,
+    );
+  }
+  return new OpenAICompatibleProvider(
+    config,
+    buildCommandCodeEndpoint(baseUrl, 'chat', model),
+    modelOverride,
+    REASONING_EXTRACTORS.openRouter,
+    false,
+    capability,
+    sessionHeaders,
+  );
+}
+
 export function createCustomOpenAIProvider(
   config: CustomOpenAIProviderConfig,
   modelOverride?: string,
 ): LLMProvider {
-  const format = normalizeProviderApiFormat(config.apiFormat) ?? 'chat';
+  const format =
+    normalizeProviderApiFormat(config.apiFormat) ??
+    inferProviderApiFormatFromBaseUrl(config.baseUrl) ??
+    'chat';
   return createCustomProviderWithFormat(config, format, modelOverride);
 }
 
@@ -1164,10 +1326,8 @@ export function createProviderForStrategy(
   config: ProviderConfig & Partial<CustomOpenAIProviderConfig>,
   modelOverride?: string,
   profileId = 'profile',
+  sessionId?: string,
 ): LLMProvider {
-  if (key === 'ternlight') {
-    throw new Error('Ternlight is an embedding-only provider.');
-  }
   if (key === 'openAIChatGPT') {
     return new ChatGPTProvider(
       config.id ?? profileId,
@@ -1176,11 +1336,18 @@ export function createProviderForStrategy(
     );
   }
   if (key === 'opencode') {
-    return createOpenCodeProvider(config, modelOverride, config.id ?? profileId);
+    return createOpenCodeProvider(config, modelOverride, config.id ?? profileId, sessionId);
+  }
+  if (key === 'commandCode') {
+    return createCommandCodeProvider(config, modelOverride, config.id ?? profileId, sessionId);
   }
   if (key === 'gemini') {
     const model = modelOverride ?? config.models[0] ?? '';
-    const capability = resolveProviderCapability({ providerKey: 'gemini', model });
+    const capability = resolveProviderCapability({
+      providerKey: 'gemini',
+      model,
+      overrides: config.capabilityOverrides,
+    });
     return config.geminiAuthMode === 'oauth'
       ? createGeminiOAuthProvider(model, config.id ?? profileId, capability)
       : createGeminiApiKeyProvider(model, config.apiKey, capability, config.baseUrl);

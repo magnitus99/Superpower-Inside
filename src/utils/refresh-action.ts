@@ -1,5 +1,6 @@
 import { Notice } from 'obsidian';
 import { t } from '../i18n';
+import { formatUserFacingError } from './user-facing-error';
 import { isDomInstance } from './dom';
 import type { RefreshBus, RefreshDomain } from './refresh-bus';
 
@@ -73,6 +74,39 @@ export class RefreshAction {
   private originalText = '';
   private btn: HTMLElement | null = null;
 
+  private readonly getLabelElement = (): {
+    textContent?: string | null;
+    setText?(text: string): void;
+  } | null => {
+    if (!this.btn) return null;
+    const query = (
+      this.btn as unknown as {
+        querySelector?: (selector: string) => unknown;
+      }
+    ).querySelector;
+    const label = query?.call(this.btn, '.superpower-inside-button-label');
+    if (typeof label !== 'object' || label === null || !('textContent' in label)) return null;
+    return label as { textContent?: string | null; setText?(text: string): void };
+  };
+
+  private readButtonText(): string {
+    const label = this.getLabelElement();
+    if (label) return label.textContent ?? '';
+    return this.btn?.textContent ?? '';
+  }
+
+  private writeButtonText(text: string): void {
+    const label = this.getLabelElement();
+    if (label) {
+      if (typeof label.setText === 'function') label.setText(text);
+      else label.textContent = text;
+      return;
+    }
+    if (this.btn && this.isButton(this.btn)) {
+      (this.btn as HTMLButtonElement).setText(text);
+    }
+  }
+
   constructor(options: RefreshActionOptions) {
     this.opts = {
       ...DEFAULT_OPTIONS,
@@ -99,7 +133,7 @@ export class RefreshAction {
   attach(btn: HTMLElement): void {
     this.detach();
     this.btn = btn;
-    this.originalText = this.isButton(btn) ? (btn.textContent ?? '') : '';
+    this.originalText = this.isButton(btn) ? this.readButtonText() : '';
 
     btn.addEventListener('click', this.handleClick);
   }
@@ -183,7 +217,7 @@ export class RefreshAction {
         this.emitRefresh(result);
         return result;
       }
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = formatUserFacingError(err);
       this.transition('error');
       const result = { status: 'error', detail: msg } as const;
       this.emitRefresh(result);
@@ -232,8 +266,8 @@ export class RefreshAction {
         this.btn.addClass(this.opts.spinnerClass);
       }
       if (this.opts.loadingText && this.isButton(this.btn)) {
-        this.originalText = this.btn.textContent ?? '';
-        this.btn.setText(this.opts.loadingText);
+        this.originalText = this.readButtonText();
+        this.writeButtonText(this.opts.loadingText);
       }
     } else if (next === 'idle') {
       this.resetButton();
@@ -252,7 +286,7 @@ export class RefreshAction {
       this.btn.removeClass(this.opts.spinnerClass);
     }
     if (this.opts.restoreText && this.originalText && this.isButton(this.btn)) {
-      (this.btn as HTMLButtonElement).setText(this.originalText);
+      this.writeButtonText(this.originalText);
     }
     this.state = 'idle';
   }

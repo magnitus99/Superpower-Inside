@@ -1,5 +1,6 @@
 import { App, Modal } from 'obsidian';
 import { t } from '../i18n';
+import { createButton } from './ui-primitives';
 
 interface ConfirmOptions {
   confirmText?: string;
@@ -10,6 +11,11 @@ interface ConfirmOptions {
 interface PromptOptions extends ConfirmOptions {
   initialValue?: string;
   placeholder?: string;
+}
+
+function isDestructiveCta(ctaClass: string | undefined): boolean {
+  if (!ctaClass) return false;
+  return /(^|\s)(mod-warning|mod-danger|is-danger)(\s|$)/.test(ctaClass);
 }
 
 class ConfirmPromptModal extends Modal {
@@ -32,17 +38,18 @@ class ConfirmPromptModal extends Modal {
       text: this.message,
     });
     const buttons = contentEl.createDiv({ cls: 'superpower-inside-confirm-modal-buttons' });
-    const cancelBtn = buttons.createEl('button', {
-      text: this.options.cancelText ?? t('cancel'),
-      attr: { type: 'button' },
+    const destructive = isDestructiveCta(this.options.ctaClass);
+    const cancelBtn = createButton(buttons, {
+      label: this.options.cancelText ?? t('cancel'),
+      variant: 'secondary',
+      onClick: () => this.finish(false),
     });
-    cancelBtn.addEventListener('click', () => this.finish(false));
-    const confirmBtn = buttons.createEl('button', {
-      text: this.options.confirmText ?? t('confirmLabel'),
-      cls: this.options.ctaClass ?? 'mod-cta',
-      attr: { type: 'button' },
+    createButton(buttons, {
+      label: this.options.confirmText ?? t('confirmLabel'),
+      variant: destructive ? 'secondary' : 'primary',
+      className: destructive ? 'is-danger' : undefined,
+      onClick: () => this.finish(true),
     });
-    confirmBtn.addEventListener('click', () => this.finish(true));
     cancelBtn.focus();
   }
 
@@ -85,6 +92,7 @@ class TextPromptModal extends Modal {
       type: 'text',
       cls: 'superpower-inside-text-prompt-modal-input',
       placeholder: this.options.placeholder,
+      attr: { 'aria-label': this.message },
     });
     input.value = this.options.initialValue ?? '';
     input.addEventListener('keydown', (event) => {
@@ -97,17 +105,18 @@ class TextPromptModal extends Modal {
       }
     });
     const buttons = contentEl.createDiv({ cls: 'superpower-inside-text-prompt-modal-buttons' });
-    const cancelBtn = buttons.createEl('button', {
-      text: this.options.cancelText ?? t('cancel'),
-      attr: { type: 'button' },
+    const destructive = isDestructiveCta(this.options.ctaClass);
+    createButton(buttons, {
+      label: this.options.cancelText ?? t('cancel'),
+      variant: 'secondary',
+      onClick: () => this.finish(null),
     });
-    cancelBtn.addEventListener('click', () => this.finish(null));
-    const confirmBtn = buttons.createEl('button', {
-      text: this.options.confirmText ?? t('chatSearchButton'),
-      cls: this.options.ctaClass ?? 'mod-cta',
-      attr: { type: 'button' },
+    createButton(buttons, {
+      label: this.options.confirmText ?? t('chatSearchButton'),
+      variant: destructive ? 'secondary' : 'primary',
+      className: destructive ? 'is-danger' : undefined,
+      onClick: () => this.finish(input.value),
     });
-    confirmBtn.addEventListener('click', () => this.finish(input.value));
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
   }

@@ -1,5 +1,5 @@
 import type { LLMProvider } from '../llm/providers';
-import { planSessionTitleRust } from '../rag/rust-core';
+import { planSessionTitleRust } from '../core/rust-core';
 import { t } from '../i18n';
 import type { ChatMessageWithMeta, SessionState } from './types';
 

@@ -76,16 +76,16 @@ describe('승인 대기 도구 provider 재개 계약', () => {
 
   it('승인 assistant 이전의 현재 질문과 그 직전 질문만 현재 세션에서 선택한다', () => {
     const messages = [
-      createMessage({ id: 'user-1', role: 'user', content: '네빌은 누구야?' }),
+      createMessage({ id: 'user-1', role: 'user', content: '퀼런은 누구야?' }),
       createMessage({ id: 'assistant-1', role: 'assistant', content: '첫 답변' }),
-      createMessage({ id: 'user-2', role: 'user', content: '창세기 근거를 찾아줘' }),
+      createMessage({ id: 'user-2', role: 'user', content: '원장 근거를 찾아줘' }),
       createMessage({ id: 'assistant-2', role: 'assistant', content: '승인 대기' }),
       createMessage({ id: 'user-3', role: 'user', content: '뒤의 다른 질문' }),
     ];
 
     expect(resolveToolApprovalQuestionContext(messages, 'assistant-2', 'fallback')).toEqual({
-      currentQuestion: '창세기 근거를 찾아줘',
-      previousUserQuestions: ['네빌은 누구야?'],
+      currentQuestion: '원장 근거를 찾아줘',
+      previousUserQuestions: ['퀼런은 누구야?'],
     });
     expect(resolveToolApprovalQuestionContext([], 'missing', 'fallback')).toEqual({
       currentQuestion: 'fallback',
@@ -124,16 +124,18 @@ describe('승인 대기 도구 provider 재개 계약', () => {
     expect(approvalSource).toContain('planChatRunFinalization(this.activeRun, run, false)');
     expect(approvalSource).toContain('if (!isChatRunOwner(this.activeRun, run))');
     expect(approvalSource).toContain(
-      'const resumeDataBoundarySnapshot = createDataBoundarySnapshot({',
+      'const resumeBaseDataBoundarySnapshot = createDataBoundarySnapshot({',
     );
     expect(approvalSource).toContain('citations: promptContext.citations,');
     expect(approvalSource).toContain('contextAttachments: promptContext.attachments,');
-    expect(approvalSource.match(/saveCurrentSession\(\)/g)).toHaveLength(2);
+    expect(approvalSource.lastIndexOf('saveCurrentSession()')).toBeGreaterThan(
+      approvalSource.indexOf('summarizeCurrentSessionTitle(titleProvider, run)'),
+    );
   });
 
   it('초기·승인 데이터 경계는 후보 MCP가 아니라 실제 실행 서버만 나중에 기록한다', () => {
     const viewSource = readFileSync(resolve(__dirname, 'view.ts'), 'utf8');
-    const handleStart = viewSource.indexOf('private async handleSend(): Promise<void>');
+    const handleStart = viewSource.indexOf('private async handleSend(');
     const handleEnd = viewSource.indexOf('private setLoading(', handleStart);
     const handleSource = viewSource.slice(handleStart, handleEnd);
     const initialBoundaryStart = handleSource.indexOf('const dataBoundarySnapshot =');
@@ -143,7 +145,7 @@ describe('승인 대기 도구 provider 재개 계약', () => {
     const approvalEnd = viewSource.indexOf('private async buildPromptContext(', approvalStart);
     const approvalSource = viewSource.slice(approvalStart, approvalEnd);
     const resumeBoundaryStart = approvalSource.indexOf(
-      'const resumeDataBoundarySnapshot = createDataBoundarySnapshot({',
+      'const resumeBaseDataBoundarySnapshot = createDataBoundarySnapshot({',
     );
     const resumeBoundaryEnd = approvalSource.indexOf('const resumePlan =', resumeBoundaryStart);
     const resumeBoundarySource = approvalSource.slice(resumeBoundaryStart, resumeBoundaryEnd);
@@ -151,11 +153,14 @@ describe('승인 대기 도구 provider 재개 계약', () => {
     const loopEnd = viewSource.indexOf('private getMentionedServerNames(', loopStart);
     const loopSource = viewSource.slice(loopStart, loopEnd);
 
-    expect(initialBoundarySource).toContain('hasSystemPrompt: true');
+    expect(initialBoundarySource).toContain('hasSystemPrompt,');
+    expect(handleSource).toContain('const hasSystemPrompt =');
+    expect(handleSource).toContain('Boolean(promptContext.systemPrompt)');
     expect(initialBoundarySource).toContain(
       'mcpServerNames: promptContext.preparedMcpServerNames ?? []',
     );
-    expect(resumeBoundarySource).toContain('hasSystemPrompt: true');
+    expect(resumeBoundarySource).toContain('hasSystemPrompt:');
+    expect(resumeBoundarySource).toContain('Boolean(promptContext.systemPrompt)');
     expect(resumeBoundarySource).toContain(
       'mcpServerNames: promptContext.preparedMcpServerNames ?? []',
     );
@@ -165,7 +170,7 @@ describe('승인 대기 도구 provider 재개 계약', () => {
 
   it('초기 provider와 compatibility 최종 표시에도 native 근거 계약을 적용한다', () => {
     const viewSource = readFileSync(resolve(__dirname, 'view.ts'), 'utf8');
-    const handleStart = viewSource.indexOf('private async handleSend(): Promise<void>');
+    const handleStart = viewSource.indexOf('private async handleSend(');
     const handleEnd = viewSource.indexOf('private setLoading(', handleStart);
     const handleSource = viewSource.slice(handleStart, handleEnd);
     const contractIndex = handleSource.indexOf(

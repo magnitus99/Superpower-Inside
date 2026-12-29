@@ -24,9 +24,7 @@ export interface ToolTraceQuality {
   verifiedReads: number;
   answerCitationCount: number;
   verifiedAnswerCitationCount: number;
-  embeddingBackedAnswerCitations: number;
   lexicalOnlyAnswerCitations: number;
-  hybridAnswerCitations: number;
   requiresEvidence: boolean;
   answerGrounded: boolean;
   /** 출처 존재 여부로 문장 정확성·완결성을 판정할 수 없음을 명시합니다. */
@@ -48,18 +46,13 @@ export function evaluateToolTrace(input: ToolTraceQualityInput): ToolTraceQualit
   const verifiedAnswerCitationCount = citations.filter(
     (citation) => citation.status === 'verified',
   ).length;
-  const embeddingBackedAnswerCitations = citations.filter((citation) =>
-    ['keyword-vector', 'vector', 'hybrid'].includes(citation.selectionReason ?? ''),
-  ).length;
   const lexicalOnlyAnswerCitations = citations.filter(
     (citation) => citation.selectionReason === 'keyword',
-  ).length;
-  const hybridAnswerCitations = citations.filter((citation) =>
-    ['keyword-vector', 'hybrid'].includes(citation.selectionReason ?? ''),
   ).length;
   const maxToolRounds = Math.max(1, Math.trunc(input.maxToolRounds ?? 10));
   const plan = planAgenticToolTurn({
     question: input.question,
+    answer: input.answer,
     contextAttachments: input.contextAttachments ?? [],
     explicitToolServerCount: 0,
     toolDefinitions: input.toolDefinitions ?? [],
@@ -70,10 +63,19 @@ export function evaluateToolTrace(input: ToolTraceQualityInput): ToolTraceQualit
   });
   const ledger = plan?.ledger;
   const requiresEvidence = plan?.requiresEvidence ?? false;
-  const verifiedSources = Math.max(ledger?.verifiedSources ?? 0, verifiedAnswerCitationCount);
+  const verifiedSources = Math.max(
+    ledger?.verifiedSources ?? 0,
+    new Set(
+      citations
+        .filter((citation) => citation.status === 'verified')
+        .map((citation) => citation.filePath),
+    ).size,
+  );
   const answerGrounded =
     input.answer.trim().length > 0 &&
-    (!requiresEvidence || verifiedSources > 0 || verifiedAnswerCitationCount > 0);
+    plan?.answerNeedsRepair !== true &&
+    (verifiedSources >= Math.max(1, plan?.minimumSources ?? 0) ||
+      (plan?.minimumSources === 0 && (ledger?.successfulExternalCalls ?? 0) > 0));
 
   return {
     totalCalls: input.toolCalls.length,
@@ -86,9 +88,7 @@ export function evaluateToolTrace(input: ToolTraceQualityInput): ToolTraceQualit
     verifiedReads: ledger?.verifiedReads ?? 0,
     answerCitationCount: citations.length,
     verifiedAnswerCitationCount,
-    embeddingBackedAnswerCitations,
     lexicalOnlyAnswerCitations,
-    hybridAnswerCitations,
     requiresEvidence,
     answerGrounded,
     semanticQualityAssessed: false,

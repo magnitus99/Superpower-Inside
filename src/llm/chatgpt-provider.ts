@@ -8,7 +8,7 @@ import {
 import { appLogger } from '../utils/logger';
 import { t } from '../i18n';
 import { prepareProviderRequest } from './request-budget';
-import { planChatGPTRust, planProviderModelDetailsRust } from '../rag/rust-core';
+import { planChatGPTRust, planProviderModelDetailsRust } from '../core/rust-core';
 import type { ProviderModelInfo } from './validation';
 import { chatGPTOAuth } from './chatgpt-oauth';
 import {
@@ -17,9 +17,12 @@ import {
 } from './provider-capabilities';
 import {
   LLMProviderHttpError,
+  ResponsesStreamError,
+  responsesStreamErrorFromEvent,
   type ChatMessage,
   type ChatOptions,
   type LLMProvider,
+  type ResponsesStreamEvent,
   type StreamChunk,
   type ToolDefinition,
 } from './providers';
@@ -107,11 +110,6 @@ async function authenticatedRequest(
   }
   throw new Error(t('chatGPTOAuthRequired'));
 }
-
-export async function fetchChatGPTModels(profileId: string): Promise<string[]> {
-  return (await fetchChatGPTModelDetails(profileId)).map((model) => model.id);
-}
-
 export async function fetchChatGPTModelDetails(profileId: string): Promise<ProviderModelInfo[]> {
   const response = await authenticatedRequest(profileId, 'models');
   const models = planProviderModelDetailsRust('openAIChatGPT', response.json);
@@ -159,11 +157,17 @@ export class ChatGPTProvider implements LLMProvider {
       tools,
       options,
       (data) => {
-        const chunk = planChatGPTRust<StreamChunk & { error?: boolean }>({
+        const chunk = planChatGPTRust<ResponsesStreamEvent>({
           operation: 'stream-event',
           data,
         });
-        if (!chunk || chunk.error) throw new Error(t('chatGPTResponseInvalid'));
+        if (!chunk) {
+          throw new ResponsesStreamError(
+            'Responses stream returned an invalid event',
+            'invalid-event',
+          );
+        }
+        if (chunk.error) throw responsesStreamErrorFromEvent(chunk);
         if (chunk.content || chunk.reasoning) {
           content += chunk.content;
           reasoning += chunk.reasoning ?? '';
@@ -197,6 +201,7 @@ export class ChatGPTProvider implements LLMProvider {
       messages,
       tools: this.capability.toolCalling ? (tools ?? []) : [],
       toolChoice: this.capability.toolCalling ? options?.toolChoice : 'none',
+      ...(options?.maxOutputTokens ? { maxOutputTokens: options.maxOutputTokens } : {}),
     });
     if (!body) throw new Error(t('chatGPTResponseInvalid'));
     const send = () =>
@@ -232,6 +237,7 @@ export class ChatGPTProvider implements LLMProvider {
       ...emitted?.(),
     });
     if (!result) throw new Error(t('chatGPTResponseInvalid'));
+    if (result.usage) options?.onUsage?.(result.usage);
     this.observedModel = result.model ?? this.observedModel;
     return result;
   }

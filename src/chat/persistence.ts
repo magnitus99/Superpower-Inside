@@ -1,6 +1,11 @@
 import { TFile, type FileManager, type Vault } from 'obsidian';
 import { t } from '../i18n';
 import type { ChatMessage } from '../llm/providers';
+import {
+  boundMatchInventory,
+  fitMatchInventoryWithinBytes,
+  MAX_PERSISTED_MATCH_INVENTORY_BYTES,
+} from '../search/match-inventory';
 import type {
   ChatMessageWithMeta,
   ChatSession,
@@ -11,6 +16,7 @@ import type {
   AssistantQuestion,
   ToolCallRecord,
 } from './types';
+import { isAutoSearchReason } from './types';
 import { appLogger } from '../utils/logger';
 import {
   planChatMessagesRust,
@@ -18,9 +24,16 @@ import {
   planChatSaveMetadataRust,
   planFolderMentionFilesRust,
   type RustChatMessagePlan,
-} from '../rag/rust-core';
+} from '../core/rust-core';
 import { selectByRustIndices } from '../utils/rust-index-plan';
 import { getToolReinjectionPayload } from './tool-execution';
+import {
+  buildChatDebugTrace,
+  formatChatDebugTraceSection,
+  shouldRecordChatTrace,
+  type ChatTraceConfigSnapshot,
+} from '../debug/chat-trace';
+import type { ChatTraceRuntimeSnapshot } from '../debug/chat-trace-runtime';
 
 export type { ChatMessage } from '../llm/providers';
 
@@ -30,6 +43,9 @@ const MESSAGE_COMMENT_CLOSE = `<!-- /${MESSAGE_PREFIX}-message -->`;
 const ENCODED_BLOCK_ATTR = 'encoding="base64"';
 const CHAT_SESSION_SCHEMA_VERSION = 2;
 const MAX_PERSISTED_TOOL_RESULT_SUMMARY_CHARS = 1_000;
+export const MAX_MESSAGE_META_BYTES = 64 * 1024;
+export const CHAT_SESSION_COMPACTION_THRESHOLD_BYTES = 256 * 1024;
+const MESSAGE_COMMENT_PATTERN = /<!-- superpower-inside-message\s*\r?\n([\s\S]*?)\r?\n-->/g;
 
 interface MessagePersistMeta {
   id: string;
@@ -58,6 +74,10 @@ interface MessagePersistMeta {
   toolRoundLogs?: ChatMessageWithMeta['toolRoundLogs'];
   contextBudgetSnapshot?: ChatMessageWithMeta['contextBudgetSnapshot'];
   dataBoundarySnapshot?: ChatMessageWithMeta['dataBoundarySnapshot'];
+  usageSnapshot?: ChatMessageWithMeta['usageSnapshot'];
+  indexedReviewDiagnostics?: ChatMessageWithMeta['indexedReviewDiagnostics'];
+  indexedReviewNotice?: string;
+  indexedMatchInventory?: ChatMessageWithMeta['indexedMatchInventory'];
   errorKind?: ChatMessageWithMeta['errorKind'];
   errorRetryAt?: string;
   actionHistory?: ChatMessageWithMeta['actionHistory'];
@@ -72,6 +92,40 @@ interface ParsedFrontmatter {
 export interface SaveChatOptions {
   filePath?: string;
   title?: string;
+  /** 켜져 있고 배포 빌드가 아니면 각 답변에 검색·도구·근거 추적을 함께 기록합니다. */
+  debugTrace?: {
+    enabled: boolean;
+    config: ChatTraceConfigSnapshot;
+    runtime?: ChatTraceRuntimeSnapshot;
+  };
+}
+
+/** 답변과 출처를 함께 내보내며 기존 노트는 덮어쓰지 않습니다. */
+export async function saveAnswerNote(
+  vault: Vault,
+  message: ChatMessageWithMeta,
+  folder: string,
+  title: string,
+): Promise<TFile> {
+  await ensureFolder(vault, folder);
+  const path = await buildUniqueFilename(vault, folder, new Date(), sanitizeFilename(title));
+  return vault.create(path, `# ${title}\n\n${formatAnswerNoteContent(message)}\n`);
+}
+
+/** 새 노트와 기존 노트 삽입에서 답변·출처·확인 한계를 같은 형식으로 유지합니다. */
+export function formatAnswerNoteContent(message: ChatMessageWithMeta): string {
+  const lines = [message.content];
+  if (message.stopReason === 'cancelled') lines.push('', t('chatGenerationStopped'));
+  if (message.sourceWarnings?.length) {
+    lines.push('', t('answerNoteLimitations'), '');
+    for (const warning of message.sourceWarnings)
+      lines.push(`- ${warning.label}: ${warning.detail}`);
+  }
+  if (message.citations?.length) {
+    lines.push('', t('answerNoteSources'), '');
+    for (const citation of message.citations) lines.push(formatCitation(citation, true));
+  }
+  return lines.join('\n');
 }
 
 export async function saveChat(
@@ -154,7 +208,11 @@ export async function saveChat(
     '',
     '## Messages',
     '',
-    messages.map((message, index) => formatMessage(message, index + 1)).join('\n\n---\n\n'),
+    messages
+      .map((message, index) =>
+        formatMessage(message, index + 1, buildFormatContext(message, messages, index, options)),
+      )
+      .join('\n\n---\n\n'),
   ].join('\n');
 
   // 빈 content를 가진 메시지가 있으면 경고
@@ -173,6 +231,9 @@ export async function saveChat(
   const content = frontmatter + body.trimEnd() + '\n';
 
   if (existingFile instanceof TFile) {
+    if (comparableChatContent(existingContent) === comparableChatContent(content)) {
+      return existingFile;
+    }
     await vault.modify(existingFile, content);
     return existingFile;
   }
@@ -343,7 +404,43 @@ function redactSensitiveText(value: string): string {
     );
 }
 
-function formatMessage(message: ChatMessageWithMeta, index: number): string {
+/** 메시지별 추적 컨텍스트를 만듭니다. 추적이 꺼져 있으면 undefined입니다. */
+function buildFormatContext(
+  message: ChatMessageWithMeta,
+  messages: readonly ChatMessageWithMeta[],
+  index: number,
+  options?: SaveChatOptions,
+): FormatMessageContext | undefined {
+  const debugTrace = options?.debugTrace;
+  if (!debugTrace || !shouldRecordChatTrace(debugTrace.enabled)) return undefined;
+  if (message.role !== 'assistant') return undefined;
+  let previousUserMessage: ChatMessageWithMeta | undefined;
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    const candidate = messages[cursor];
+    if (candidate?.role === 'user') {
+      previousUserMessage = candidate;
+      break;
+    }
+  }
+  return {
+    previousUserMessage,
+    session: { filePath: options?.filePath, title: options?.title },
+    trace: { config: debugTrace.config, runtime: debugTrace.runtime },
+  };
+}
+
+interface FormatMessageContext {
+  /** 같은 세션에서 직전 사용자 질의입니다. */
+  previousUserMessage?: ChatMessageWithMeta;
+  session?: { filePath?: string; title?: string };
+  trace?: { config: ChatTraceConfigSnapshot; runtime?: ChatTraceRuntimeSnapshot };
+}
+
+function formatMessage(
+  message: ChatMessageWithMeta,
+  index: number,
+  context?: FormatMessageContext,
+): string {
   const toolCalls = message.toolCalls?.map(compactToolCallRecord);
   const meta: MessagePersistMeta = {
     id: message.id,
@@ -371,13 +468,17 @@ function formatMessage(message: ChatMessageWithMeta, index: number): string {
     toolRoundLogs: message.toolRoundLogs,
     contextBudgetSnapshot: message.contextBudgetSnapshot,
     dataBoundarySnapshot: message.dataBoundarySnapshot,
+    usageSnapshot: message.usageSnapshot,
+    indexedReviewDiagnostics: message.indexedReviewDiagnostics,
+    indexedReviewNotice: message.indexedReviewNotice,
+    indexedMatchInventory: message.indexedMatchInventory,
     errorKind: message.errorKind,
     errorRetryAt: message.errorRetryAt,
     actionHistory: message.actionHistory,
   };
   const lines = [
     `${MESSAGE_COMMENT_OPEN}`,
-    JSON.stringify(meta, null, 2),
+    serializeMessageMeta(meta),
     '-->',
     `### ${index}. ${formatRoleLabel(message.role)}`,
     '',
@@ -428,8 +529,131 @@ function formatMessage(message: ChatMessageWithMeta, index: number): string {
     lines.push('', '#### Error', '', ...formatNamedBlock('error', message.errorMessage));
   }
 
+  if (message.role === 'assistant' && context?.trace) {
+    lines.push(
+      ...formatChatDebugTraceSection(
+        buildChatDebugTrace({
+          message,
+          previousUserMessage: context.previousUserMessage,
+          config: context.trace.config,
+          session: context.session,
+          runtime: context.trace.runtime,
+        }),
+      ),
+    );
+  }
+
   lines.push(MESSAGE_COMMENT_CLOSE);
   return lines.join('\n');
+}
+
+function comparableChatContent(content: string): string {
+  return content
+    .replace(/^updated: .*$/m, 'updated: <timestamp>')
+    .replace(/^\| Updated \|.*\|$/m, '| Updated | <timestamp> |');
+}
+
+function utf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
+
+function serializeMessageMeta(meta: MessagePersistMeta): string {
+  const inventory = meta.indexedMatchInventory;
+  if (inventory) {
+    for (const cap of [8, 4, 2, 1, 0]) {
+      const bounded = boundMatchInventory(inventory, cap);
+      const serialized = JSON.stringify({ ...meta, indexedMatchInventory: bounded });
+      if (utf8ByteLength(serialized) <= MAX_MESSAGE_META_BYTES) return serialized;
+    }
+    const rest = { ...meta };
+    delete rest.indexedMatchInventory;
+    delete rest.indexedReviewDiagnostics;
+    const serialized = JSON.stringify(rest);
+    if (utf8ByteLength(serialized) <= MAX_MESSAGE_META_BYTES) return serialized;
+  }
+  const serialized = JSON.stringify(meta);
+  if (utf8ByteLength(serialized) <= MAX_MESSAGE_META_BYTES) return serialized;
+  const withoutDiagnostics = { ...meta };
+  delete withoutDiagnostics.indexedReviewDiagnostics;
+  return JSON.stringify(withoutDiagnostics);
+}
+
+/**
+ * 플러그인이 저장한 메시지 메타 주석만 압축·정규화합니다.
+ * 본문·출처 섹션·프런트매터·손상된 메타는 그대로 보존하며 더 작아질 때만 교체합니다.
+ */
+export function normalizeChatSessionContent(content: string): { content: string; changed: boolean } {
+  let changed = false;
+  const next = content.replace(
+    MESSAGE_COMMENT_PATTERN,
+    (block: string, rawJson: string): string => {
+      try {
+        const meta = JSON.parse(rawJson) as MessagePersistMeta;
+        if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return block;
+        if (meta.indexedMatchInventory) {
+          meta.indexedMatchInventory = fitMatchInventoryWithinBytes(
+            meta.indexedMatchInventory,
+            MAX_PERSISTED_MATCH_INVENTORY_BYTES,
+          );
+        }
+        const compacted = `${MESSAGE_COMMENT_OPEN}\n${serializeMessageMeta(meta)}\n-->`;
+        if (compacted.length >= block.length) return block;
+        changed = true;
+        return compacted;
+      } catch {
+        return block;
+      }
+    },
+  );
+  return changed ? { content: next, changed: true } : { content, changed: false };
+}
+
+export interface ChatSessionCompactionOptions {
+  thresholdBytes?: number;
+  isPathOpen?: (filePath: string) => boolean;
+}
+
+export interface ChatSessionCompactionResult {
+  compacted: number;
+  skipped: number;
+  failed: number;
+}
+
+/** 비대해진 기존 채팅 세션 메타를 한 번 정규화합니다. 실패한 파일은 원본을 유지합니다. */
+export async function compactOversizedChatSessions(
+  vault: Vault,
+  folderPath: string,
+  options: ChatSessionCompactionOptions = {},
+): Promise<ChatSessionCompactionResult> {
+  const threshold = options.thresholdBytes ?? CHAT_SESSION_COMPACTION_THRESHOLD_BYTES;
+  const result: ChatSessionCompactionResult = { compacted: 0, skipped: 0, failed: 0 };
+  for (const file of listChats(vault, folderPath)) {
+    if (file.stat.size < threshold || options.isPathOpen?.(file.path)) {
+      result.skipped += 1;
+      continue;
+    }
+    try {
+      const content = await vault.cachedRead(file);
+      if (!content.includes(MESSAGE_COMMENT_OPEN)) {
+        result.skipped += 1;
+        continue;
+      }
+      const normalized = normalizeChatSessionContent(content);
+      if (!normalized.changed) {
+        result.skipped += 1;
+        continue;
+      }
+      await vault.modify(file, normalized.content);
+      result.compacted += 1;
+    } catch (error) {
+      result.failed += 1;
+      appLogger.warn('Chat session metadata compaction failed.', {
+        source: 'chat.persistence',
+        error,
+      });
+    }
+  }
+  return result;
 }
 
 function formatToolCall(toolCall: ToolCallRecord): string {
@@ -451,10 +675,12 @@ function formatToolCall(toolCall: ToolCallRecord): string {
   return `##### Tool: ${toolCall.name}${server} [${toolCall.status}]${approval}${argsBlock}${resultBlock ?? ''}\n`;
 }
 
-function formatCitation(citation: SourceCitation): string {
+function formatCitation(citation: SourceCitation, linked = false): string {
   const location = [
-    citation.filePath,
-    citation.heading ? `# ${citation.heading}` : '',
+    linked
+      ? `[[${citation.filePath}${citation.heading ? `#${citation.heading}` : ''}]]`
+      : citation.filePath,
+    !linked && citation.heading ? `# ${citation.heading}` : '',
     citation.line !== undefined ? `line ${citation.line}` : '',
   ]
     .filter(Boolean)
@@ -493,7 +719,7 @@ function chatMessageFromRustPlan(plan: RustChatMessagePlan): ChatMessageWithMeta
     toolCalls,
     citations: plan.citations as SourceCitation[] | undefined,
     sourceWarnings: plan.sourceWarnings as SourceValidationWarning[] | undefined,
-    contextAttachments: plan.contextAttachments as ContextAttachment[] | undefined,
+    contextAttachments: restoreContextAttachments(plan.contextAttachments),
     assistantQuestion: plan.assistantQuestion as AssistantQuestion | undefined,
     branchOf: plan.branchOf,
     branchRoot: plan.branchRoot,
@@ -506,10 +732,29 @@ function chatMessageFromRustPlan(plan: RustChatMessagePlan): ChatMessageWithMeta
     contextBudgetSnapshot:
       plan.contextBudgetSnapshot as ChatMessageWithMeta['contextBudgetSnapshot'],
     dataBoundarySnapshot: plan.dataBoundarySnapshot as ChatMessageWithMeta['dataBoundarySnapshot'],
+    usageSnapshot: plan.usageSnapshot,
+    indexedReviewDiagnostics:
+      plan.indexedReviewDiagnostics as ChatMessageWithMeta['indexedReviewDiagnostics'],
+    indexedReviewNotice: plan.indexedReviewNotice,
+    indexedMatchInventory: boundMatchInventory(plan.indexedMatchInventory),
     errorKind: plan.errorKind as ChatMessageWithMeta['errorKind'],
     errorRetryAt: plan.errorRetryAt,
     actionHistory: plan.actionHistory as ChatMessageWithMeta['actionHistory'],
   };
+}
+
+function restoreContextAttachments(raw: unknown): ContextAttachment[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.map((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      return entry as ContextAttachment;
+    }
+    const { autoRagReason, ...rest } = entry as Record<string, unknown>;
+    if (rest.autoSearchReason === undefined && isAutoSearchReason(autoRagReason)) {
+      return { ...rest, autoSearchReason: autoRagReason } as unknown as ContextAttachment;
+    }
+    return rest as unknown as ContextAttachment;
+  });
 }
 
 function restoreCompactToolResumePayloads(
@@ -686,12 +931,18 @@ function formatDateForFilename(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}-${pad(date.getMinutes())}`;
 }
 
-async function buildUniqueFilename(vault: Vault, folder: string, date: Date): Promise<string> {
-  const baseName = formatDateForFilename(date);
-  let candidate = `${folder}/${baseName}.md`;
+async function buildUniqueFilename(
+  vault: Vault,
+  folder: string,
+  date: Date,
+  name?: string,
+): Promise<string> {
+  const baseName = name ?? formatDateForFilename(date);
+  const prefix = folder ? `${folder}/` : '';
+  let candidate = `${prefix}${baseName}.md`;
   let index = 2;
   while (await vault.adapter.exists(candidate)) {
-    candidate = `${folder}/${baseName}-${index}.md`;
+    candidate = `${prefix}${baseName}-${index}.md`;
     index++;
   }
   return candidate;

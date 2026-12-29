@@ -71,6 +71,113 @@ function normalizedReadResult(path: string): string {
 }
 
 describe('적극적 도구 오케스트레이션 경계', () => {
+  it('mixed 요청의 외부 전용 catalog는 native 볼트 도구를 요구하지 않는다', () => {
+    const external: ToolDefinition = {
+      type: 'function',
+      function: {
+        name: 'remote_lookup',
+        description: 'MCP server "external". Remote lookup.',
+        parameters: { type: 'object', properties: {} },
+      },
+    };
+    const plan = planAgenticToolTurn({
+      question: '내 볼트 근거와 @external 자료를 비교해줘',
+      contextAttachments: [
+        {
+          id: 'scope',
+          type: 'folder',
+          name: 'Synthetic',
+          label: 'Synthetic',
+          status: 'attached',
+          scopeOnly: true,
+        },
+      ],
+      explicitToolServerCount: 1,
+      explicitToolServerNames: ['external'],
+      toolDefinitions: [external],
+      toolCalls: [],
+      phase: 'initial',
+      round: 0,
+      maxRounds: 3,
+    });
+    expect(plan).not.toBeNull();
+    expect(plan?.requiredExternalServerNames).toEqual(['external']);
+    expect(plan?.requiredToolNames.every((name) => name === 'remote_lookup')).toBe(true);
+    expect(
+      selectAgenticToolDefinitions(
+        [external],
+        plan?.requiredToolNames,
+        plan?.requiredExternalServerNames,
+      ),
+    ).toEqual([external]);
+  });
+
+  it('자동 검색을 허용한 비교는 볼트라는 단어가 없어도 원문 조사를 요구한다', () => {
+    expect(
+      planAgenticToolTurn({
+        question: '구리 저장소와 유리 큐의 지연 차이를 설명해줘',
+        contextAttachments: [
+          { id: 'rag:auto', type: 'rag', name: 'auto', label: 'RAG', status: 'low-relevance' },
+        ],
+        explicitToolServerCount: 0,
+        toolDefinitions: definitions,
+        toolCalls: [],
+        phase: 'initial',
+        round: 0,
+        maxRounds: 10,
+      }),
+    ).toMatchObject({ requiresEvidence: true, toolChoice: 'required', nextAction: 'use-tool' });
+  });
+  it.each(['initial', 'after-tools'] as const)(
+    '%s에서 멘션하지 않은 MCP의 설명과 스키마도 모델에 제공한다',
+    (phase) => {
+      const external: ToolDefinition = {
+        type: 'function',
+        function: {
+          name: 'remote_search',
+          description: 'MCP server "remote". Actual tool "remote_search". Search remote evidence.',
+          parameters: {
+            type: 'object',
+            properties: { query: { type: 'string' } },
+            required: ['query'],
+          },
+        },
+      };
+      const catalog = [...definitions, external];
+      const plan = planAgenticToolTurn({
+        question: '내 노트에서 배포 근거를 조사해줘',
+        contextAttachments: [],
+        explicitToolServerCount: 0,
+        toolDefinitions: catalog,
+        toolCalls:
+          phase === 'initial'
+            ? []
+            : [
+                {
+                  id: 'search',
+                  name: 'superpower_inside_search',
+                  arguments: '{"query":"release"}',
+                  status: 'success',
+                  normalizedResult: normalizedSearchResult(['Decision.md']),
+                },
+              ],
+        phase,
+        round: phase === 'initial' ? 0 : 1,
+        maxRounds: 10,
+      });
+
+      expect(plan).not.toBeNull();
+      expect(plan?.requiredExternalServerNames).toEqual([]);
+      expect(
+        selectAgenticToolDefinitions(
+          catalog,
+          plan?.requiredToolNames,
+          plan?.requiredExternalServerNames,
+        ),
+      ).toContainEqual(external);
+    },
+  );
+
   it('질문에 필요한 후보를 읽은 뒤에는 다른 검색 후보를 모두 읽도록 강제하지 않는다', () => {
     const plan = planAgenticToolTurn({
       question: '내 노트에서 이 구절의 앞뒤 원문을 읽고 누가 말했는지 알려줘',
@@ -287,15 +394,15 @@ describe('적극적 도구 오케스트레이션 경계', () => {
 
   it('자동으로 부분 첨부된 폴더도 명시적인 볼트 조사를 완료한 근거로 취급하지 않는다', () => {
     const attachment: ContextAttachment = {
-      id: 'folder:auto:neville',
+      id: 'folder:auto:quillon',
       type: 'folder',
       name: 'neville',
       label: 'neville',
       status: 'partial',
-      sourceIds: ['vault:neville/A Lesson in Scripture.txt:1-30'],
+      sourceIds: ['vault:quillon/A Short Ledger.txt:1-30'],
     };
     const plan = planAgenticToolTurn({
-      question: '이 볼트에서 Neville과 성경 관련 노트를 각각 조사해줘',
+      question: '이 볼트에서 Quillon과 기록 보관소 관련 노트를 각각 조사해줘',
       contextAttachments: [attachment],
       explicitToolServerCount: 0,
       toolDefinitions: definitions,

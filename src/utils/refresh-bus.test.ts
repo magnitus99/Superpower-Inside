@@ -33,12 +33,12 @@ describe('RefreshBus', () => {
 
   it('서로 다른 도메인은 독립적으로 동작한다', () => {
     const bus = new RefreshBus();
-    const ragHandler = vi.fn();
+    const searchHandler = vi.fn();
     const mcpHandler = vi.fn();
-    bus.on('rag', ragHandler);
+    bus.on('rag', searchHandler);
     bus.on('mcp', mcpHandler);
     bus.emit('rag', { status: 'success' });
-    expect(ragHandler).toHaveBeenCalledOnce();
+    expect(searchHandler).toHaveBeenCalledOnce();
     expect(mcpHandler).not.toHaveBeenCalled();
   });
 

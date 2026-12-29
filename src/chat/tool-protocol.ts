@@ -1,7 +1,7 @@
 import { NATIVE_VAULT_TOOL_NAME } from '../agent/native-vault-tool';
 import { t } from '../i18n';
 import type { ToolDefinition } from '../llm/providers';
-import { planCompatibilityToolCallsRust, stripCompatibilityToolCallsRust } from '../rag/rust-core';
+import { planCompatibilityToolCallsRust, stripCompatibilityToolCallsRust } from '../core/rust-core';
 import type { ToolCallRecord } from './types';
 
 export interface CompatibilityToolParseResult {
@@ -27,7 +27,11 @@ const MAX_COMPATIBILITY_TOOL_CALLS_PER_TURN = 8;
  */
 export function createToolEvidencePrompt(definitions: readonly ToolDefinition[]): string {
   if (definitions.length === 0) return '';
-  const shared = [t('llmEvidenceDataBoundary'), t('llmToolEvidenceContract')].join('\n');
+  const shared = [
+    t('llmEvidenceDataBoundary'),
+    t('llmToolEvidenceContract'),
+    t('llmVaultInvestigationWorkflow'),
+  ].join('\n');
   if (
     !definitions.some((definition) => {
       const name = definition.function.name;
@@ -40,8 +44,7 @@ export function createToolEvidencePrompt(definitions: readonly ToolDefinition[])
   return [
     shared,
     '[Superpower Inside proactive research and evidence contract]',
-    'Use the available tools proactively whenever the answer depends on vault contents, paths, links, counts, the current chat session, or explicitly connected MCP data. Do not wait for the user to repeat a request to investigate.',
-    'For find, investigate, compare, analyze, summarize, or explain requests over connected data: search or list candidates, read the most relevant original sources, repair one invalid call when possible, then answer the latest user objective.',
+    'For the unresolved part of find, investigate, compare, analyze, summarize, or explain requests over connected data: search or list candidates, read the original sources you need, repair one invalid call when possible, then answer the latest user objective.',
     t('llmVerifiedCandidateBoundary'),
     'Keep the latest user objective and every explicit subquestion across all tool rounds. Do not drift back to an older question or answer only an easy metadata fragment.',
     'Stop calling tools when the evidence is sufficient. Then provide a direct, complete answer rather than another progress update or a description of future work.',
@@ -65,7 +68,7 @@ export function createCompatibilityToolPrompt(definitions: readonly ToolDefiniti
   return [
     '[Superpower Inside tool protocol]',
     t('llmEvidenceDataBoundary'),
-    'Follow the proactive research and evidence contract below. Do not guess connected data or file contents.',
+    'Follow the evidence contract below. Do not guess connected data or file contents.',
     'Return each tool request as exactly one block and no answer text in that turn:',
     '<tool_call>{"name":"tool_name","arguments":{}}</tool_call>',
     'After a tool result, follow the latest agent checkpoint: call the next required tool or, when evidence is sufficient, answer the current objective completely.',

@@ -3,7 +3,7 @@ import {
   normalizeReasoningChunkRust,
   normalizeReasoningStreamRust,
   splitReasoningTagsRust,
-} from '../rag/rust-core';
+} from '../core/rust-core';
 import type { StreamChunk } from './providers';
 
 /** Rust 상태를 다음 네트워크 델타로 전달한다. 전체 답변은 재파싱하지 않는다. */
@@ -20,12 +20,13 @@ export function createStreamingReasoningSink(
     );
     if (!normalized) throw new Error('Invalid reasoning stream state');
     state = JSON.stringify(normalized.state);
-    if (normalized.content || normalized.reasoning || chunk.toolCalls?.length) {
+    if (normalized.content || normalized.reasoning || chunk.toolCalls?.length || chunk.usage) {
       onChunk({
         content: normalized.content,
         done: false,
         ...(normalized.reasoning ? { reasoning: normalized.reasoning } : {}),
         ...(chunk.toolCalls ? { toolCalls: chunk.toolCalls } : {}),
+        ...(chunk.usage ? { usage: chunk.usage } : {}),
       });
     }
     if (chunk.done) onChunk({ content: '', done: true });

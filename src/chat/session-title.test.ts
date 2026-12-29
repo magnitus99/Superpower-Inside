@@ -4,7 +4,12 @@ import type { ChatMessageWithMeta, SessionState } from './types';
 import { summarizeSessionTitle } from './session-title';
 
 function setup() {
-  const session: SessionState = { filePath: null, title: '임시 제목', isDirty: false };
+  const session: SessionState = {
+    filePath: null,
+    title: '임시 제목',
+    isDirty: false,
+    providerSessionId: 'spi-test',
+  };
   const messages: ChatMessageWithMeta[] = [
     {
       id: 'u',

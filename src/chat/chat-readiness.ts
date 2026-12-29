@@ -1,66 +1,74 @@
 import { t } from '../i18n';
+import type { SearchIndexingProgressSummary } from '../core/indexing-progress';
+import { getSearchIndexingProgressDisplay } from '../core/indexing-progress-view';
 
 export type ChatReadinessStatus = 'ready' | 'degraded' | 'blocked';
-export type ChatReadinessSeverity = 'ok' | 'notice' | 'blocking';
-export type ChatReadinessItemKind = 'provider' | 'model' | 'rag' | 'mcp' | 'save-folder';
-export type ChatReadinessAction =
-  | 'configure-provider'
-  | 'select-model'
-  | 'index-rag'
-  | 'reconnect-mcp'
-  | 'set-save-folder';
+export type ChatReadinessSeverity = 'notice' | 'blocking';
+export type ChatReadinessItemKind = 'provider' | 'model' | 'rag';
+export type ChatReadinessAction = 'configure-provider' | 'select-model';
+/** 검색 준비 상태. 준비되지 않아도 질문은 보낼 수 있습니다. */
+export type ChatRetrievalReadiness = 'ready' | 'preparing' | 'degraded';
+/** 키워드 색인의 현재 수명 주기 상태입니다. */
+export type ChatKeywordIndexState = 'disabled' | 'loading' | 'ready' | 'unavailable';
 
 export interface ChatReadinessInput {
   enabledProviderCount: number;
   availableModelCount: number;
   selectedModel: string;
-  ragEnabled: boolean;
-  ragReady: boolean;
-  ragIndexing: boolean;
-  configuredMcpServerCount: number;
-  connectedMcpServerCount: number;
-  saveFolderConfigured: boolean;
+  retrieval: ChatRetrievalReadiness;
+  /** 진행 중인 색인 요약입니다. 있으면 단계·문서 범위·남은 시간을 함께 보여 줍니다. */
+  indexing?: SearchIndexingProgressSummary | null;
 }
+
+export type ChatReadinessTone = 'neutral' | 'warning' | 'danger';
 
 export interface ChatReadinessItem {
   kind: ChatReadinessItemKind;
   severity: ChatReadinessSeverity;
+  /** 상태 문구의 톤 마크. 중립은 빈 원, 주의는 마름모, 막힘은 정사각형입니다. */
+  tone: ChatReadinessTone;
   label: string;
   detail: string;
   action?: ChatReadinessAction;
 }
 
 export interface ChatReadinessSnapshot {
+  /** ready에서도 building 안내 items는 남을 수 있으며 검색 가능 상태를 낮추지 않습니다. */
   status: ChatReadinessStatus;
   blocksSend: boolean;
   primaryText: string;
   items: ChatReadinessItem[];
 }
 
-export interface ChatReadinessActionButtonState {
-  text: string;
-  disabled: boolean;
-  loading: boolean;
+export interface ChatRetrievalRuntimeState {
+  /** 검색 런타임 초기화가 아직 진행 중입니다. */
+  initializing: boolean;
+  /** 초기화 실패·건너뜀처럼 스스로 풀리지 않는 제한입니다. */
+  failed: boolean;
+  keywordIndex: ChatKeywordIndexState;
+  indexing: boolean;
 }
 
 /**
- * 준비 항목 액션 버튼의 표시 상태를 계산한다.
+ * 준비되지 않은 검색 상태를 사용자에게 보여 줄 한 단계로 요약합니다.
  *
- * 진행 중인 액션은 다시 그려진 뒤에도 로딩 상태를 유지해야 하므로
- * 뷰는 보류 중인 액션 식별자를 함께 넘긴다.
+ * 실패가 확인된 제한만 degraded로 남기고, 로딩·색인 갱신은 preparing으로 묶습니다.
+ * 어느 상태도 질문 전송을 막지 않습니다.
  */
-export function resolveChatReadinessActionButtonState(input: {
-  action: ChatReadinessAction;
-  pendingAction: ChatReadinessAction | null;
-  label: string;
-  loadingLabel: string;
-}): ChatReadinessActionButtonState {
-  const loading = input.action === input.pendingAction;
-  return {
-    text: loading ? input.loadingLabel : input.label,
-    disabled: loading,
-    loading,
-  };
+export function resolveChatRetrievalReadiness(
+  state: ChatRetrievalRuntimeState,
+): ChatRetrievalReadiness {
+  if (state.failed || state.keywordIndex === 'unavailable') {
+    return 'degraded';
+  }
+  if (state.initializing || state.keywordIndex === 'loading' || state.indexing) return 'preparing';
+  return 'ready';
+}
+
+/** 색인 진행 중이면 공유 진행 안내와 같은 한 줄 설명을 돌려줍니다. */
+export function describeIndexingProgress(indexing: SearchIndexingProgressSummary | null): string {
+  if (!indexing) return t('chatReadinessSearchIndexingDetail');
+  return getSearchIndexingProgressDisplay(indexing).detail;
 }
 
 /** 현재 입력으로 준비 상태 스냅샷을 만든다. */
@@ -71,6 +79,7 @@ export function createChatReadinessSnapshot(input: ChatReadinessInput): ChatRead
     items.push({
       kind: 'provider',
       severity: 'blocking',
+      tone: 'danger',
       label: t('chatReadinessProviderMissing'),
       detail: t('chatReadinessProviderMissingDetail'),
       action: 'configure-provider',
@@ -79,54 +88,37 @@ export function createChatReadinessSnapshot(input: ChatReadinessInput): ChatRead
     items.push({
       kind: 'model',
       severity: 'blocking',
+      tone: 'danger',
       label: t('chatReadinessModelMissing'),
       detail: t('chatReadinessModelMissingDetail'),
-      action: 'select-model',
+      action: input.availableModelCount > 0 ? 'select-model' : 'configure-provider',
     });
   }
 
-  if (input.ragEnabled && !input.ragReady) {
+  // 전송을 막는 문제가 있을 때는 검색 안내로 주의를 나누지 않습니다.
+  if (
+    !items.some((item) => item.severity === 'blocking') &&
+    (input.retrieval !== 'ready' || input.indexing)
+  ) {
+    const preparing = input.retrieval === 'preparing';
+    const display = input.indexing ? getSearchIndexingProgressDisplay(input.indexing) : null;
     items.push({
       kind: 'rag',
       severity: 'notice',
-      label: input.ragIndexing ? t('chatReadinessRagIndexing') : t('chatReadinessRagNotReady'),
-      detail: input.ragIndexing
-        ? t('chatReadinessRagIndexingDetail')
-        : t('chatReadinessRagNotReadyDetail'),
-      action: 'index-rag',
-    });
-  }
-
-  if (
-    input.configuredMcpServerCount > 0 &&
-    input.connectedMcpServerCount < input.configuredMcpServerCount
-  ) {
-    items.push({
-      kind: 'mcp',
-      severity: 'notice',
-      label: t('chatReadinessMcpPartial'),
-      detail: t('chatReadinessMcpPartialDetail', {
-        connected: input.connectedMcpServerCount,
-        total: input.configuredMcpServerCount,
-      }),
-      action: 'reconnect-mcp',
-    });
-  }
-
-  if (!input.saveFolderConfigured) {
-    items.push({
-      kind: 'save-folder',
-      severity: 'notice',
-      label: t('chatReadinessSaveFolderMissing'),
-      detail: t('chatReadinessSaveFolderMissingDetail'),
-      action: 'set-save-folder',
+      tone: display?.tone ?? (preparing ? 'neutral' : 'warning'),
+      label:
+        display?.headline ??
+        t(preparing ? 'chatReadinessSearchIndexing' : 'chatReadinessSearchNotReady'),
+      detail: display
+        ? display.detail
+        : t(preparing ? 'chatReadinessSearchIndexingDetail' : 'chatReadinessSearchNotReadyDetail'),
     });
   }
 
   const blocksSend = items.some((item) => item.severity === 'blocking');
   const status: ChatReadinessStatus = blocksSend
     ? 'blocked'
-    : items.length > 0
+    : input.retrieval !== 'ready'
       ? 'degraded'
       : 'ready';
   return {
@@ -136,7 +128,7 @@ export function createChatReadinessSnapshot(input: ChatReadinessInput): ChatRead
       status === 'ready'
         ? t('chatReadinessReady')
         : status === 'blocked'
-          ? t('chatReadinessBlocked')
+          ? items[0].label
           : t('chatReadinessDegraded'),
     items,
   };

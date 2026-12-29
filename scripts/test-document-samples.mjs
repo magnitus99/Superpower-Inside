@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { Worker } from 'node:worker_threads';
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
 const directory = process.argv[2];
@@ -11,8 +12,8 @@ const root = new URL('../', import.meta.url);
 const compiled = await build({
   stdin: {
     contents:
-      "export * from './src/rag/rust-core'; export { chunkSourceDocument } from './src/rag/source-document'; export { XLSX_WORKER_SOURCE } from './generated/xlsx-worker-source'; export { RAG_WASM_BASE64 } from './src/rag/rag-wasm-bytes';",
-    resolveDir: root.pathname,
+      "export * from './src/core/rust-core'; export { XLSX_WORKER_SOURCE } from './.local/generated/xlsx-worker-source'; export { CORE_WASM_BASE64 } from './.local/generated/core-wasm-bytes';",
+    resolveDir: fileURLToPath(root),
     loader: 'ts',
   },
   bundle: true,
@@ -27,9 +28,15 @@ const formats = new Set([
   'pdf',
   'epub',
   'docx',
+  'dotx',
   'odt',
+  'odp',
+  'ods',
   'pptx',
+  'potx',
+  'ppsx',
   'xlsx',
+  'xltx',
   'hwpx',
   'md',
   'txt',
@@ -54,7 +61,7 @@ for (const entry of await readdir(directory, { withFileTypes: true })) {
   const row = summary.get(extension) ?? { checked: 0, passed: 0, reasons: {} };
   row.checked++;
   try {
-    const plan = core.planRagFileIndexabilityRust(
+    const plan = core.planSearchFileIndexabilityRust(
       [{ filePath: file.path, fileName: file.name, extension, size: bytes.length }],
       [],
       [],
@@ -64,24 +71,21 @@ for (const entry of await readdir(directory, { withFileTypes: true })) {
     const source =
       extension === 'pdf'
         ? await extractPdf(bytes)
-        : extension === 'xlsx'
+        : extension === 'xlsx' || extension === 'xltx'
           ? await extractXlsx(bytes)
           : core.isExtractableSourceExtensionRust(extension)
             ? core.extractSourceTextRust(extension, bytes)
             : { ok: true, text: new TextDecoder().decode(bytes), segments: [] };
     assert(source?.ok, source?.reason ?? 'unavailable');
     assert(source.text.trim(), 'empty');
-    const chunks = core.chunkSourceDocument(
-      file,
-      source.text,
-      { chunkSize: 1000, overlap: 100 },
-      source.segments,
+    const prepared = core.prepareSourceTextRust(
+      extension,
+      { ok: true, format: extension, text: source.text, segments: source.segments ?? [], reason: null },
+      { path: file.path },
     );
-    assert(chunks.length > 0, 'chunks');
-    assert(
-      chunks.every((chunk) => chunk.metadata.filePath === file.path),
-      'source-path',
-    );
+    assert(prepared?.ok, 'chunks');
+    assert(prepared.prepared?.bodyPlan, 'chunks');
+    assert(prepared.prepared.contentHash?.length === 8, 'source-path');
     row.passed++;
   } catch (error) {
     // 원문이나 파일 경로를 포함할 수 있는 오류 메시지는 공개하지 않습니다.
@@ -137,7 +141,7 @@ async function extractXlsx(bytes) {
         clearTimeout(timer);
         reject(new Error('worker-failed'));
       });
-      worker.postMessage({ bytes, wasmBase64: core.RAG_WASM_BASE64 }, [bytes.buffer]);
+      worker.postMessage({ bytes, wasmBase64: core.CORE_WASM_BASE64 }, [bytes.buffer]);
     });
     if (!result.ok) return result;
     return {
@@ -162,7 +166,7 @@ process.exitCode = failures > 0 ? 1 : 0;
 
 /** 실제 배포 PDF worker를 사용하며 OCR 자산 요청은 별도 검증으로 남깁니다. */
 async function extractPdf(bytes) {
-  const source = await readFile(new URL('../pdf-worker.js', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../.local/plugin/pdf-worker.js', import.meta.url), 'utf8');
   const worker = new Worker(
     `
     const { parentPort } = require('node:worker_threads');

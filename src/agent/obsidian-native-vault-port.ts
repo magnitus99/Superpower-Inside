@@ -1,9 +1,5 @@
 import { TFile, TFolder, getAllTags, type App } from 'obsidian';
-import type { QueryResult } from '../rag/query';
-import type {
-  RetrievalProviderDiagnostic,
-  RetrievalProviderReadiness,
-} from '../rag/retrieval-pipeline';
+import type { QueryResult } from './native-vault-query-types';
 import {
   createContextPreviewRust,
   planSourceMetadataRust,
@@ -15,12 +11,13 @@ import {
   planNativeVaultReadRangeRust,
   planNativeVaultSearchRrfRust,
   planNativeVaultStatsRust,
+  isExtractableSourceExtensionRust,
   isSourceRevisionCurrentRust,
   normalizeVaultLinkTargetRust,
   type RustNativeVaultToolRequest,
   type RustNativeVaultFilters,
   type RustNativeVaultLexicalState,
-} from '../rag/rust-core';
+} from '../core/rust-core';
 import type { SourceCitation } from '../chat/types';
 import { t } from '../i18n';
 import type {
@@ -34,10 +31,8 @@ import type {
   NativeVaultToolPort,
 } from './native-vault-tool';
 import { truncateUtf8Text } from '../utils/text-budget';
-import { readSourceFileSnapshot } from '../rag/source-snapshot';
-import { readSourceText } from '../rag/source-access';
-import type { SourceProcessingSummary } from '../rag/source-processing';
-import { appLogger } from '../utils/logger';
+import { readSourceFileSnapshot, type SourceFileSnapshot } from '../core/source-snapshot';
+import { readSourceText } from '../core/source-access';
 
 const MAX_READ_LINES = 400;
 const LEXICAL_READ_BATCH_SIZE = 8;
@@ -45,6 +40,8 @@ const MAX_RETRIEVAL_SOURCES = 8;
 const MAX_RELATED_SEED_LINES = 80;
 const MAX_RELATED_SEED_BYTES = 12 * 1024;
 const MAX_INDEXED_EVIDENCE_LINES = 80;
+const MAX_SNAPSHOT_CACHE_FILES = 128;
+const MAX_SNAPSHOT_CACHE_CHARS = 4 * 1024 * 1024;
 
 export interface NativeVaultQueryEngineLike {
   query(
@@ -54,10 +51,6 @@ export interface NativeVaultQueryEngineLike {
     filePathPrefixes?: readonly string[],
     options?: { signal?: AbortSignal },
   ): Promise<QueryResult[]>;
-  getLastRetrievalDiagnostics?(): readonly RetrievalProviderDiagnostic[];
-  getIndexReadiness?(
-    files: readonly { path: string; mtime: number; size: number }[],
-  ): Promise<RetrievalProviderReadiness | null>;
 }
 
 export interface NativeVaultFileScope {
@@ -84,10 +77,6 @@ interface IndexedSearchCandidate {
 
 interface IndexedSearchAttempt {
   candidates: IndexedSearchCandidate[];
-  diagnosticsByQuery: RetrievalProviderDiagnostic[][];
-  indexReadiness: RetrievalProviderReadiness | null;
-  inventoryFiles: readonly TFile[] | null;
-  failed: boolean;
 }
 
 interface LexicalSearchCandidate {
@@ -96,16 +85,22 @@ interface LexicalSearchCandidate {
   hit: NativeVaultSearchHit;
 }
 
+interface NativeVaultReadSnapshot {
+  file: TFile;
+  source: SourceFileSnapshot;
+  lines?: string[];
+  metadata?: NativeVaultReadResult['metadata'];
+}
+
 export class ObsidianNativeVaultToolPort implements NativeVaultToolPort {
   private listSnapshot: NativeVaultListSnapshot | null = null;
+  private readonly sourceSnapshots = new Map<string, NativeVaultReadSnapshot>();
+  private snapshotChars = 0;
 
   constructor(
     private readonly app: App,
     private readonly fileScope: NativeVaultFileScope,
     private readonly getQueryEngine: () => NativeVaultQueryEngineLike | null = () => null,
-    private readonly getSourceProcessing?: (
-      files: readonly TFile[],
-    ) => Promise<SourceProcessingSummary | null>,
   ) {}
 
   async search(
@@ -114,6 +109,8 @@ export class ObsidianNativeVaultToolPort implements NativeVaultToolPort {
   ): Promise<NativeVaultSearchResult> {
     throwIfAborted(signal);
     const queries = getSearchQueries(request);
+    // 폴더·필터 없이 볼트 전체를 훑는 라이브 폴백에서만 추출 비용이 큰 문서를 건너뜁니다.
+    const blindLiveFallback = !request.path.trim() && request.filters === undefined;
     const filteredFiles = request.filters
       ? this.filterFiles(await this.fileScope.listCandidateFiles(), request.filters, request.path)
       : undefined;
@@ -140,39 +137,29 @@ export class ObsidianNativeVaultToolPort implements NativeVaultToolPort {
           (candidate) => !allowedPaths || allowedPaths.has(candidate.result.sourcePath),
         ),
       );
-      const needsLiveLexicalFallback =
-        visible.length === 0 ||
-        request.filters !== undefined ||
-        shouldUseLiveLexicalFallback(indexedAttempt);
       if (visible.length > 0) {
         const indexedResult = await this.verifyCurrentSearchEvidence(
           buildIndexedSearchResult(request, queries, visible),
           signal,
           visible,
         );
-        if (!needsLiveLexicalFallback && indexedResult.hits.length > 0) return indexedResult;
-        const files =
-          filteredFiles ??
-          indexedAttempt.inventoryFiles ??
-          (await this.fileScope.listCandidateFiles());
-        const lexicalResult = await this.searchLexically(request, queries, files, signal);
+        // 정상 인덱스의 상위 후보가 있어도 본문 전체의 어휘 일치를 함께 확인합니다.
+        const files = filteredFiles ?? (await this.fileScope.listCandidateFiles());
+        const lexicalResult = await this.searchLexically(
+          request,
+          queries,
+          files,
+          signal,
+          blindLiveFallback,
+        );
         return lexicalResult.hits.length > 0
           ? mergeIndexedAndLexicalSearchResults(request, queries, indexedResult, lexicalResult)
           : indexedResult;
       }
-      if (!needsLiveLexicalFallback) {
-        return buildSearchResult(request.query, queries, request.path, request.match, [], {
-          // topK 인덱스 miss도 전체 Vault 부재를 증명하지 않습니다.
-          truncated: true,
-        });
-      }
     }
 
-    const files =
-      filteredFiles ??
-      indexedAttempt?.inventoryFiles ??
-      (await this.fileScope.listCandidateFiles());
-    return this.searchLexically(request, queries, files, signal);
+    const files = filteredFiles ?? (await this.fileScope.listCandidateFiles());
+    return this.searchLexically(request, queries, files, signal, blindLiveFallback);
   }
 
   async read(
@@ -186,9 +173,11 @@ export class ObsidianNativeVaultToolPort implements NativeVaultToolPort {
       throw new Error(t('nativeVaultFileUnreadable', { path: request.path }));
     }
     throwIfAborted(signal);
-    const content = (await awaitWithAbort(readSourceText(this.app.vault, file), signal)).text;
-    throwIfAborted(signal);
-    const lines = content.split('\n');
+    const snapshot = await this.getSourceSnapshot(file, signal);
+    if (!snapshot) throw new Error(t('nativeVaultFileUnreadable', { path: request.path }));
+    snapshot.lines ??= snapshot.source.content.split('\n');
+    snapshot.metadata ??= planSourceMetadataRust(snapshot.source.content) ?? undefined;
+    const { lines, metadata } = snapshot;
     const range = planNativeVaultReadRangeRust(
       lines.length,
       request.startLine,
@@ -204,7 +193,6 @@ export class ObsidianNativeVaultToolPort implements NativeVaultToolPort {
     }
     selectedLines[0] = firstLine.slice(startOffset);
     const selectedContent = selectedLines.join('\n');
-    const metadata = planSourceMetadataRust(content) ?? undefined;
     const citation = createCitation(
       file.path,
       range.startLine,
@@ -394,18 +382,7 @@ export class ObsidianNativeVaultToolPort implements NativeVaultToolPort {
     throwIfAborted(signal);
     const plan = planNativeVaultStatsRust(files.map((file) => file.stat.size));
     if (!plan) throw new Error(t('nativeVaultStatsFailed'));
-    let processing: SourceProcessingSummary | null | undefined;
-    try {
-      processing = await this.getSourceProcessing?.(files);
-    } catch (error) {
-      throwIfAborted(signal);
-      appLogger.warn('Source processing diagnostics unavailable.', {
-        source: 'agent.vault.stats',
-        error,
-      });
-    }
-    throwIfAborted(signal);
-    return { action: 'stats', ...plan, ...(processing ? { processing } : {}), citations: [] };
+    return { action: 'stats', ...plan, citations: [] };
   }
 
   private async tryIndexedSearch(
@@ -419,27 +396,6 @@ export class ObsidianNativeVaultToolPort implements NativeVaultToolPort {
     if (filteredFiles?.length === 0) return null;
 
     const candidates: IndexedSearchCandidate[] = [];
-    const diagnosticsByQuery: RetrievalProviderDiagnostic[][] = [];
-    let indexReadiness: RetrievalProviderReadiness | null = null;
-    let inventoryFiles: readonly TFile[] | null = null;
-    let failed = false;
-    if (engine.getIndexReadiness) {
-      try {
-        throwIfAborted(signal);
-        inventoryFiles = await this.fileScope.listCandidateFiles();
-        throwIfAborted(signal);
-        indexReadiness = await engine.getIndexReadiness(
-          inventoryFiles.map((file) => ({
-            path: file.path,
-            mtime: file.stat.mtime,
-            size: file.stat.size,
-          })),
-        );
-      } catch (error) {
-        if (isAbortError(error) || signal?.aborted) throw error;
-        failed = true;
-      }
-    }
     for (let queryIndex = 0; queryIndex < queries.length; queryIndex++) {
       const query = queries[queryIndex];
       if (!query) continue;
@@ -470,15 +426,11 @@ export class ObsidianNativeVaultToolPort implements NativeVaultToolPort {
             result,
           })),
         );
-        const queryDiagnostics = engine.getLastRetrievalDiagnostics?.() ?? [];
-        diagnosticsByQuery.push([...queryDiagnostics]);
       } catch (error) {
         if (isAbortError(error) || signal?.aborted) throw error;
-        failed = true;
-        diagnosticsByQuery.push([]);
       }
     }
-    return { candidates, diagnosticsByQuery, indexReadiness, inventoryFiles, failed };
+    return { candidates };
   }
 
   private async filterVisibleIndexedCandidates(
@@ -541,9 +493,10 @@ export class ObsidianNativeVaultToolPort implements NativeVaultToolPort {
     const file = this.resolveVaultFile(hit.path);
     if (!file) return hit;
     try {
-      const snapshot = await awaitWithAbort(readSourceFileSnapshot(this.app.vault, file), signal);
+      const cached = await this.getSourceSnapshot(file, signal);
       throwIfAborted(signal);
-      if (!snapshot) return hit;
+      if (!cached) return hit;
+      const snapshot = cached.source;
       const source = candidates.find(
         (candidate) =>
           candidate.result.sourcePath === hit.path &&
@@ -564,7 +517,7 @@ export class ObsidianNativeVaultToolPort implements NativeVaultToolPort {
       )
         return hit;
       const content = snapshot.content;
-      const lines = content.split('\n');
+      const lines = (cached.lines ??= content.split('\n'));
       const range = planNativeVaultReadRangeRust(
         lines.length,
         hit.startLine,
@@ -581,7 +534,7 @@ export class ObsidianNativeVaultToolPort implements NativeVaultToolPort {
         startLine: range.startLine,
         endLine: range.endLine,
         preview,
-        metadata: planSourceMetadataRust(content) ?? undefined,
+        metadata: (cached.metadata ??= planSourceMetadataRust(content) ?? undefined),
         recommendedReadRange: {
           startLine: range.startLine,
           endLine: range.endLine,
@@ -608,18 +561,28 @@ export class ObsidianNativeVaultToolPort implements NativeVaultToolPort {
     queries: readonly string[],
     files: readonly TFile[],
     signal?: AbortSignal,
+    skipExtractedSources = false,
   ): Promise<NativeVaultSearchResult> {
     throwIfAborted(signal);
+    const scannableFiles = skipExtractedSources
+      ? files.filter((file) => !requiresSourceExtraction(file.extension ?? ''))
+      : files;
+    const skippedFiles = files.length - scannableFiles.length;
     const scope = planNativeVaultListRust(
-      files.map((file) => file.path),
+      scannableFiles.map((file) => file.path),
       request.path,
       0,
-      files.length,
+      scannableFiles.length,
     );
     if (!scope) throw new Error(t('nativeVaultSearchScopeFailed'));
-    const filesByPath = new Map(files.map((file) => [file.path, file]));
+    const filesByPath = new Map(scannableFiles.map((file) => [file.path, file]));
     let state: RustNativeVaultLexicalState | null = null;
     for (let offset = 0; offset < scope.paths.length; offset += LEXICAL_READ_BATCH_SIZE) {
+      if (offset > 0)
+        await awaitWithAbort(
+          new Promise<void>((resolve) => globalThis.setTimeout(resolve, 0)),
+          signal,
+        );
       throwIfAborted(signal);
       const batch = scope.paths.slice(offset, offset + LEXICAL_READ_BATCH_SIZE);
       const entries = await Promise.all(
@@ -632,7 +595,7 @@ export class ObsidianNativeVaultToolPort implements NativeVaultToolPort {
               content:
                 request.field === 'path'
                   ? ''
-                  : (await awaitWithAbort(readSourceText(this.app.vault, file), signal)).text,
+                  : (await this.getSourceSnapshot(file, signal))?.source.content ?? null,
             };
           } catch {
             return { path, content: null };
@@ -698,13 +661,68 @@ export class ObsidianNativeVaultToolPort implements NativeVaultToolPort {
       scannedFiles: state?.scannedFiles ?? 0,
       unreadableFiles: state?.unreadableFiles ?? 0,
       totalHits: state?.totalHits ?? 0,
-      truncated: (state?.totalHits ?? 0) > hits.length,
+      truncated: (state?.totalHits ?? 0) > hits.length || skippedFiles > 0,
+      ...(skippedFiles > 0 ? { skippedFiles } : {}),
       scopeRestricted:
         request.filters !== undefined || (request.field !== undefined && request.field !== 'both'),
       ...(request.filters ? { filters: request.filters } : {}),
       ...(request.mode ? { mode: request.mode } : {}),
       ...(request.field ? { field: request.field } : {}),
     });
+  }
+
+  /** 캐시 적중에도 현재 접근 정책을 적용하고 변경·실패·취소된 원문은 보존하지 않습니다. */
+  private async getSourceSnapshot(
+    file: TFile,
+    signal?: AbortSignal,
+  ): Promise<NativeVaultReadSnapshot | null> {
+    throwIfAborted(signal);
+    if (
+      !this.fileScope.isPathVisible(file.path) ||
+      !(await this.fileScope.isExplicitReadAllowed(file)) ||
+      this.app.vault.getAbstractFileByPath(file.path) !== file
+    ) {
+      const denied = this.sourceSnapshots.get(file.path);
+      this.sourceSnapshots.delete(file.path);
+      this.snapshotChars -= denied?.source.content.length ?? 0;
+      return null;
+    }
+    throwIfAborted(signal);
+    const cached = this.sourceSnapshots.get(file.path);
+    if (cached) {
+      this.sourceSnapshots.delete(file.path);
+      this.snapshotChars -= cached.source.content.length;
+      if (
+        cached.file === file &&
+        cached.source.revision.sourceMtime === file.stat.mtime &&
+        cached.source.revision.sourceSize === file.stat.size
+      ) {
+        this.sourceSnapshots.set(file.path, cached);
+        this.snapshotChars += cached.source.content.length;
+        return cached;
+      }
+    }
+    const source = await awaitWithAbort(readSourceFileSnapshot(this.app.vault, file), signal);
+    throwIfAborted(signal);
+    if (!source) return null;
+    const snapshot: NativeVaultReadSnapshot = { file, source };
+    if (source.content.length > MAX_SNAPSHOT_CACHE_CHARS) return snapshot;
+    // 검색과 후속 검수 사이에 필요한 최근 원문만 유지해 볼트 크기만큼 메모리가 늘지 않습니다.
+    while (
+      this.sourceSnapshots.size >= MAX_SNAPSHOT_CACHE_FILES ||
+      this.snapshotChars + source.content.length > MAX_SNAPSHOT_CACHE_CHARS
+    ) {
+      const oldest = this.sourceSnapshots.keys().next().value;
+      if (oldest === undefined) break;
+      const removed = this.sourceSnapshots.get(oldest);
+      this.sourceSnapshots.delete(oldest);
+      this.snapshotChars -= removed?.source.content.length ?? 0;
+    }
+    const replaced = this.sourceSnapshots.get(source.revision.filePath);
+    this.snapshotChars -= replaced?.source.content.length ?? 0;
+    this.sourceSnapshots.set(source.revision.filePath, snapshot);
+    this.snapshotChars += source.content.length;
+    return snapshot;
   }
 
   private filterFiles(
@@ -770,6 +788,9 @@ export class ObsidianNativeVaultToolPort implements NativeVaultToolPort {
   }
 
   private resolveVaultFile(rawPath: string): TFile | null {
+    // 목록·인덱스의 실제 경로를 링크 헤딩·별칭·URL로 바꾸지 않습니다.
+    const exact = this.app.vault.getAbstractFileByPath(rawPath);
+    if (exact instanceof TFile) return exact;
     const path = normalizeVaultLinkTargetRust(rawPath);
     if (!path) return null;
     const candidates = path.endsWith('.md') ? [path] : [path, `${path}.md`];
@@ -787,34 +808,6 @@ function getSearchQueries(
 ): string[] {
   const queries = request.queries?.length ? request.queries : [request.query];
   return queries.slice(0, 4);
-}
-
-function shouldUseLiveLexicalFallback(attempt: IndexedSearchAttempt): boolean {
-  if (attempt.failed) return true;
-  if (attempt.indexReadiness && attempt.indexReadiness.readiness !== 'ready') return true;
-  return !attempt.diagnosticsByQuery.every(
-    (diagnostics) =>
-      diagnostics.some(
-        (diagnostic) =>
-          isCoreRetrievalDiagnostic(diagnostic) &&
-          diagnostic.status === 'ok' &&
-          diagnostic.readiness === 'ready',
-      ) &&
-      !diagnostics.some(
-        (diagnostic) =>
-          isCoreRetrievalDiagnostic(diagnostic) &&
-          (diagnostic.status === 'timeout' || diagnostic.status === 'error'),
-      ),
-  );
-}
-
-function isCoreRetrievalDiagnostic(diagnostic: RetrievalProviderDiagnostic): boolean {
-  return (
-    diagnostic.source === 'vector' ||
-    diagnostic.source === 'ann' ||
-    diagnostic.source === 'bm25' ||
-    diagnostic.source === 'structural'
-  );
 }
 
 function throwIfAborted(signal?: AbortSignal): void {
@@ -1057,6 +1050,7 @@ function buildSearchResult(
   coverage: {
     scannedFiles?: number;
     unreadableFiles?: number;
+    skippedFiles?: number;
     totalHits?: number;
     truncated?: boolean;
     scopeRestricted?: boolean;
@@ -1112,6 +1106,7 @@ function buildSearchResult(
     hits,
     scannedFiles: coverage.scannedFiles ?? 0,
     unreadableFiles: coverage.unreadableFiles ?? 0,
+    ...(coverage.skippedFiles ? { skippedFiles: coverage.skippedFiles } : {}),
     totalHits,
     truncated: coverage.truncated ?? totalHits > hits.length,
     ...(coverage.scopeRestricted ? { scopeRestricted: true } : {}),
@@ -1120,6 +1115,14 @@ function buildSearchResult(
     ...(coverage.field ? { field: coverage.field } : {}),
     citations,
   };
+}
+
+/**
+ * 인덱스가 없는 동안의 전체 Vault 라이브 검색에서 본문 추출이 필요한 문서인지 확인합니다.
+ * 추출은 문서당 수 초에서 수십 초가 걸릴 수 있어, 색인 검색이 준비되면 그 경로가 담당합니다.
+ */
+function requiresSourceExtraction(extension: string): boolean {
+  return isExtractableSourceExtensionRust(extension) === true;
 }
 
 function createCitation(

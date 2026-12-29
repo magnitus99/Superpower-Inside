@@ -1,4 +1,4 @@
-import { shouldAppendMcpPathHintRust } from '../rag/rust-core';
+import { shouldAppendMcpPathHintRust } from '../core/rust-core';
 
 export function shouldAppendMcpPathHint(command: string, errorMessage: string): boolean {
   const rustHint = shouldAppendMcpPathHintRust(command, errorMessage);

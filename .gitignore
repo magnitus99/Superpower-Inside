@@ -13,28 +13,39 @@ agent-diagnostics.ndjson*
 agent-diagnostics-safe-mode.json
 .env.test.local
 
-# 로컬 임베딩 모델 다운로드와 삭제 표식
-/embeddinggemma-300m/
-/ternlight-base.deleted
-/embeddinggemma-300m.deleted
-
 # 개발용 Obsidian 테스트 볼트
 .test-vault/
 
 # 시뮬레이션/브라우저 테스트 산출물
 sim-*.png
 simulations/
-.playwright-mcp/
 
 # 임시 백업 파일
 *.bak
 
-# Command Code 로컬 상태(권한 승인·taste 학습)
-.commandcode/
+# Command Code 로컬 상태(권한 승인·taste 학습)는 제외하고 프로젝트 공유 정의만 추적
+/.commandcode/*
+!/.commandcode/agents/
 
-# 마케팅 작업물(로컬 전용)
-/marketing/
+# 마케팅 자산·코드·도구 산출물은 로컬에 두고 지침 문서만 공유
+/marketing/**
+!/marketing/**/
+!/marketing/AGENTS.md
 
-# 로컬 제품 철학 기준
-/product-philosophy.md
-/product-philosophy/
+# 자체 생성물: 캐시·다운로드·개인 상태는 제외하고 배포에 필요한 기존 생성물만 추적
+/.local/*
+!/.local/generated/
+/.local/generated/*
+!/.local/generated/lexical-worker-source.ts
+!/.local/generated/xlsx-worker-source.ts
+!/.local/generated/pdf-worker-assets.ts
+!/.local/generated/core-wasm-bytes.ts
+!/.local/generated/core-wasm/
+/.local/generated/core-wasm/*
+!/.local/generated/core-wasm/core_wasm.js
+!/.local/generated/core-wasm/core_wasm.d.ts
+!/.local/plugin/
+/.local/plugin/*
+!/.local/plugin/main.js
+!/.local/plugin/pdf-worker.js
+!/.local/plugin/pdf-ocr-worker.js

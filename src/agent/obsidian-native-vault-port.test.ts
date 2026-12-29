@@ -1,11 +1,10 @@
 import { TFile, TFolder, type App } from 'obsidian';
 import { createRequire } from 'node:module';
 import { describe, expect, it, vi } from 'vitest';
-import { RAGQueryEngine, type QueryResult } from '../rag/query';
-import { MemoryVectorStore } from '../rag/store';
-import { createContentHash } from '../rag/hash';
-import type { RAGConfig, ChatConfig } from '../settings';
-import { RagNativeVaultFileScope } from './rag-native-vault-file-scope';
+import type { QueryResult } from './native-vault-query-types';
+import { createContentHash } from '../core/hash';
+import type { SearchConfig, ChatConfig } from '../settings';
+import { SearchNativeVaultFileScope } from './native-vault-file-scope';
 import { NativeVaultToolRuntime } from './native-vault-tool';
 import {
   ObsidianNativeVaultToolPort,
@@ -46,6 +45,193 @@ vi.mock('obsidian', () => {
 });
 
 describe('Obsidian 네이티브 Vault 포트', () => {
+  it('어휘 검색에서 읽은 revision을 여러 문서의 후속 읽기와 다음 질문에서도 재사용한다', async () => {
+    const files = [
+      createFile('Synthetic/First.txt', 'Quartz cooling requires two cycles.'),
+      createFile('Synthetic/Second.txt', 'Quartz cooling requires a closed valve.'),
+    ];
+    const readBinary = vi.fn((source: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(source.content)),
+    );
+    const port = createNativeVaultPort(createApp(files, {}, readBinary));
+    const search = {
+      action: 'search' as const,
+      query: 'quartz',
+      path: '',
+      limit: 8,
+      match: 'any' as const,
+      mode: 'word' as const,
+    };
+    await port.search(search);
+    for (const file of [...files, files[0]]) {
+      const result = await port.read({ action: 'read', path: file.path, startLine: 1, endLine: null });
+      expect(result.content).toBe(file.content);
+    }
+    await port.search({ ...search, query: 'valve' });
+    expect(readBinary).toHaveBeenCalledTimes(2);
+  });
+
+  it('원문 캐시가 있어도 변경된 revision과 현재 읽기 제외 정책을 적용한다', async () => {
+    const file = createFile('Synthetic/Changing.txt', 'Quartz cooling requires two cycles.');
+    const readBinary = vi.fn((source: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(source.content)),
+    );
+    let allowed = true;
+    const port = createNativeVaultPort(createApp([file], {}, readBinary), () =>
+      Promise.resolve(allowed ? [file] : []),
+    );
+    const read = { action: 'read' as const, path: file.path, startLine: 1, endLine: null };
+    await port.read(read);
+    file.content = 'Quartz cooling requires three cycles.';
+    file.stat.mtime++;
+    expect((await port.read(read)).content).toBe(file.content);
+    allowed = false;
+    await expect(port.read(read)).rejects.toThrow();
+    expect(readBinary).toHaveBeenCalledTimes(2);
+  });
+
+  it('원문 캐시의 문서 수 상한을 넘으면 가장 오래 사용하지 않은 문서를 다시 읽는다', async () => {
+    const files = Array.from({ length: 129 }, (_, index) =>
+      createFile(`Synthetic/Cache-${index}.txt`, 'Quartz cooling requires two cycles.'),
+    );
+    const readBinary = vi.fn((source: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(source.content)),
+    );
+    const port = createNativeVaultPort(createApp(files, {}, readBinary));
+    for (const file of files) {
+      await port.read({ action: 'read', path: file.path, startLine: 1, endLine: null });
+    }
+    await port.read({ action: 'read', path: files[128].path, startLine: 1, endLine: null });
+    expect(readBinary).toHaveBeenCalledTimes(129);
+    await port.read({ action: 'read', path: files[0].path, startLine: 1, endLine: null });
+    expect(readBinary).toHaveBeenCalledTimes(130);
+  });
+
+  it('취소된 읽기가 늦게 완료되어도 다음 질문의 원문 캐시로 사용하지 않는다', async () => {
+    const file = createFile('Synthetic/Delayed.txt', 'A documented cooling condition.');
+    const pending = createDeferred<ArrayBuffer>();
+    const readBinary = vi.fn((source: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(source.content)),
+    );
+    readBinary.mockImplementationOnce(() => pending.promise);
+    const port = createNativeVaultPort(createApp([file], {}, readBinary));
+    const request = { action: 'read' as const, path: file.path, startLine: 1, endLine: null };
+    const controller = new AbortController();
+    const reading = port.read(request, controller.signal);
+    await vi.waitFor(() => expect(readBinary).toHaveBeenCalledOnce());
+    controller.abort();
+    await expect(reading).rejects.toMatchObject({ name: 'AbortError' });
+    pending.resolve(sourceBytes(file.content));
+    expect((await port.read(request)).content).toBe(file.content);
+    expect(readBinary).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['deleted', 'replaced'] as const)(
+    '목록의 과거 파일 객체가 %s 상태면 캐시된 본문을 검색 결과로 반환하지 않는다',
+    async (state) => {
+      const file = createFile('Synthetic/Stale-list.txt', 'quartz cooling evidence');
+      let current: TFile | null = file;
+      const readBinary = vi.fn((source: TFile & { content: string }) =>
+        Promise.resolve(sourceBytes(source.content)),
+      );
+      const app = createApp([file], {}, readBinary);
+      app.vault.getAbstractFileByPath = () => current;
+      const port = createNativeVaultPort(app, () => Promise.resolve([file]));
+      const request = {
+        action: 'search' as const,
+        query: 'quartz',
+        path: '',
+        limit: 8,
+        match: 'any' as const,
+        mode: 'word' as const,
+      };
+      expect((await port.search(request)).hits).toHaveLength(1);
+      current = state === 'deleted' ? null : createFile(file.path, 'x'.repeat(file.content.length));
+      const result = await port.search(request);
+      expect(result.hits).toEqual([]);
+      expect(result.unreadableFiles).toBe(1);
+      expect(readBinary).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('소수의 큰 원문도 캐시 본문 예산을 넘으면 이전 문서를 다시 읽는다', async () => {
+    const files = [
+      createFile('Synthetic/Large-A.txt', 'x'.repeat(2_200_000)),
+      createFile('Synthetic/Large-B.txt', 'y'.repeat(2_200_000)),
+    ];
+    const readBinary = vi.fn((source: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(source.content)),
+    );
+    const port = createNativeVaultPort(createApp(files, {}, readBinary));
+    const search = {
+      action: 'search' as const,
+      query: 'quartz',
+      path: '',
+      limit: 8,
+      match: 'any' as const,
+      mode: 'word' as const,
+    };
+    await port.search(search);
+    await port.search({ ...search, path: files[0].path });
+    expect(readBinary).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['Synthetic/Record #3.txt', 'Synthetic/A|B.txt', 'Synthetic/Rate%20Plan.txt'])(
+    '실제 파일 경로의 링크 특수문자를 헤딩·별칭으로 해석하지 않는다: %s',
+    async (path) => {
+      const file = createFile(path, 'A synthetic source passage.');
+      const result = await createNativeVaultPort(createApp([file])).read({
+        action: 'read',
+        path,
+        startLine: 1,
+        endLine: null,
+      });
+      expect(result.path).toBe(path);
+      expect(result.content).toBe(file.content);
+    },
+  );
+
+  it('긴 문서를 이어 읽을 때 같은 revision의 전체 본문과 메타데이터를 다시 계산하지 않는다', async () => {
+    const file = createFile('Synthetic/Long.txt', 'A documented condition.\n'.repeat(1201));
+    const readBinary = vi.fn((source: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(source.content)),
+    );
+    const port = createNativeVaultPort(createApp([file], {}, readBinary));
+    for (const startLine of [1, 401, 801, 1201]) {
+      await port.read({ action: 'read', path: file.path, startLine, endLine: null });
+    }
+    expect(readBinary).toHaveBeenCalledOnce();
+    file.content = 'A revised condition.';
+    file.stat.mtime++;
+    const updated = await port.read({
+      action: 'read',
+      path: file.path,
+      startLine: 1,
+      endLine: null,
+    });
+    expect(updated.content).toBe(file.content);
+    expect(readBinary).toHaveBeenCalledTimes(2);
+  });
+  it('정상 인덱스의 후보가 있어도 전체 텍스트에서 뒤쪽의 어휘 일치를 함께 찾는다', async () => {
+    const files = [
+      createFile('Synthetic/Overview.md', 'A general overview of relay maintenance.'),
+      ...Array.from({ length: 2001 }, (_, index) =>
+        createFile(`Synthetic/Archive-${index}.txt`, 'An unrelated delivery schedule.'),
+      ),
+      createFile('Synthetic/Tail.txt', 'The quartz relay requires two cooling cycles.'),
+    ];
+    const query = vi.fn(() =>
+      Promise.resolve([createQueryResult(files[0].path, 'overview', 0, ['vector'], 'keyword')]),
+    );
+    const result = await createNativeVaultPort(createApp(files), undefined, () =>
+      createReadyQueryEngineDouble(query),
+    ).search({ action: 'search', query: 'quartz', path: '', limit: 8, match: 'any' });
+
+    expect(result.scannedFiles).toBe(files.length);
+    expect(result.hits.map((hit) => hit.path)).toContain('Synthetic/Tail.txt');
+    expect(result.hits.map((hit) => hit.path)).toContain('Synthetic/Overview.md');
+    expect(query).toHaveBeenCalledOnce();
+  });
   it('원문 변경 시 과거 메타데이터를 남기지 않고 다시 계산한다', async () => {
     const file = createFile(
       'fixtures/maintenance.md',
@@ -139,29 +325,10 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       );
       const visible = createFile('visible.md', 'public [[private]]');
       const app = createApp([hidden, visible], { 'visible.md': { 'private.md': 1 } });
-      const rag: RAGConfig = {
+      const rag: SearchConfig = {
         excludePaths: [],
         excludeExts: [],
         excludeChatFolder: false,
-        chunkSize: 100,
-        overlap: 0,
-        embeddingProvider: 'openai',
-        embeddingModel: 'test',
-        autoUpdateEnabled: false,
-        autoUpdateIntervalMin: 5,
-        minScore: 0,
-        annEnabled: false,
-        annClusterCount: 0,
-        annProbeCount: 4,
-        structuralGraphEnabled: true,
-        enableBM25: true,
-        bm25Weight: 0.3,
-        performanceTuningMode: 'auto',
-        performanceGuardEnabled: true,
-        maxEmbeddingBatchSize: 32,
-        indexingYieldMs: 25,
-        slowEventLoopThresholdMs: 150,
-        slowBatchThresholdMs: 3000,
       };
       const chat: ChatConfig = {
         saveFolder: 'Chats',
@@ -170,16 +337,16 @@ describe('Obsidian 네이티브 Vault 포트', () => {
         mcpToolExecutionPolicy: 'mentioned-auto',
         autoSaveEnabled: false,
         autoSaveDebounceMs: 1000,
-        enforceMcpTools: false,
+        mcpMentionOnly: false,
       };
-      const scope = new RagNativeVaultFileScope(
+      const scope = new SearchNativeVaultFileScope(
         app,
         () => rag,
         () => chat,
       );
       const query = vi.fn(() =>
         Promise.resolve([
-          createQueryResult(hidden.path, 'stale', 0, ['vector', 'bm25'], 'keyword-vector'),
+          createQueryResult(hidden.path, 'stale', 0, ['vector', 'bm25'], 'keyword'),
         ]),
       );
       const runtime = new NativeVaultToolRuntime(
@@ -266,8 +433,10 @@ describe('Obsidian 네이티브 Vault 포트', () => {
 
   it('경로 검색은 본문을 읽지 않고 파일명 일치만 반환한다', async () => {
     const files = [createFile('Aurora.md', '무관한 본문'), createFile('Other.md', 'Aurora')];
-    const cachedRead = vi.fn((file: TFile & { content: string }) => Promise.resolve(file.content));
-    const result = await createNativeVaultPort(createApp(files, {}, cachedRead)).search({
+    const readBinary = vi.fn((file: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(file.content)),
+    );
+    const result = await createNativeVaultPort(createApp(files, {}, readBinary)).search({
       action: 'search',
       query: 'Aurora',
       path: '',
@@ -278,7 +447,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     });
     expect(result.hits.map((hit) => hit.path)).toEqual(['Aurora.md']);
     expect(result.hits[0]?.citationStatus).toBe('candidate');
-    expect(cachedRead).not.toHaveBeenCalled();
+    expect(readBinary).not.toHaveBeenCalled();
   });
 
   it('본문 필드는 파일명으로만 일치한 인덱스 후보를 섞지 않는다', async () => {
@@ -376,8 +545,8 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     app.metadataCache.getFileCache = () => ({ frontmatter: { status: 'active' } });
     const query = vi.fn(() =>
       Promise.resolve([
-        createQueryResult(inside.path, 'inside', 0, ['vector'], 'vector', inside),
-        createQueryResult(outside.path, 'outside', 0, ['vector'], 'vector', outside),
+        createQueryResult(inside.path, 'inside', 0, ['vector'], 'keyword', inside),
+        createQueryResult(outside.path, 'outside', 0, ['vector'], 'keyword', outside),
       ]),
     );
     const port = createNativeVaultPort(app, undefined, () => createReadyQueryEngineDouble(query));
@@ -394,6 +563,32 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     });
     expect(result.hits.map((hit) => hit.path)).toEqual([inside.path]);
     expect(result.scopeRestricted).toBe(true);
+  });
+
+  it('색인 없이 전체 볼트를 훑을 때는 추출 문서를 건너뛰고 그 사실을 남긴다', async () => {
+    const note = createFile('Notes/alpha.md', 'alpha 근거');
+    const sheet = createFile('Notes/전표.xlsx', 'alpha 근거');
+    const port = createNativeVaultPort(createApp([note, sheet]));
+
+    const blind = await port.search({
+      action: 'search',
+      query: 'alpha',
+      path: '',
+      limit: 10,
+      match: 'all',
+    });
+    expect(blind.hits.map((hit) => hit.path)).toEqual([note.path]);
+    expect(blind.skippedFiles).toBe(1);
+    expect(blind.truncated).toBe(true);
+
+    const scoped = await port.search({
+      action: 'search',
+      query: 'alpha',
+      path: 'Notes',
+      limit: 10,
+      match: 'all',
+    });
+    expect(scoped.skippedFiles).toBeUndefined();
   });
 
   it('목록의 다음 페이지에서 필터를 바꾸면 이전 snapshot을 재사용하지 않는다', async () => {
@@ -765,20 +960,14 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     });
   });
 
-  it('정상 인덱스가 있으면 상위 후보만 현재 Vault 본문으로 검증한다', async () => {
+  it('정상 인덱스의 상위 후보 검증과 전체 본문 검색을 함께 수행한다', async () => {
     const alpha = createFile('Projects/Alpha.md', '현재 본문');
     const indexedResults = [
       {
         sourcePath: alpha.path,
-        score: 0.9,
-        vectorScore: 0.9,
-        bm25Score: 0,
-        combinedScore: 0.9,
-        keywordMatches: 2,
         chunkRange: { startLine: 4, endLine: 5 },
         entry: {
           id: 'alpha',
-          vector: [],
           metadata: {
             filePath: alpha.path,
             text: '인덱스의 고객 문제 후보',
@@ -789,8 +978,10 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       },
     ] satisfies QueryResult[];
     const query = vi.fn(() => Promise.resolve(indexedResults));
-    const cachedRead = vi.fn((file: TFile & { content: string }) => Promise.resolve(file.content));
-    const app = createApp([alpha], {}, cachedRead);
+    const readBinary = vi.fn((file: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(file.content)),
+    );
+    const app = createApp([alpha], {}, readBinary);
     const port = createNativeVaultPort(app, undefined, () => createReadyQueryEngineDouble(query));
 
     const result = await port.search({
@@ -815,7 +1006,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       truncated: true,
     });
     expect(query).toHaveBeenCalledWith('고객 문제', 2, undefined, undefined, {});
-    expect(cachedRead).toHaveBeenCalledOnce();
+    expect(readBinary).toHaveBeenCalledOnce();
   });
 
   it('인덱스가 찾은 유효한 구간을 현재 Vault 본문으로 즉시 검증한다', async () => {
@@ -833,15 +1024,17 @@ describe('Obsidian 네이티브 Vault 포트', () => {
             'alpha-current',
             1,
             ['vector', 'bm25'],
-            'keyword-vector',
+            'keyword',
             alpha,
           ),
           chunkRange: { startLine: 1, endLine: 2 },
         },
       ]),
     );
-    const cachedRead = vi.fn((file: TFile & { content: string }) => Promise.resolve(file.content));
-    const port = createNativeVaultPort(createApp([alpha], {}, cachedRead), undefined, () =>
+    const readBinary = vi.fn((file: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(file.content)),
+    );
+    const port = createNativeVaultPort(createApp([alpha], {}, readBinary), undefined, () =>
       createReadyQueryEngineDouble(query),
     );
 
@@ -871,16 +1064,16 @@ describe('Obsidian 네이티브 Vault 포트', () => {
         status: 'verified',
       }),
     ]);
-    expect(cachedRead).toHaveBeenCalledOnce();
+    expect(readBinary).toHaveBeenCalledOnce();
   });
 
   it('인덱스 후보의 현재 본문을 읽지 못하면 검증되지 않은 locator로 보존한다', async () => {
     const alpha = createFile('Projects/Alpha.md', '현재 본문');
     const query = vi.fn(() =>
-      Promise.resolve([createQueryResult(alpha.path, 'alpha-unreadable', 0, ['vector'], 'vector')]),
+      Promise.resolve([createQueryResult(alpha.path, 'alpha-unreadable', 0, ['vector'], 'keyword')]),
     );
-    const cachedRead = vi.fn(() => Promise.reject(new Error('read failed')));
-    const port = createNativeVaultPort(createApp([alpha], {}, cachedRead), undefined, () =>
+    const readBinary = vi.fn(() => Promise.reject(new Error('read failed')));
+    const port = createNativeVaultPort(createApp([alpha], {}, readBinary), undefined, () =>
       createReadyQueryEngineDouble(query),
     );
 
@@ -909,18 +1102,18 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const query = vi.fn(() =>
       Promise.resolve(
         files.map((file, index) =>
-          createQueryResult(file.path, `evidence-${index}`, 0, ['vector'], 'vector', file),
+          createQueryResult(file.path, `evidence-${index}`, 0, ['vector'], 'keyword', file),
         ),
       ),
     );
-    const cachedRead = vi.fn(async (file: TFile & { content: string }) => {
+    const readBinary = vi.fn(async (file: TFile & { content: string }) => {
       activeReads++;
       maxActiveReads = Math.max(maxActiveReads, activeReads);
       await Promise.resolve();
       activeReads--;
-      return file.content;
+      return sourceBytes(file.content);
     });
-    const port = createNativeVaultPort(createApp(files, {}, cachedRead), undefined, () =>
+    const port = createNativeVaultPort(createApp(files, {}, readBinary), undefined, () =>
       createReadyQueryEngineDouble(query),
     );
 
@@ -942,8 +1135,8 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const neighbor = createFile('Notes/Neighbor.md', '첫 세션 이탈 감소 실험');
     const query = vi.fn(() =>
       Promise.resolve([
-        createQueryResult(seed.path, 'seed-entry', 1, ['vector'], 'vector'),
-        createQueryResult(neighbor.path, 'neighbor-entry', 7, ['vector', 'bm25'], 'keyword-vector'),
+        createQueryResult(seed.path, 'seed-entry', 1, ['vector'], 'keyword'),
+        createQueryResult(neighbor.path, 'neighbor-entry', 7, ['vector', 'bm25'], 'keyword'),
       ]),
     );
     const port = createNativeVaultPort(createApp([seed, neighbor]), undefined, () =>
@@ -978,20 +1171,14 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     ]);
   });
 
-  it('인덱스 검색은 전체 후보 목록 대신 반환된 상위 경로만 검증한다', async () => {
+  it('인덱스 상위 경로 검증에 더해 전체 후보 목록을 검색한다', async () => {
     const alpha = createFile('Projects/Alpha.md', '현재 본문');
     const indexedResults = [
       {
         sourcePath: alpha.path,
-        score: 0.9,
-        vectorScore: 0.9,
-        bm25Score: 0,
-        combinedScore: 0.9,
-        keywordMatches: 1,
         chunkRange: { startLine: 1, endLine: 1 },
         entry: {
           id: 'alpha',
-          vector: [],
           metadata: {
             filePath: alpha.path,
             text: '후보',
@@ -1023,46 +1210,40 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     });
 
     expect(result.hits).toHaveLength(1);
-    expect(listCandidateFiles).not.toHaveBeenCalled();
+    expect(listCandidateFiles).toHaveBeenCalledOnce();
     expect(isCandidateFile).toHaveBeenCalledOnce();
   });
 
   it('정상 인덱스의 의미 기반 후보는 어휘가 모두 겹치지 않아도 현재 본문으로 검증한다', async () => {
     const indexedResults = [
       {
-        sourcePath: 'Bible/Genesis.md',
-        score: 0.9,
-        vectorScore: 0.9,
-        bm25Score: 0,
-        combinedScore: 0.9,
-        keywordMatches: 1,
+        sourcePath: 'archive/Ledger.md',
         chunkRange: { startLine: 0, endLine: 0 },
         entry: {
           id: 'genesis',
-          vector: [],
           metadata: {
-            filePath: 'Bible/Genesis.md',
-            text: '창세기 본문',
+            filePath: 'archive/Ledger.md',
+            text: '원장 본문',
             startLine: 0,
             endLine: 0,
             sourceMtime: 2,
-            sourceSize: '창세기 본문'.length,
-            contentHash: createContentHash('창세기 본문'),
+            sourceSize: '원장 본문'.length,
+            contentHash: createContentHash('원장 본문'),
           },
         },
       },
     ] satisfies QueryResult[];
     const query = vi.fn(() => Promise.resolve(indexedResults));
-    const file = createFile('Bible/Genesis.md', '창세기 본문');
-    const cachedRead = vi.fn((candidate: TFile & { content: string }) =>
-      Promise.resolve(candidate.content),
+    const file = createFile('archive/Ledger.md', '원장 본문');
+    const readBinary = vi.fn((candidate: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(candidate.content)),
     );
-    const app = createApp([file], {}, cachedRead);
+    const app = createApp([file], {}, readBinary);
     const port = createNativeVaultPort(app, undefined, () => createReadyQueryEngineDouble(query));
 
     const result = await port.search({
       action: 'search',
-      query: '네빌 창세기',
+      query: '퀼런 원장',
       path: '',
       limit: 8,
       match: 'all',
@@ -1070,12 +1251,12 @@ describe('Obsidian 네이티브 Vault 포트', () => {
 
     expect(result.hits).toEqual([
       expect.objectContaining({
-        path: 'Bible/Genesis.md',
+        path: 'archive/Ledger.md',
         citationStatus: 'verified',
       }),
     ]);
     expect(result.hits[0]).not.toHaveProperty('requiresRead');
-    expect(cachedRead).toHaveBeenCalledOnce();
+    expect(readBinary).toHaveBeenCalledOnce();
   });
 
   it('정상 인덱스가 비어도 원문에서 일치하는 문서를 복구한다', async () => {
@@ -1084,9 +1265,11 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       createFile('Projects/Beta.md', '고객 문제'),
     ];
     const query = vi.fn(() => Promise.resolve([]));
-    const cachedRead = vi.fn((file: TFile & { content: string }) => Promise.resolve(file.content));
+    const readBinary = vi.fn((file: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(file.content)),
+    );
     const listCandidateFiles = vi.fn(() => Promise.resolve(files));
-    const port = createNativeVaultPort(createApp(files, {}, cachedRead), listCandidateFiles, () =>
+    const port = createNativeVaultPort(createApp(files, {}, readBinary), listCandidateFiles, () =>
       createReadyQueryEngineDouble(query),
     );
 
@@ -1106,8 +1289,8 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       truncated: false,
     });
     expect(query).toHaveBeenCalledOnce();
-    expect(listCandidateFiles).toHaveBeenCalledOnce();
-    expect(cachedRead).toHaveBeenCalledTimes(2);
+    expect(listCandidateFiles).toHaveBeenCalledTimes(3);
+    expect(readBinary).toHaveBeenCalledTimes(2);
   });
 
   it('여러 indexed query 결과를 entry 기준 RRF로 융합하고 bounded provenance를 보존한다', async () => {
@@ -1116,7 +1299,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const gamma = createFile('Notes/Gamma.md', 'gamma');
     const byQuery: Record<string, QueryResult[]> = {
       'customer retention': [
-        createQueryResult(alpha.path, 'alpha-entry', 10, ['vector'], 'vector'),
+        createQueryResult(alpha.path, 'alpha-entry', 10, ['vector'], 'keyword'),
         createQueryResult(beta.path, 'beta-entry', 20, ['bm25'], 'keyword'),
       ],
       'onboarding churn': [
@@ -1127,7 +1310,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
           ['structural'],
           'strong-structural-evidence',
         ),
-        createQueryResult(beta.path, 'beta-entry', 20, ['vector', 'bm25'], 'keyword-vector'),
+        createQueryResult(beta.path, 'beta-entry', 20, ['vector', 'bm25'], 'keyword'),
       ],
     };
     const query = vi.fn((question: string) => Promise.resolve(byQuery[question] ?? []));
@@ -1167,7 +1350,6 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const controller = new AbortController();
     const port = createNativeVaultPort(createApp([file]), undefined, () => ({
       query,
-      getLastRetrievalDiagnostics: () => [createRetrievalDiagnostic('ready')],
     }));
 
     const execution = port.search(
@@ -1195,11 +1377,12 @@ describe('Obsidian 네이티브 Vault 포트', () => {
 
   it('indexed 결과가 비어 있고 진단이 stale이면 live lexical fallback을 실행한다', async () => {
     const alpha = createFile('Projects/Alpha.md', '핵심 고객 문제');
-    const cachedRead = vi.fn((file: TFile & { content: string }) => Promise.resolve(file.content));
+    const readBinary = vi.fn((file: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(file.content)),
+    );
     const query = vi.fn(() => Promise.resolve([]));
-    const port = createNativeVaultPort(createApp([alpha], {}, cachedRead), undefined, () => ({
+    const port = createNativeVaultPort(createApp([alpha], {}, readBinary), undefined, () => ({
       query,
-      getLastRetrievalDiagnostics: () => [createRetrievalDiagnostic('stale')],
     }));
 
     const result = await port.search({
@@ -1216,25 +1399,17 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       selectionReason: 'keyword',
       recommendedReadRange: { startLine: 1, endLine: 1 },
     });
-    expect(cachedRead).toHaveBeenCalledOnce();
+    expect(readBinary).toHaveBeenCalledOnce();
   });
 
-  it('여러 검색어 중 하나라도 core retrieval이 timeout이면 live lexical fallback을 실행한다', async () => {
+  it('여러 검색어 결과가 비어 있으면 live lexical fallback을 실행한다', async () => {
     const alpha = createFile('Projects/Alpha.md', '두 번째 질문 근거');
-    const cachedRead = vi.fn((file: TFile & { content: string }) => Promise.resolve(file.content));
-    let completedQueries = 0;
-    const query = vi.fn(() => {
-      completedQueries++;
-      return Promise.resolve([]);
-    });
-    const port = createNativeVaultPort(createApp([alpha], {}, cachedRead), undefined, () => ({
+    const readBinary = vi.fn((file: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(file.content)),
+    );
+    const query = vi.fn(() => Promise.resolve([]));
+    const port = createNativeVaultPort(createApp([alpha], {}, readBinary), undefined, () => ({
       query,
-      getLastRetrievalDiagnostics: () => [
-        {
-          ...createRetrievalDiagnostic('ready', 'vector'),
-          status: completedQueries === 1 ? ('ok' as const) : ('timeout' as const),
-        },
-      ],
     }));
 
     const result = await port.search({
@@ -1248,19 +1423,17 @@ describe('Obsidian 네이티브 Vault 포트', () => {
 
     expect(query).toHaveBeenCalledTimes(2);
     expect(result.hits[0]?.path).toBe(alpha.path);
-    expect(cachedRead).toHaveBeenCalledOnce();
+    expect(readBinary).toHaveBeenCalledOnce();
   });
 
   it('vector가 stale이고 BM25가 timeout이면 live lexical 근거를 함께 탐색한다', async () => {
     const alpha = createFile('Projects/Alpha.md', '현재 고객 근거');
-    const cachedRead = vi.fn((file: TFile & { content: string }) => Promise.resolve(file.content));
+    const readBinary = vi.fn((file: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(file.content)),
+    );
     const query = vi.fn(() => Promise.resolve([]));
-    const port = createNativeVaultPort(createApp([alpha], {}, cachedRead), undefined, () => ({
+    const port = createNativeVaultPort(createApp([alpha], {}, readBinary), undefined, () => ({
       query,
-      getLastRetrievalDiagnostics: () => [
-        createRetrievalDiagnostic('stale', 'vector'),
-        { ...createRetrievalDiagnostic('ready', 'bm25'), status: 'timeout' as const },
-      ],
     }));
 
     const result = await port.search({
@@ -1275,19 +1448,17 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       path: alpha.path,
       retrievalSources: ['live-lexical'],
     });
-    expect(cachedRead).toHaveBeenCalledOnce();
+    expect(readBinary).toHaveBeenCalledOnce();
   });
 
   it('core vector가 ready여도 검색 결과가 비면 원문을 확인한다', async () => {
     const alpha = createFile('Projects/Alpha.md', '핵심 고객 문제');
-    const cachedRead = vi.fn((file: TFile & { content: string }) => Promise.resolve(file.content));
+    const readBinary = vi.fn((file: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(file.content)),
+    );
     const query = vi.fn(() => Promise.resolve([]));
-    const port = createNativeVaultPort(createApp([alpha], {}, cachedRead), undefined, () => ({
+    const port = createNativeVaultPort(createApp([alpha], {}, readBinary), undefined, () => ({
       query,
-      getLastRetrievalDiagnostics: () => [
-        createRetrievalDiagnostic('partial', 'structural'),
-        createRetrievalDiagnostic('ready', 'vector'),
-      ],
     }));
 
     const result = await port.search({
@@ -1299,26 +1470,27 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     });
 
     expect(result.hits.map((hit) => hit.path)).toEqual([alpha.path]);
-    expect(cachedRead).toHaveBeenCalledWith(alpha);
+    expect(readBinary).toHaveBeenCalledWith(alpha);
   });
 
   it('stale indexed semantic 근거와 live lexical 새 노트를 bounded RRF로 함께 보존한다', async () => {
     const oldNote = createFile('Projects/Old.md', '현재 본문에는 검색어가 없다.');
     const newNote = createFile('Projects/New.md', '새로운 고객 이탈 근거');
     const sharedNote = createFile('Projects/Shared.md', '공유 고객 이탈 근거');
-    const cachedRead = vi.fn((file: TFile & { content: string }) => Promise.resolve(file.content));
+    const readBinary = vi.fn((file: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(file.content)),
+    );
     const query = vi.fn(() =>
       Promise.resolve([
-        createQueryResult(oldNote.path, 'old-entry', 7, ['vector'], 'vector'),
+        createQueryResult(oldNote.path, 'old-entry', 7, ['vector'], 'keyword'),
         createQueryResult(sharedNote.path, 'shared-entry', 20, ['bm25'], 'keyword'),
       ]),
     );
     const port = createNativeVaultPort(
-      createApp([oldNote, newNote, sharedNote], {}, cachedRead),
+      createApp([oldNote, newNote, sharedNote], {}, readBinary),
       undefined,
       () => ({
         query,
-        getLastRetrievalDiagnostics: () => [createRetrievalDiagnostic('stale', 'vector')],
       }),
     );
 
@@ -1352,128 +1524,21 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       }),
     ]);
     expect(result.citations.map((citation) => citation.filePath)).toHaveLength(3);
-    expect(cachedRead).toHaveBeenCalledTimes(5);
-  });
-
-  it('production vector file record가 stale 또는 missing이면 live lexical을 함께 탐색한다', async () => {
-    const indexedNote = createFile('Projects/Indexed.md', '현재 본문에는 검색어가 없다.');
-    const newNote = createFile('Projects/New-Live.md', '새 고객 이탈 근거');
-    const store = new MemoryVectorStore();
-    await store.add([
-      {
-        id: 'indexed-production-entry',
-        vector: [1, 0],
-        metadata: {
-          filePath: indexedNote.path,
-          startLine: 0,
-          endLine: 0,
-          text: 'semantic retention evidence',
-          sourceMtime: indexedNote.stat.mtime - 1,
-          sourceSize: indexedNote.stat.size,
-          contentHash: 'indexed-content',
-          indexedAt: 1,
-          embeddingProvider: 'test-provider',
-          embeddingModel: 'test-model',
-        },
-      },
-    ]);
-    const engine = new RAGQueryEngine(
-      store,
-      {
-        embed: () => Promise.resolve([1, 0]),
-        embedBatch: (texts) => Promise.resolve(texts.map(() => [1, 0])),
-      },
-      undefined,
-      0.3,
-      0,
-      { embeddingModel: 'test-model' },
-    );
-    const cachedRead = vi.fn((file: TFile & { content: string }) => Promise.resolve(file.content));
-    const port = createNativeVaultPort(
-      createApp([indexedNote, newNote], {}, cachedRead),
-      undefined,
-      () => engine,
-    );
-
-    const result = await port.search({
-      action: 'search',
-      query: '고객 이탈',
-      path: '',
-      limit: 3,
-      match: 'all',
-    });
-
-    expect(result.hits.map((hit) => hit.path)).toEqual(
-      expect.arrayContaining([indexedNote.path, newNote.path]),
-    );
-    expect(result.hits.find((hit) => hit.path === newNote.path)?.retrievalSources).toEqual([
-      'live-lexical',
-    ]);
-    expect(cachedRead).toHaveBeenCalledTimes(3);
-  });
-
-  it('메타데이터가 같아도 해시가 다른 인덱스 구간은 검증된 근거로 승격하지 않는다', async () => {
-    const indexedNote = createFile('Projects/Healthy.md', '현재 본문');
-    const store = new MemoryVectorStore();
-    await store.add([
-      {
-        id: 'healthy-production-entry',
-        vector: [1, 0],
-        metadata: {
-          filePath: indexedNote.path,
-          startLine: 0,
-          endLine: 0,
-          text: 'semantic healthy evidence',
-          sourceMtime: indexedNote.stat.mtime,
-          sourceSize: indexedNote.stat.size,
-          contentHash: 'healthy-content',
-          indexedAt: 1,
-          embeddingProvider: 'test-provider',
-          embeddingModel: 'test-model',
-        },
-      },
-    ]);
-    const engine = new RAGQueryEngine(
-      store,
-      {
-        embed: () => Promise.resolve([1, 0]),
-        embedBatch: (texts) => Promise.resolve(texts.map(() => [1, 0])),
-      },
-      undefined,
-      0.3,
-      0,
-      { embeddingModel: 'test-model' },
-    );
-    const cachedRead = vi.fn((file: TFile & { content: string }) => Promise.resolve(file.content));
-    const port = createNativeVaultPort(
-      createApp([indexedNote], {}, cachedRead),
-      undefined,
-      () => engine,
-    );
-
-    const result = await port.search({
-      action: 'search',
-      query: 'healthy semantic',
-      path: '',
-      limit: 3,
-      match: 'all',
-    });
-
-    expect(result.hits[0]?.path).toBe(indexedNote.path);
-    expect(result.hits[0]).toMatchObject({ citationStatus: 'candidate', requiresRead: true });
-    expect(cachedRead).toHaveBeenCalledOnce();
+    expect(readBinary).toHaveBeenCalledTimes(3);
   });
 
   it('ready 인덱스 결과가 모두 숨김 대상이면 같은 검색 범위의 원문을 확인한다', async () => {
     const visible = createFile('Notes/Visible.md', '현재 근거');
     const hidden = createFile('Notes/Hidden.md', '숨긴 근거');
-    const cachedRead = vi.fn((file: TFile & { content: string }) => Promise.resolve(file.content));
+    const readBinary = vi.fn((file: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(file.content)),
+    );
     const listCandidateFiles = vi.fn(() => Promise.resolve([visible]));
     const query = vi.fn(() =>
-      Promise.resolve([createQueryResult(hidden.path, 'hidden-entry', 1, ['vector'], 'vector')]),
+      Promise.resolve([createQueryResult(hidden.path, 'hidden-entry', 1, ['vector'], 'keyword')]),
     );
     const port = new ObsidianNativeVaultToolPort(
-      createApp([visible, hidden], {}, cachedRead),
+      createApp([visible, hidden], {}, readBinary),
       {
         listCandidateFiles,
         isCandidateFile: (file) => Promise.resolve(file.path === visible.path),
@@ -1493,47 +1558,51 @@ describe('Obsidian 네이티브 Vault 포트', () => {
 
     expect(result.hits.map((hit) => hit.path)).toEqual([visible.path]);
     expect(listCandidateFiles).toHaveBeenCalled();
-    expect(cachedRead).toHaveBeenCalledWith(visible);
+    expect(readBinary).toHaveBeenCalledWith(visible);
   });
 
   it('stale 인덱스가 비면 파일 경로까지 포함한 live lexical 후보를 돌려준다', async () => {
     const files = [
-      createFile('neville/A Lesson in Scripture.txt', '본문에는 이름이 없다.'),
-      createFile('neville/A Prophecy.txt', '예언에 관한 본문'),
-      createFile('bible/Genesis.md', '창세기 본문'),
+      createFile('quillon/A Short Ledger.txt', '퀼런 기록의 본문에는 이름이 없다.'),
+      createFile('quillon/A Brief Note.txt', '퀼런 기록에 관한 짧은 본문'),
+      createFile('archive/Ledger.md', '원장 본문'),
     ];
     const query = vi.fn(() => Promise.resolve([]));
     const listCandidateFiles = vi.fn(() => Promise.resolve(files));
-    const cachedRead = vi.fn((file: TFile & { content: string }) => Promise.resolve(file.content));
+    const readBinary = vi.fn((file: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(file.content)),
+    );
     const port = createNativeVaultPort(
-      createApp(files, {}, cachedRead),
+      createApp(files, {}, readBinary),
       listCandidateFiles,
       () => ({
         query,
-        getLastRetrievalDiagnostics: () => [createRetrievalDiagnostic('stale')],
       }),
     );
 
     const result = await port.search({
       action: 'search',
-      query: 'Neville',
+      query: 'Quillon',
       path: '',
       limit: 8,
       match: 'all',
     });
 
-    expect(result.hits).toEqual([
-      expect.objectContaining({
-        path: 'neville/A Lesson in Scripture.txt',
-        citationStatus: 'candidate',
-        requiresRead: true,
-      }),
-      expect.objectContaining({
-        path: 'neville/A Prophecy.txt',
-        citationStatus: 'candidate',
-        requiresRead: true,
-      }),
-    ]);
+    expect(result.hits).toHaveLength(2);
+    expect(result.hits).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: 'quillon/A Short Ledger.txt',
+          citationStatus: 'candidate',
+          requiresRead: true,
+        }),
+        expect.objectContaining({
+          path: 'quillon/A Brief Note.txt',
+          citationStatus: 'candidate',
+          requiresRead: true,
+        }),
+      ]),
+    );
     expect(result).toMatchObject({
       scannedFiles: 3,
       unreadableFiles: 0,
@@ -1541,8 +1610,8 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       truncated: false,
     });
     expect(query).toHaveBeenCalledOnce();
-    expect(listCandidateFiles).toHaveBeenCalledOnce();
-    expect(cachedRead).toHaveBeenCalledTimes(3);
+    expect(listCandidateFiles).toHaveBeenCalledTimes(4);
+    expect(readBinary).toHaveBeenCalledTimes(3);
   });
 
   it('인덱스 질의가 실패할 때만 lexical fallback으로 후보 파일을 읽는다', async () => {
@@ -1551,8 +1620,10 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       createFile('Projects/Beta.md', '무관한 문서'),
     ];
     const query = vi.fn(() => Promise.reject(new Error('index unavailable')));
-    const cachedRead = vi.fn((file: TFile & { content: string }) => Promise.resolve(file.content));
-    const port = createNativeVaultPort(createApp(files, {}, cachedRead), undefined, () => ({
+    const readBinary = vi.fn((file: TFile & { content: string }) =>
+      Promise.resolve(sourceBytes(file.content)),
+    );
+    const port = createNativeVaultPort(createApp(files, {}, readBinary), undefined, () => ({
       query,
     }));
 
@@ -1570,22 +1641,16 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       requiresRead: true,
     });
     expect(query).toHaveBeenCalledOnce();
-    expect(cachedRead).toHaveBeenCalledTimes(2);
+    expect(readBinary).toHaveBeenCalledTimes(2);
   });
 
   it('indexed synthetic 일치 행 대신 실제 chunkRange를 400행 상한으로 권장한다', async () => {
     const indexedResults = [
       {
         sourcePath: 'Archive/Record.md',
-        score: 0.9,
-        vectorScore: 0.9,
-        bm25Score: 0,
-        combinedScore: 0.9,
-        keywordMatches: 2,
         chunkRange: { startLine: 40, endLine: 640 },
         entry: {
           id: 'record',
-          vector: [],
           metadata: {
             filePath: 'Archive/Record.md',
             text: '무관한 과거 문장\n고객 이탈의 직접 원인\n후속 기록',
@@ -1627,7 +1692,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
   it('0-based 첫 chunk 행을 read와 citation의 1행으로 변환한다', async () => {
     const first = createFile('Archive/First.md', '첫 행 근거');
     const query = vi.fn(() =>
-      Promise.resolve([createQueryResult(first.path, 'first-entry', 0, ['vector'], 'vector')]),
+      Promise.resolve([createQueryResult(first.path, 'first-entry', 0, ['vector'], 'keyword')]),
     );
     const port = createNativeVaultPort(createApp([first]), undefined, () =>
       createReadyQueryEngineDouble(query),
@@ -1655,15 +1720,9 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const indexedResults = [
       {
         sourcePath: excluded.path,
-        score: 0.9,
-        vectorScore: 0.9,
-        bm25Score: 0,
-        combinedScore: 0.9,
-        keywordMatches: 2,
         chunkRange: { startLine: 1, endLine: 1 },
         entry: {
           id: 'stale-log',
-          vector: [],
           metadata: {
             filePath: excluded.path,
             text: excluded.content,
@@ -1712,7 +1771,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       maxActiveReads = Math.max(maxActiveReads, activeReads);
       await Promise.resolve();
       activeReads--;
-      return file.content;
+      return sourceBytes(file.content);
     });
 
     const result = await createNativeVaultPort(app).search({
@@ -1729,13 +1788,13 @@ describe('Obsidian 네이티브 Vault 포트', () => {
   });
 
   it('lexical read batch가 대기 중 취소되면 즉시 중단하고 다음 batch를 읽지 않는다', async () => {
-    const readBatch = createDeferred<string>();
+    const readBatch = createDeferred<ArrayBuffer>();
     const files = Array.from({ length: 9 }, (_, index) =>
       createFile(`Notes/${index}.md`, `문서 ${index}`),
     );
-    const cachedRead = vi.fn(() => readBatch.promise);
+    const readBinary = vi.fn(() => readBatch.promise);
     const controller = new AbortController();
-    const port = createNativeVaultPort(createApp(files, {}, cachedRead));
+    const port = createNativeVaultPort(createApp(files, {}, readBinary));
 
     const execution = port.search(
       {
@@ -1747,13 +1806,13 @@ describe('Obsidian 네이티브 Vault 포트', () => {
       },
       controller.signal,
     );
-    await vi.waitFor(() => expect(cachedRead).toHaveBeenCalledTimes(8));
+    await vi.waitFor(() => expect(readBinary).toHaveBeenCalledTimes(8));
 
     controller.abort();
 
     await expect(execution).rejects.toMatchObject({ name: 'AbortError' });
-    expect(cachedRead).toHaveBeenCalledTimes(8);
-    readBatch.resolve('문서');
+    expect(readBinary).toHaveBeenCalledTimes(8);
+    readBatch.resolve(sourceBytes('문서'));
   });
 
   it('검색 결과가 제한되면 전체 스캔 수와 잘림 여부를 함께 반환한다', async () => {
@@ -1788,64 +1847,33 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     });
   });
 
-  it('stats에 같은 파일 목록의 처리 상태를 연결하며 진단 실패가 파일 통계를 막지 않는다', async () => {
-    const app = createApp([createFile('source.ts', '원문 근거')]);
-    const summary = {
-      totalFiles: 1,
-      chatReadyFiles: 1,
-      completeFiles: 1,
-      truncated: false,
-      files: [],
-    };
-    const readStatus = vi.fn(() => Promise.resolve(summary));
-    const scope = {
-      listCandidateFiles: () => Promise.resolve(app.vault.getFiles()),
-      isCandidateFile: () => Promise.resolve(true),
-      isExplicitReadAllowed: () => Promise.resolve(true),
-      isPathVisible: () => true,
-    };
-    const port = new ObsidianNativeVaultToolPort(app, scope, () => null, readStatus);
-    expect(await port.stats({ action: 'stats' })).toMatchObject({
-      fileCount: 1,
-      processing: summary,
-    });
-    expect(readStatus).toHaveBeenCalledWith(app.vault.getFiles());
-    const unavailable = new ObsidianNativeVaultToolPort(
-      app,
-      scope,
-      () => null,
-      () => Promise.reject(new Error('diagnostics unavailable')),
-    );
-    expect(await unavailable.stats({ action: 'stats' })).toMatchObject({ fileCount: 1 });
-  });
-
   it('모든 검색어가 일치하지 않으면 일부 단어만 맞는 문서를 반환하지 않는다', async () => {
     const app = createApp([
-      createFile('Bible/Genesis.md', '창세기 본문'),
-      createFile('People/Neville.md', '네빌 고다드 강연'),
-      createFile('Research/Neville-Genesis.md', '네빌 고다드의 창세기 해석'),
+      createFile('archive/Ledger.md', '원장 본문'),
+      createFile('people/Quillon.md', '오린 퀼런 강의'),
+      createFile('research/Quillon-Ledger.md', '오린 퀼런의 원장 해석'),
     ]);
 
     const result = await createNativeVaultPort(app).search({
       action: 'search',
-      query: '네빌 창세기',
+      query: '퀼런 원장',
       path: '',
       limit: 8,
       match: 'all',
     });
 
-    expect(result.hits.map((hit) => hit.path)).toEqual(['Research/Neville-Genesis.md']);
+    expect(result.hits.map((hit) => hit.path)).toEqual(['research/Quillon-Ledger.md']);
   });
 
   it('제외 경로는 모든 Vault 탐색 액션에서 일관되게 숨긴다', async () => {
-    const visible = createFile('Notes/Genesis.md', '창세기');
-    const excluded = createFile('SuperpowerInsideChats/Current.md', '네빌 창세기');
+    const visible = createFile('notes/Ledger.md', '원장');
+    const excluded = createFile('SuperpowerInsideChats/Current.md', '퀼런 원장');
     const app = createApp([visible, excluded]);
     const port = createNativeVaultPort(app, () => Promise.resolve([visible]));
 
     const search = await port.search({
       action: 'search',
-      query: '네빌 창세기',
+      query: '퀼런 원장',
       path: '',
       limit: 8,
       match: 'all',
@@ -1860,7 +1888,7 @@ describe('Obsidian 네이티브 Vault 포트', () => {
     const stats = await port.stats({ action: 'stats' });
 
     expect(search.hits).toEqual([]);
-    expect(list.files.map((file) => file.path)).toEqual(['Notes/Genesis.md']);
+    expect(list.files.map((file) => file.path)).toEqual(['notes/Ledger.md']);
     expect(excludedList).toMatchObject({ exists: false, files: [], total: 0 });
     expect(stats.fileCount).toBe(1);
     await expect(
@@ -1926,22 +1954,6 @@ function createReadyQueryEngineDouble(
 ): NativeVaultQueryEngineLike {
   return {
     query,
-    getLastRetrievalDiagnostics: () => [createRetrievalDiagnostic('ready')],
-  };
-}
-
-function createRetrievalDiagnostic(
-  readiness: 'cold' | 'partial' | 'ready' | 'stale' | 'degraded',
-  source: 'vector' | 'ann' | 'bm25' | 'structural' = 'bm25',
-) {
-  return {
-    providerId: 'test-provider',
-    source,
-    status: 'ok' as const,
-    durationMs: 1,
-    candidateCount: 0,
-    readiness,
-    estimatedCost: 'free' as const,
   };
 }
 
@@ -1955,17 +1967,11 @@ function createQueryResult(
 ): QueryResult {
   return {
     sourcePath: path,
-    score: 0.9,
-    vectorScore: 0.9,
-    bm25Score: 0,
-    combinedScore: 0.9,
-    keywordMatches: 1,
     retrievalSources,
     selectionReason,
     chunkRange: { startLine, endLine: startLine },
     entry: {
       id,
-      vector: [],
       metadata: {
         filePath: path,
         text: `indexed evidence for ${path}`,
@@ -2007,8 +2013,8 @@ function createFolder(path: string): TFolder {
 function createApp(
   files: Array<TFile & { content: string }>,
   resolvedLinks: Record<string, Record<string, number>> = {},
-  cachedRead: (file: TFile & { content: string }) => Promise<string> = (file) =>
-    Promise.resolve(file.content),
+  readBinary: (file: TFile & { content: string }) => Promise<ArrayBuffer> = (file) =>
+    Promise.resolve(sourceBytes(file.content)),
   folders: readonly TFolder[] = [],
 ): App {
   const byPath = new Map([...files, ...folders].map((file) => [file.path, file]));
@@ -2017,7 +2023,7 @@ function createApp(
       getFiles: () => files,
       getMarkdownFiles: () => files.filter((file) => file.extension === 'md'),
       getAbstractFileByPath: (path: string) => byPath.get(path) ?? null,
-      cachedRead,
+      readBinary,
     },
     metadataCache: {
       resolvedLinks,
@@ -2041,4 +2047,8 @@ function createDeferred<T>(): {
       resolvePromise?.(value);
     },
   };
+}
+
+function sourceBytes(text: string): ArrayBuffer {
+  return new TextEncoder().encode(text).buffer;
 }

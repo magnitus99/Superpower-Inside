@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setLanguage } from '../i18n';
-import { planModelContextRust } from '../rag/rust-core';
+import { setLanguage, t } from '../i18n';
+
+vi.mock('obsidian', () => ({
+  setIcon: vi.fn((element: { setAttribute: (name: string, value: string) => void }, icon: string) => {
+    element.setAttribute('data-test-icon', icon);
+  }),
+}));
+
+import { planModelContextRust } from '../core/rust-core';
 import {
   SourcePanel,
   createCitationSectionView,
@@ -59,6 +66,21 @@ class TestHTMLElement {
     for (const child of this.children) child.parentElement = null;
     this.children.length = 0;
     this.textContent = '';
+  }
+
+  addClass(...names: string[]): void {
+    const classes = new Set(this.className.split(/\s+/).filter(Boolean));
+    for (const name of names) {
+      for (const cls of name.split(/\s+/).filter(Boolean)) classes.add(cls);
+    }
+    this.className = [...classes].join(' ');
+  }
+
+  toggleClass(name: string, enabled?: boolean): void {
+    const classes = new Set(this.className.split(/\s+/).filter(Boolean));
+    if (enabled ?? !classes.has(name)) classes.add(name);
+    else classes.delete(name);
+    this.className = [...classes].join(' ');
   }
 
   querySelector(selector: string): TestHTMLElement | null {
@@ -132,6 +154,16 @@ class TestHTMLDetailsElement extends TestHTMLElement {
   }
 }
 
+function findAllByClass(root: TestHTMLElement, className: string): TestHTMLElement[] {
+  const found: TestHTMLElement[] = [];
+  const visit = (element: TestHTMLElement): void => {
+    if (element.className.split(/\s+/).includes(className)) found.push(element);
+    for (const child of element.children) visit(child);
+  };
+  visit(root);
+  return found;
+}
+
 const originalHTMLElement = globalThis.HTMLElement;
 const originalHTMLDetailsElement = globalThis.HTMLDetailsElement;
 
@@ -158,6 +190,150 @@ afterAll(() => {
 });
 
 describe('SourcePanel view model contract', () => {
+  it('일치 집계와 제한된 발견 경로를 미검증 단서로 표시하고 펼침 상태를 보존한다', () => {
+    setLanguage('ko');
+    const openDiscoveredPath = vi.fn();
+    const panel = new SourcePanel({
+      setIcon: vi.fn(),
+      openCitation: vi.fn(),
+      copyCitationLink: vi.fn(),
+      insertCitation: vi.fn(),
+      openDiscoveredPath,
+    });
+    const container = new TestHTMLElement();
+    const inventory = [
+      {
+        query: '<합성 검색어>',
+        totalDocuments: 9,
+        totalChunks: 17,
+        totalOccurrences: 23,
+        documents: [{ sourcePath: 'synthetic/未確認.md', occurrences: 4 }],
+      },
+    ];
+    const render = () =>
+      panel.renderMatchInventorySection(container as unknown as HTMLElement, inventory);
+    render();
+    const toggle = container.querySelector('.superpower-inside-chat-discovery-toggle')!;
+    const contentId = toggle.getAttribute('aria-controls');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(contentId).toBeTruthy();
+    expect(container.querySelector(`#${contentId}`)?.className.split(/\s+/)).toContain(
+      'is-collapsed',
+    );
+    expect(findAllByClass(container, 'superpower-inside-chat-discovery-group')).toHaveLength(0);
+    expect(container.querySelector('.superpower-inside-chat-discovery-open')).toBeNull();
+    expect(container.querySelector('.superpower-inside-chat-discovery-limit')).toBeNull();
+    expect(container.querySelector('.superpower-inside-chat-citation-status')).toBeNull();
+
+    toggle.click();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(
+      container.querySelector('.superpower-inside-chat-discovery-limit')?.textContent,
+    ).toContain('원문 검증');
+    expect(
+      container.querySelector('.superpower-inside-chat-discovery-summary')?.textContent,
+    ).toContain('색인 내 일치 23회');
+    expect(
+      container.querySelector('.superpower-inside-chat-discovery-limit')?.textContent,
+    ).toContain('원문 고유 발생 횟수가 아닙니다');
+    expect(
+      container.querySelector('.superpower-inside-chat-discovery-path-count')?.textContent,
+    ).toContain('1 / 9');
+    expect(container.querySelector('.superpower-inside-chat-discovery-term')?.textContent).toBe(
+      '<합성 검색어>',
+    );
+    expect(findAllByClass(container, 'superpower-inside-chat-discovery-group')).toHaveLength(1);
+    container.querySelector('.superpower-inside-chat-discovery-open')?.click();
+    expect(openDiscoveredPath).toHaveBeenCalledWith('synthetic/未確認.md');
+
+    const updated = [
+      {
+        query: '<합성 검색어>',
+        totalDocuments: 9,
+        totalChunks: 17,
+        totalOccurrences: 25,
+        documents: [{ sourcePath: 'synthetic/更新.md', occurrences: 6 }],
+      },
+    ];
+    panel.renderMatchInventorySection(container as unknown as HTMLElement, updated);
+    const rerenderedToggle = container.querySelector('.superpower-inside-chat-discovery-toggle')!;
+    expect(rerenderedToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(rerenderedToggle.getAttribute('aria-controls')).toBe(contentId);
+    expect(findAllByClass(container, 'superpower-inside-chat-discovery-group')).toHaveLength(1);
+    expect(
+      container.querySelector('.superpower-inside-chat-discovery-summary')?.textContent,
+    ).toContain('색인 내 일치 25회');
+    expect(
+      container.querySelector('.superpower-inside-chat-discovery-path-count')?.textContent,
+    ).toContain('1 / 9');
+    container.querySelector('.superpower-inside-chat-discovery-open')?.click();
+    expect(openDiscoveredPath).toHaveBeenLastCalledWith('synthetic/更新.md');
+
+    rerenderedToggle.click();
+    expect(rerenderedToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(findAllByClass(container, 'superpower-inside-chat-discovery-group')).toHaveLength(0);
+    expect(container.querySelector('.superpower-inside-chat-discovery-open')).toBeNull();
+    panel.renderMatchInventorySection(container as unknown as HTMLElement, inventory);
+    const closedToggle = container.querySelector('.superpower-inside-chat-discovery-toggle')!;
+    expect(closedToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(closedToggle.getAttribute('aria-controls')).toBe(contentId);
+    expect(findAllByClass(container, 'superpower-inside-chat-discovery-group')).toHaveLength(0);
+    expect(container.querySelector('.superpower-inside-chat-discovery-open')).toBeNull();
+
+    panel.renderMatchInventorySection(container as unknown as HTMLElement, undefined);
+    expect(container.children).toHaveLength(0);
+    setLanguage('en');
+  });
+
+  it('일치 0건은 집계로 표시하지만 집계 없는 과거 답변에 문서 부재를 만들지 않는다', () => {
+    const panel = new SourcePanel({
+      setIcon: vi.fn(),
+      openCitation: vi.fn(),
+      copyCitationLink: vi.fn(),
+      insertCitation: vi.fn(),
+    });
+    const container = new TestHTMLElement();
+    panel.renderMatchInventorySection(container as unknown as HTMLElement, []);
+    expect(container.children).toHaveLength(0);
+    panel.renderMatchInventorySection(container as unknown as HTMLElement, [
+      {
+        query: 'synthetic empty',
+        totalDocuments: 0,
+        totalChunks: 0,
+        totalOccurrences: 0,
+        documents: [],
+      },
+    ]);
+    expect(container.querySelector('.superpower-inside-chat-discovery-group')).toBeNull();
+    container.querySelector('.superpower-inside-chat-discovery-toggle')?.click();
+    expect(
+      container.querySelector('.superpower-inside-chat-discovery-summary')?.textContent,
+    ).toContain('0');
+    expect(container.querySelector('.superpower-inside-chat-discovery-open')).toBeNull();
+  });
+  it('같은 출처 경고라도 클릭한 답변의 식별자로 확인을 요청한다', () => {
+    const repairSourceWarning = vi.fn();
+    const panel = new SourcePanel({
+      setIcon: vi.fn(),
+      openCitation: vi.fn(),
+      copyCitationLink: vi.fn(),
+      insertCitation: vi.fn(),
+      repairSourceWarning,
+    });
+    const warning: SourceValidationWarning = {
+      id: 'warning',
+      label: 'source-1',
+      detail: '합성 미확인 출처',
+      kind: 'unverified-source',
+    };
+    for (const id of ['earlier-answer', 'latest-answer']) {
+      const container = new TestHTMLElement();
+      panel.renderSourceWarningsSection(container as unknown as HTMLElement, [warning], id);
+      container.querySelector('.superpower-inside-chat-source-repair')?.click();
+      expect(repairSourceWarning).toHaveBeenLastCalledWith(warning, id);
+    }
+  });
+
   it('검색 범위를 첨부한 문서 수로 표시하지 않고 모델 기본값과 예약 공간을 구분한다', () => {
     setLanguage('ko');
     const scope = createContextAttachmentChipViews([
@@ -326,7 +502,7 @@ describe('SourcePanel view model contract', () => {
         score: 0.8123,
         status: 'verified',
         preview: 'Grounded note excerpt',
-        selectionReason: 'keyword-vector',
+        selectionReason: 'keyword',
         previewTruncated: true,
       },
       {
@@ -353,7 +529,7 @@ describe('SourcePanel view model contract', () => {
       expect.objectContaining({
         statusText: 'Checked',
         headingText: ' # Overview',
-        metaText: 'line 3 / strong text match / preview shortened',
+        metaText: 'line 3 / keyword match / preview shortened',
       }),
     );
     expect(view.cards[1]).toEqual(
@@ -400,7 +576,7 @@ describe('SourcePanel view model contract', () => {
         name: 'auto',
         label: 'Auto RAG',
         status: 'missing',
-        autoRagReason: 'server-only',
+        autoSearchReason: 'server-only',
         detail: 'Auto RAG is disabled for this turn.',
       },
     ];
@@ -428,6 +604,28 @@ describe('SourcePanel view model contract', () => {
         title: 'Vault search was skipped for this question.',
       },
     ]);
+  });
+
+  it('구버전과 현재 자동 검색 스킵 문구를 첨부 필드 없이도 건너뜀으로 표시한다', () => {
+    const skipped = (id: string, detail: string): ContextAttachment => ({
+      id,
+      type: 'rag',
+      name: 'auto',
+      label: 'Related notes',
+      status: 'missing',
+      detail,
+    });
+    const views = createContextAttachmentChipViews([
+      skipped('legacy-en', 'Auto RAG is disabled for this turn.'),
+      skipped('current-en', 'Auto search is disabled for this turn.'),
+      skipped('current-ko', '자동 검색이 이 턴에서 비활성화되었습니다.'),
+      skipped('server-only', t('contextAutoSearchReasonServerOnly')),
+    ]);
+    expect(views.map((view) => view.label)).toEqual(
+      Array(4).fill(t('contextChipVaultSearchSkipped')),
+    );
+    expect(views.every((view) => view.className.includes('rag skipped'))).toBe(true);
+    expect(views.every((view) => view.title === t('contextChipDetailSkipped'))).toBe(true);
   });
 
   it('이미 첨부된 검색 근거와 검색 오류를 빈 결과와 구분한다', () => {
@@ -581,6 +779,18 @@ describe('SourcePanel disclosure DOM contract', () => {
     };
 
     panel.renderCitationsSection(container, [firstCitation]);
+    const quote = container.querySelector<HTMLButtonElement>(
+      '.superpower-inside-chat-citation-preview-toggle',
+    );
+    expect(quote?.getAttribute('aria-expanded')).toBe('false');
+    quote?.click();
+    expect(quote?.getAttribute('aria-expanded')).toBe('true');
+    panel.renderCitationsSection(container, [firstCitation]);
+    expect(
+      container
+        .querySelector('.superpower-inside-chat-citation-preview-toggle')
+        ?.getAttribute('aria-expanded'),
+    ).toBe('true');
 
     const firstToggle = container.querySelector<HTMLButtonElement>(
       '.superpower-inside-chat-citations-label',
@@ -588,11 +798,12 @@ describe('SourcePanel disclosure DOM contract', () => {
     const firstContent = container.querySelector<HTMLElement>(
       '.superpower-inside-chat-citations-content',
     );
-    const firstIcon = container.querySelector('.superpower-inside-chat-citations-toggle-icon');
+    const firstIcon = firstToggle?.querySelector('.superpower-inside-disclosure-icon');
     expect(firstToggle?.tagName).toBe('BUTTON');
     expect(firstToggle?.getAttribute('aria-expanded')).toBe('false');
     expect(firstToggle?.getAttribute('aria-controls')).toBe(firstContent?.id);
-    expect(firstContent?.hidden).toBe(true);
+    expect(firstContent?.className.split(/\s+/)).toContain('is-collapsed');
+    expect(firstContent?.inert).toBe(true);
     expect(firstIcon?.getAttribute('data-test-icon')).toBe('chevron-right');
 
     firstToggle?.click();
@@ -611,12 +822,11 @@ describe('SourcePanel disclosure DOM contract', () => {
     const rerenderedContent = container.querySelector<HTMLElement>(
       '.superpower-inside-chat-citations-content',
     );
-    const rerenderedIcon = container.querySelector('.superpower-inside-chat-citations-toggle-icon');
     expect(rerenderedToggle?.getAttribute('aria-expanded')).toBe('true');
     expect(rerenderedToggle?.getAttribute('aria-controls')).toBe(controlsId);
     expect(rerenderedContent?.id).toBe(controlsId);
-    expect(rerenderedContent?.hidden).toBe(false);
-    expect(rerenderedIcon?.getAttribute('data-test-icon')).toBe('chevron-down');
+    expect(rerenderedContent?.className.split(/\s+/)).not.toContain('is-collapsed');
+    expect(rerenderedContent?.inert).toBe(false);
 
     rerenderedToggle?.click();
     panel.renderCitationsSection(container, [firstCitation]);
@@ -626,9 +836,11 @@ describe('SourcePanel disclosure DOM contract', () => {
         .querySelector('.superpower-inside-chat-citations-label')
         ?.getAttribute('aria-expanded'),
     ).toBe('false');
-    expect(
-      container.querySelector<HTMLElement>('.superpower-inside-chat-citations-content')?.hidden,
-    ).toBe(true);
+    const collapsedContent = container.querySelector<HTMLElement>(
+      '.superpower-inside-chat-citations-content',
+    );
+    expect(collapsedContent?.className.split(/\s+/)).toContain('is-collapsed');
+    expect(collapsedContent?.inert).toBe(true);
   });
 
   it('sources tab 안에서는 중복 disclosure 없이 출처 목록을 바로 표시한다', () => {
@@ -654,9 +866,11 @@ describe('SourcePanel disclosure DOM contract', () => {
     );
 
     expect(container.querySelector('.superpower-inside-chat-citations-label') === null).toBe(true);
-    expect(
-      container.querySelector<HTMLElement>('.superpower-inside-chat-citations-content')?.hidden,
-    ).toBe(false);
+    const embeddedContent = container.querySelector<HTMLElement>(
+      '.superpower-inside-chat-citations-content',
+    );
+    expect(embeddedContent?.className.split(/\s+/)).not.toContain('is-collapsed');
+    expect(embeddedContent?.inert).toBeUndefined();
     expect(container.querySelector('.superpower-inside-chat-citation-card') !== null).toBe(true);
   });
 
@@ -688,11 +902,12 @@ describe('SourcePanel disclosure DOM contract', () => {
     const firstContent = container.querySelector<HTMLElement>(
       '.superpower-inside-chat-data-boundary-content',
     );
-    const firstIcon = container.querySelector('.superpower-inside-chat-data-boundary-toggle-icon');
+    const firstIcon = firstToggle?.querySelector('.superpower-inside-disclosure-icon');
     expect(firstToggle?.tagName).toBe('BUTTON');
     expect(firstToggle?.getAttribute('aria-expanded')).toBe('false');
     expect(firstToggle?.getAttribute('aria-controls')).toBe(firstContent?.id);
-    expect(firstContent?.hidden).toBe(true);
+    expect(firstContent?.className.split(/\s+/)).toContain('is-collapsed');
+    expect(firstContent?.inert).toBe(true);
     expect(firstIcon?.getAttribute('data-test-icon')).toBe('chevron-right');
 
     firstToggle?.click();
@@ -708,14 +923,11 @@ describe('SourcePanel disclosure DOM contract', () => {
     const rerenderedContent = container.querySelector<HTMLElement>(
       '.superpower-inside-chat-data-boundary-content',
     );
-    const rerenderedIcon = container.querySelector(
-      '.superpower-inside-chat-data-boundary-toggle-icon',
-    );
     expect(rerenderedToggle?.getAttribute('aria-expanded')).toBe('true');
     expect(rerenderedToggle?.getAttribute('aria-controls')).toBe(controlsId);
     expect(rerenderedContent?.id).toBe(controlsId);
-    expect(rerenderedContent?.hidden).toBe(false);
-    expect(rerenderedIcon?.getAttribute('data-test-icon')).toBe('chevron-down');
+    expect(rerenderedContent?.className.split(/\s+/)).not.toContain('is-collapsed');
+    expect(rerenderedContent?.inert).toBe(false);
 
     rerenderedToggle?.click();
     panel.renderDataBoundarySection(container, snapshot);
@@ -725,13 +937,10 @@ describe('SourcePanel disclosure DOM contract', () => {
         .querySelector('.superpower-inside-chat-data-boundary-title')
         ?.getAttribute('aria-expanded'),
     ).toBe('false');
-    expect(
-      container.querySelector<HTMLElement>('.superpower-inside-chat-data-boundary-content')?.hidden,
-    ).toBe(true);
-    expect(
-      container
-        .querySelector('.superpower-inside-chat-data-boundary-toggle-icon')
-        ?.getAttribute('data-test-icon'),
-    ).toBe('chevron-right');
+    const collapsedBoundary = container.querySelector<HTMLElement>(
+      '.superpower-inside-chat-data-boundary-content',
+    );
+    expect(collapsedBoundary?.className.split(/\s+/)).toContain('is-collapsed');
+    expect(collapsedBoundary?.inert).toBe(true);
   });
 });

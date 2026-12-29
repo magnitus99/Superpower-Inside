@@ -65,15 +65,15 @@ process.exitCode=stage===process.env.QUALITY_FAIL ? 1 : 0;
         join(root, 'package.json'),
         JSON.stringify({ version: '1.0.1', description: 'after', scripts: { test: 'unchanged' } }),
       );
-      expect(run().calls).toEqual(['review']);
+      expect(run().calls).toEqual(['review', 'vault:leak-check']);
       git('add', 'README.md', 'package.json');
       git('commit', '-qm', 'docs');
-      expect(run(['--base', base]).calls).toEqual(['review']);
+      expect(run(['--base', base]).calls).toEqual(['review', 'vault:leak-check']);
       writeFileSync(join(root, 'src', 'file.ts'), 'export const value = 2;\n');
-      expect(run().calls).toEqual(['lint', 'typecheck', 'test', 'review']);
-      const failed = run([], 'test');
+      expect(run().calls).toEqual(['lint', 'typecheck', 'test:unit', 'review', 'vault:leak-check']);
+      const failed = run([], 'test:unit');
       expect(failed.result.status).toBe(1);
-      expect(failed.calls).toEqual(['lint', 'typecheck', 'test']);
+      expect(failed.calls).toEqual(['lint', 'typecheck', 'test:unit']);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -103,22 +103,73 @@ process.exitCode=stage===process.env.QUALITY_FAIL ? 1 : 0;
     });
     expect(qualityPlan(['scripts/check-copy.mjs'])).toMatchObject({
       typescript: false,
-      tests: true,
+      tests: false,
+      scriptsTest: true,
       rust: false,
     });
     expect(qualityPlan(['styles.css'])).toMatchObject({
       typescript: false,
       tests: true,
+      contracts: true,
+      ui: true,
       rust: false,
+    });
+    expect(qualityPlan(['src/chat/view.ts'])).toMatchObject({
+      typescript: true,
+      tests: true,
+      contracts: true,
+      ui: true,
+    });
+    expect(qualityPlan(['src/settings.ts'])).toMatchObject({
+      typescript: true,
+      tests: true,
+      contracts: true,
+      ui: true,
+    });
+    expect(qualityPlan(['src/llm/provider-quota-display.ts'])).toMatchObject({
+      typescript: true,
+      tests: true,
+      contracts: true,
+      ui: true,
+    });
+    expect(qualityPlan(['scripts/obsidian-preview/scenarios.mjs'])).toMatchObject({
+      typescript: false,
+      tests: false,
+      scriptsTest: true,
+      ui: true,
+    });
+    expect(qualityPlan(['.github/workflows/quality.yml'])).toMatchObject({
+      tests: false,
+      contracts: false,
+      workflows: true,
+      security: false,
     });
   });
   it('Rust와 공용 빌드 경계는 Rust 검사와 TS 계약 검사를 함께 선택한다', () => {
-    expect(qualityPlan(['crates/rag-wasm/src/lib.rs'])).toMatchObject({
+    expect(qualityPlan(['crates/core-wasm/src/lib.rs'])).toMatchObject({
       typescript: true,
       tests: true,
       rust: true,
     });
-    expect(qualityPlan(['scripts/build-rag-wasm.fish'])).toMatchObject({ tests: true, rust: true });
+    for (const script of [
+      'build-core-wasm',
+      'check-rust-local',
+      'check-rust-security',
+      'embed-core-wasm',
+      'install-rust-security-tools',
+      'patch-core-wasm-dts',
+      'patch-core-wasm-glue',
+      'rust-tool-versions',
+    ]) {
+      expect(qualityPlan([`scripts/${script}.mjs`])).toMatchObject({ tests: true, rust: true });
+    }
+  });
+  it('통합 생성 코드도 TS와 회귀 검사를 선택한다', () => {
+    expect(qualityPlan(['.local/generated/core-wasm-bytes.ts'])).toMatchObject({
+      typescript: true,
+      tests: true,
+    });
+    expect(qualityPlan(['.local/generated/core-wasm/core_wasm.js']).typescript).toBe(true);
   });
   it('의존성·보안 정책 변경은 CI 전체 보안 검사 대상으로 선택한다', () => {
     expect(qualityPlan(['Cargo.lock']).security).toBe(true);
